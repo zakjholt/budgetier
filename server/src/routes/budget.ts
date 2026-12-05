@@ -92,12 +92,7 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
     return read(async () => {
       // Look further back for category suggestions than we show.
       const history = await listTransactions(isoDate(new Date(end.getTime() - 180 * 86_400_000)), isoDate(end));
-      const lastCategoryByPayee = new Map<string, { id: string; name: string }>();
-      for (const t of [...history].reverse()) {
-        if (t.categoryId && t.categoryName && !t.isSplit && t.payeeName) {
-          lastCategoryByPayee.set(t.payeeName.toLowerCase(), { id: t.categoryId, name: t.categoryName });
-        }
-      }
+      const suggestions = suggestionsByPayee(history);
       const since = isoDate(start);
       const receipts = openReceiptsByTxn(db);
       return history
@@ -105,7 +100,7 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
         .map((t) => ({
           ...t,
           needsCategory: !t.categoryId && !t.isSplit && !t.isTransfer && t.amount < 0,
-          suggestion: !t.categoryId && !t.isSplit ? (lastCategoryByPayee.get(t.payeeName.toLowerCase()) ?? null) : null,
+          suggestion: t.isSplit || t.isTransfer ? null : (suggestions.get(t.payeeName.toLowerCase()) ?? null),
           receipt: receipts.get(t.id) ?? null,
         }));
     });
@@ -139,15 +134,81 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
     });
   });
 
-  app.patch<{ Params: { id: string }; Body: { categoryId: string } }>('/api/transactions/:id', async (req, reply) => {
-    const { categoryId } = req.body ?? ({} as never);
-    if (!categoryId) return reply.code(400).send({ error: 'bad_category' });
+  /** Set or clear (categoryId: null, used by Undo) the category of a simple transaction. */
+  app.patch<{ Params: { id: string }; Body: { categoryId: string | null } }>('/api/transactions/:id', async (req, reply) => {
+    const body = req.body ?? ({} as never);
+    if (!('categoryId' in body) || (body.categoryId !== null && typeof body.categoryId !== 'string')) {
+      return reply.code(400).send({ error: 'bad_category' });
+    }
+    const { categoryId } = body;
     return write(async () => {
       const lookup = await loadLookup();
-      if (!lookup.categories.has(categoryId)) return reply.code(400).send({ error: 'unknown_category' });
-      const changed = await api.updateTransaction(req.params.id, { category: categoryId });
-      if (!changed || changed.length === 0) return reply.code(404).send({ error: 'not_found' });
+      if (categoryId && !lookup.categories.has(categoryId)) return reply.code(400).send({ error: 'unknown_category' });
+      const txn = await getTransaction(req.params.id);
+      if (!txn) return reply.code(404).send({ error: 'not_found' });
+      if (txn.is_parent) return reply.code(409).send({ error: 'is_split' });
+      await api.updateTransaction(txn.id, { category: categoryId ?? null } as never);
       return { ok: true };
     });
   });
+
+  /** Turn one transaction into a split. The parts must add up to the transaction exactly. */
+  app.post<{ Params: { id: string }; Body: { parts: { categoryId: string; amount: number; notes?: string }[] } }>(
+    '/api/transactions/:id/split',
+    async (req, reply) => {
+      const parts = req.body?.parts;
+      if (!Array.isArray(parts) || parts.length < 2 || parts.length > 30) return reply.code(400).send({ error: 'need_two_parts' });
+      if (parts.some((p) => !p || typeof p.categoryId !== 'string' || !Number.isInteger(p.amount) || p.amount === 0)) {
+        return reply.code(400).send({ error: 'bad_part' });
+      }
+      return write(async () => {
+        const lookup = await loadLookup();
+        if (parts.some((p) => !lookup.categories.has(p.categoryId))) return reply.code(400).send({ error: 'unknown_category' });
+        const txn = await getTransaction(req.params.id);
+        if (!txn) return reply.code(404).send({ error: 'not_found' });
+        if (txn.is_parent) return reply.code(409).send({ error: 'already_split' });
+        if (txn.transfer_id) return reply.code(409).send({ error: 'is_transfer' });
+        const sum = parts.reduce((a, p) => a + p.amount, 0);
+        if (sum !== txn.amount) return reply.code(400).send({ error: 'parts_dont_add_up', expected: txn.amount, got: sum });
+        await api.updateTransaction(txn.id, {
+          subtransactions: parts.map((p) => ({
+            amount: p.amount,
+            category: p.categoryId,
+            ...(p.notes?.trim() ? { notes: p.notes.trim().slice(0, 200) } : {}),
+          })) as never,
+        });
+        return { ok: true };
+      });
+    },
+  );
+}
+
+type TxnRow = { id: string; amount: number; is_parent?: boolean; transfer_id?: string | null };
+
+async function getTransaction(id: string): Promise<TxnRow | null> {
+  const result = (await api.aqlQuery(api.q('transactions').filter({ id }).select('*').options({ splits: 'grouped' }))) as {
+    data: TxnRow[];
+  };
+  return result.data?.[0] ?? null;
+}
+
+/**
+ * For each payee, the category of its most recent purchase and how many
+ * purchases in a row (newest first) went there.
+ */
+export function suggestionsByPayee(
+  history: { payeeName: string; categoryId: string | null; categoryName: string | null; isSplit: boolean; isTransfer: boolean }[],
+) {
+  const out = new Map<string, { id: string; name: string; count: number }>();
+  const ended = new Set<string>();
+  for (const t of history) {
+    if (!t.payeeName || !t.categoryId || !t.categoryName || t.isSplit || t.isTransfer) continue;
+    const key = t.payeeName.toLowerCase();
+    if (ended.has(key)) continue;
+    const s = out.get(key);
+    if (!s) out.set(key, { id: t.categoryId, name: t.categoryName, count: 1 });
+    else if (s.id === t.categoryId) s.count += 1;
+    else ended.add(key);
+  }
+  return out;
 }

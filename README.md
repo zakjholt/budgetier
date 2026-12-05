@@ -3,7 +3,9 @@
 A friendlier, phone-first web client for [Actual Budget](https://actualbudget.org), built for a household that shares one budget.
 
 - **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline.
-- **Activity**: recent purchases, with uncategorized ones gathered at the top and one-tap suggestions from past payees.
+- **Activity**: recent purchases, with uncategorized ones gathered at the top and one-tap suggestions from past payees. Tap any purchase to refile it.
+- **Jar picker**: search jars, see how much is left in each and what will be left after this purchase (with a warning if it would overspend), and a suggested jar with the reason. Saving shows an Undo.
+- **Splits**: divide a purchase across jars, with a running "left to assign" total, split evenly, and one tap to fill from a matching receipt's items.
 - **Add**: a keypad for logging a purchase in a few seconds.
 - **Receipts**: your agent (for example Hermes) sends receipts it finds in your email over MCP. Budgetier finds the matching bank charge, suggests a category per item, and once you confirm, writes a split transaction to Actual. Tax, shipping and tips are shared across items by price, so the split always adds up to the charge.
 

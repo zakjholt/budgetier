@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { allocate, splitByCategory } from '../src/receipts/allocate.js';
 import { matchReceipt, nameSimilarity, type MatchTxn } from '../src/receipts/match.js';
+import { suggestionsByPayee } from '../src/routes/budget.js';
 
 describe('allocate', () => {
   it('spreads tax so parts add up exactly', () => {
@@ -69,5 +70,13 @@ describe('matchReceipt', () => {
   it('scores name similarity', () => {
     expect(nameSimilarity('Trader Joe\'s', 'TRADER JOE S #552')).toBeGreaterThan(0.9);
     expect(nameSimilarity('Target', 'Shell Oil')).toBe(0);
+  });
+});
+
+describe('suggestionsByPayee', () => {
+  const t = (payeeName: string, categoryId: string | null) => ({ payeeName, categoryId, categoryName: categoryId, isSplit: false, isTransfer: false });
+  it('counts the streak of the newest category', () => {
+    const s = suggestionsByPayee([t('Cafe', 'dining'), t('Cafe', 'dining'), t('Cafe', null), t('Cafe', 'dining'), t('Cafe', 'groceries'), t('Cafe', 'dining')]);
+    expect(s.get('cafe')).toEqual({ id: 'dining', name: 'dining', count: 3 });
   });
 });

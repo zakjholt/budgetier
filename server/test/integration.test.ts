@@ -66,6 +66,7 @@ beforeAll(async () => {
     await api.addTransactions(visa, [
       { date: day(-1), amount: -6299, payee_name: 'AMZN Mktp US' },
       { date: day(0), amount: -4718, payee_name: "Trader Joe's" },
+      { date: day(0), amount: -10000, payee_name: 'Costco' },
     ]);
   });
   db = openDb(path.join(tmp, 'app'));
@@ -169,5 +170,46 @@ describe('web API', () => {
       ]),
     );
     expect(parts.reduce((a, p) => a + p.amount, 0)).toBe(-6299);
+  });
+
+  it('sets, clears and refuses bad categories', async () => {
+    const categories = (await api.getCategories()) as { id: string; name: string }[];
+    const groceries = categories.find((c) => c.name === 'Groceries')!.id;
+    const tj = (await api.getTransactions(visa, day(-5), day(1))).find((t) => t.amount === -4718)!;
+    const patch = (categoryId: unknown) =>
+      app.inject({ method: 'PATCH', url: `/api/transactions/${tj.id}`, headers: { cookie: session }, payload: { categoryId } });
+    expect((await patch(groceries)).statusCode).toBe(200);
+    expect((await api.getTransactions(visa, day(-5), day(1))).find((t) => t.id === tj.id)!.category).toBe(groceries);
+    expect((await patch(null)).statusCode).toBe(200);
+    expect((await api.getTransactions(visa, day(-5), day(1))).find((t) => t.id === tj.id)!.category ?? null).toBeNull();
+    expect((await patch('nope')).statusCode).toBe(400);
+  });
+
+  it('splits a transaction only when the parts add up', async () => {
+    const categories = (await api.getCategories()) as { id: string; name: string }[];
+    const idOf = (n: string) => categories.find((c) => c.name === n)!.id;
+    const costco = (await api.getTransactions(visa, day(-5), day(1))).find((t) => t.amount === -10000)!;
+    const split = (parts: object[]) =>
+      app.inject({ method: 'POST', url: `/api/transactions/${costco.id}/split`, headers: { cookie: session }, payload: { parts } });
+
+    const bad = await split([{ categoryId: idOf('Groceries'), amount: -6000 }, { categoryId: idOf('Household'), amount: -3000 }]);
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error).toBe('parts_dont_add_up');
+    expect((await split([{ categoryId: idOf('Groceries'), amount: -10000 }])).statusCode).toBe(400);
+
+    const ok = await split([
+      { categoryId: idOf('Groceries'), amount: -6500, notes: 'Food' },
+      { categoryId: idOf('Household'), amount: -3500 },
+    ]);
+    expect(ok.statusCode).toBe(200);
+    const parent = (await api.getTransactions(visa, day(-5), day(1))).find((t) => t.id === costco.id)!;
+    expect(parent.is_parent).toBe(true);
+    expect(parent.subtransactions!.map((p) => [p.category, p.amount])).toEqual(
+      expect.arrayContaining([
+        [idOf('Groceries'), -6500],
+        [idOf('Household'), -3500],
+      ]),
+    );
+    expect((await split([{ categoryId: idOf('Groceries'), amount: -5000 }, { categoryId: idOf('Household'), amount: -5000 }])).statusCode).toBe(409);
   });
 });
