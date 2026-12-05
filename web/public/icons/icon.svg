@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#fff6e0"/>
+  <!-- shadow -->
+  <rect x="168" y="150" width="196" height="232" rx="48" fill="#111111"/>
+  <!-- jar -->
+  <rect x="154" y="136" width="196" height="232" rx="48" fill="#ffffff" stroke="#111111" stroke-width="14"/>
+  <clipPath id="g"><rect x="161" y="143" width="182" height="218" rx="41"/></clipPath>
+  <rect x="150" y="240" width="210" height="140" fill="#5fd3ae" clip-path="url(#g)"/>
+  <line x1="161" y1="240" x2="343" y2="240" stroke="#111111" stroke-width="12" clip-path="url(#g)"/>
+  <!-- lid -->
+  <rect x="196" y="104" width="112" height="40" rx="12" fill="#111111"/>
+  <!-- coin -->
+  <circle cx="300" cy="196" r="26" fill="#ffd84d" stroke="#111111" stroke-width="10"/>
+</svg>

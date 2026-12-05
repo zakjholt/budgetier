@@ -21,7 +21,7 @@ function NeedsCategory({ t, onChoose, jarFor }: { t: Txn; onChoose: () => void; 
   const categorize = useCategorize();
   const suggested = t.suggestion ? jarFor(t.suggestion.id) : undefined;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 10, borderTop: '1px solid #ddcfae' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 10, borderTop: 'var(--bw-line) solid var(--warm-line)' }}>
       <div className="spread">
         <span style={{ fontWeight: 600 }}>{t.payeeName || 'Unknown payee'}</span>
         <span className="amount">{money(t.amount)}</span>

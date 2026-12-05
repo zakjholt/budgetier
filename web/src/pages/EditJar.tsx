@@ -197,7 +197,7 @@ export function EditJarPage() {
               ? `${jar.name} has ${usage.data.purchases} purchase${usage.data.purchases === 1 ? '' : 's'} and ${money(usage.data.balance)} in it. They’ll move to the jar you choose.`
               : 'Checking what’s in this jar…'}
           </span>
-          <button className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: '#fff' }} onClick={() => setPicking(true)}>
+          <button className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' }} onClick={() => setPicking(true)}>
             Choose a jar, then delete {jar.name}
           </button>
         </div>

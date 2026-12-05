@@ -103,7 +103,7 @@ export function FillPage() {
 
       <div className="hero" style={{ padding: '12px 16px' }}>
         <span className="eyebrow">Still waiting for a jar</span>
-        <span role="status" className="big" style={{ fontSize: 28, color: waiting < 0 ? '#f2a58e' : undefined }}>
+        <span role="status" className="big" style={{ fontSize: 28, color: waiting < 0 ? 'var(--hero-over-text)' : undefined }}>
           {money(waiting)}
         </span>
       </div>
