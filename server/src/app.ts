@@ -7,6 +7,7 @@ import type { DB } from './db.js';
 import { registerAuth } from './auth.js';
 import { registerBudgetRoutes } from './routes/budget.js';
 import { registerReceiptRoutes } from './routes/receipts.js';
+import { registerJarRoutes } from './routes/jars.js';
 import { registerMcp } from './mcp.js';
 
 export async function buildApp(config: Config, db: DB, opts: { webDist?: string; logger?: boolean } = {}) {
@@ -20,6 +21,7 @@ export async function buildApp(config: Config, db: DB, opts: { webDist?: string;
   registerAuth(app, config, db);
   registerBudgetRoutes(app, db);
   registerReceiptRoutes(app, db);
+  registerJarRoutes(app);
   registerMcp(app, config, db);
   app.get('/api/health', async () => ({ ok: true }));
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { allocate, splitByCategory } from '../src/receipts/allocate.js';
 import { matchReceipt, nameSimilarity, type MatchTxn } from '../src/receipts/match.js';
-import { suggestionsByPayee } from '../src/routes/budget.js';
+import { averageUsual, roundToFive, suggestionsByPayee } from '../src/routes/budget.js';
 
 describe('allocate', () => {
   it('spreads tax so parts add up exactly', () => {
@@ -78,5 +78,21 @@ describe('suggestionsByPayee', () => {
   it('counts the streak of the newest category', () => {
     const s = suggestionsByPayee([t('Cafe', 'dining'), t('Cafe', 'dining'), t('Cafe', null), t('Cafe', 'dining'), t('Cafe', 'groceries'), t('Cafe', 'dining')]);
     expect(s.get('cafe')).toEqual({ id: 'dining', name: 'dining', count: 3 });
+  });
+});
+
+describe('usual amounts', () => {
+  it('rounds to the nearest $5', () => {
+    expect(roundToFive(41400)).toBe(41500);
+    expect(roundToFive(41200)).toBe(41000);
+    expect(roundToFive(249)).toBe(0);
+  });
+  it('averages over the months given, counting missing jars as zero', () => {
+    const avg = averageUsual([new Map([['a', 30000], ['b', 9000]]), new Map([['a', 31000]]), new Map([['a', 32000]])]);
+    expect(avg.get('a')).toBe(31000);
+    expect(avg.get('b')).toBe(3000);
+  });
+  it('has nothing to say without history', () => {
+    expect(averageUsual([]).size).toBe(0);
   });
 });

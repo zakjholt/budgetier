@@ -12,6 +12,44 @@ function isoDate(d: Date) {
 type MonthCategory = { id: string; name: string; hidden?: boolean; budgeted?: number; spent?: number; balance?: number };
 type MonthGroup = { id: string; name: string; hidden?: boolean; is_income?: boolean; categories?: MonthCategory[] };
 
+/** Rounds to the nearest $5. */
+export function roundToFive(cents: number): number {
+  return Math.round(cents / 500) * 500;
+}
+
+/**
+ * "Usual" amount per jar: the average put in over the 3 budget months before
+ * `month`, rounded to the nearest $5. Months that don't exist yet are skipped.
+ */
+export function averageUsual(previous: Map<string, number>[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (previous.length === 0) return out;
+  const ids = new Set(previous.flatMap((m) => [...m.keys()]));
+  for (const id of ids) {
+    const sum = previous.reduce((a, m) => a + (m.get(id) ?? 0), 0);
+    out.set(id, roundToFive(sum / previous.length));
+  }
+  return out;
+}
+
+async function usualAmounts(months: string[], month: string): Promise<Map<string, number>> {
+  const sorted = [...months].sort();
+  const idx = sorted.indexOf(month);
+  const prev = sorted.slice(Math.max(0, idx - 3), Math.max(0, idx));
+  const budgets = await Promise.all(
+    prev.map(async (pm) => {
+      const data = await api.getBudgetMonth(pm);
+      const map = new Map<string, number>();
+      for (const g of data.categoryGroups as unknown as MonthGroup[]) {
+        if (g.is_income) continue;
+        for (const c of g.categories ?? []) map.set(c.id, c.budgeted ?? 0);
+      }
+      return map;
+    }),
+  );
+  return averageUsual(budgets);
+}
+
 /** Transaction id -> open receipt that may belong to it. */
 function openReceiptsByTxn(db: DB): Map<string, { id: string; merchant: string }> {
   const rows = db
@@ -34,6 +72,7 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
       const months = await api.getBudgetMonths();
       if (!months.includes(month)) return reply.code(404).send({ error: 'no_such_month', months });
       const m = await api.getBudgetMonth(month);
+      const usual = await usualAmounts(months, month);
       const groups = (m.categoryGroups as unknown as MonthGroup[])
         .filter((g) => !g.is_income && !g.hidden)
         .map((g) => ({
@@ -47,6 +86,9 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
               budgeted: c.budgeted ?? 0,
               spent: c.spent ?? 0,
               balance: c.balance ?? 0,
+              // What was left over from last month (balance = carried + budgeted + spent).
+              carried: (c.balance ?? 0) - (c.budgeted ?? 0) - (c.spent ?? 0),
+              usual: usual.get(c.id) ?? null,
             })),
         }));
       return {

@@ -2,7 +2,8 @@
 
 A friendlier, phone-first web client for [Actual Budget](https://actualbudget.org), built for a household that shares one budget.
 
-- **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline.
+- **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline. Tap a jar to see its numbers and purchases, add or take out money, or move money in from another jar (or from money waiting for a jar).
+- **Fill jars**: share out money waiting for a jar, with one tap to cover overspending or top jars up to their usual amount (the average put in over the last 3 months, rounded to the nearest $5).
 - **Activity**: recent purchases, with uncategorized ones gathered at the top and one-tap suggestions from past payees. Tap any purchase to refile it.
 - **Jar picker**: search jars, see how much is left in each and what will be left after this purchase (with a warning if it would overspend), and a suggested jar with the reason. Saving shows an Undo.
 - **Splits**: divide a purchase across jars, with a running "left to assign" total, split evenly, and one tap to fill from a matching receipt's items.

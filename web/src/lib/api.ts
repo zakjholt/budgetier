@@ -24,7 +24,17 @@ export const api = {
 
 export type Me = { email: string; name: string };
 
-export type MonthCategory = { id: string; name: string; budgeted: number; spent: number; balance: number };
+export type MonthCategory = {
+  id: string;
+  name: string;
+  budgeted: number;
+  spent: number;
+  balance: number;
+  /** Left over from last month. */
+  carried: number;
+  /** Average put in over the previous 3 months, nearest $5; null without history. */
+  usual: number | null;
+};
 export type MonthGroup = { id: string; name: string; categories: MonthCategory[] };
 export type Month = {
   month: string;

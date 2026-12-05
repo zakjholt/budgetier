@@ -1,36 +1,47 @@
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { api, type Month, type MonthCategory } from '../lib/api';
+import { JarSheet } from '../components/JarSheet';
+import type { MonthCategory } from '../lib/api';
 import { currentMonth, money, monthLabel, shiftMonth } from '../lib/format';
+import { FILLS, fillPercent, useMonth } from '../lib/jars';
 
-const FILLS = ['var(--fill-sage)', 'var(--fill-blue)', 'var(--fill-honey)', 'var(--fill-clay)'];
+/** A jar is running low when less than 15% of what was in it this month is left. */
+export const isLow = (c: MonthCategory) => c.balance > 0 && fillPercent(c.balance, c.spent) < 15;
 
-function Jar({ cat, color }: { cat: MonthCategory; color: string }) {
+function Jar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onOpen: () => void }) {
   const over = cat.balance < 0;
-  // How full the jar is: what's left out of what was in it this month (spent is negative in Actual).
-  const available = cat.balance - cat.spent;
-  const pct = over ? 0 : available > 0 ? Math.min(100, Math.round((cat.balance / available) * 100)) : cat.balance > 0 ? 100 : 0;
-  const leftText = over ? `${money(cat.balance, { whole: true })}` : cat.budgeted > 0 && cat.balance === 0 ? 'Empty' : money(cat.balance, { whole: true });
+  const low = isLow(cat);
+  const pct = over ? 0 : fillPercent(cat.balance, cat.spent);
+  const leftText = over ? money(cat.balance, { whole: true }) : cat.budgeted > 0 && cat.balance === 0 ? 'Empty' : money(cat.balance, { whole: true });
   return (
-    <div className="jar" role="group" aria-label={`${cat.name}: ${over ? `overspent by ${money(-cat.balance)}` : `${money(cat.balance)} left`}`}>
+    <button
+      className="jar"
+      onClick={onOpen}
+      aria-label={`${cat.name}: ${over ? `overspent by ${money(-cat.balance)}` : `${money(cat.balance)} left`}. Open jar.`}
+    >
       <div className="lid" />
       <div className={`glass ${over ? 'over' : ''}`}>
         <div className="fill" style={{ height: `${pct}%`, background: color }} />
       </div>
       <span className="name">{cat.name}</span>
-      <span className={`left ${over ? 'over' : ''}`}>{leftText}</span>
-    </div>
+      <span className={`left ${over ? 'over' : ''}`} style={low ? { color: '#7a5300' } : undefined}>
+        {leftText}
+      </span>
+    </button>
   );
 }
 
 export function JarsPage() {
   const [month, setMonth] = useState(currentMonth());
-  const { data, isLoading, error } = useQuery({ queryKey: ['month', month], queryFn: () => api.get<Month>(`/api/months/${month}`) });
+  const [openJar, setOpenJar] = useState<string | null>(null);
+  const { data, isLoading, error } = useMonth(month);
   const canPrev = data?.months.includes(shiftMonth(month, -1)) ?? true;
   const canNext = data?.months.includes(shiftMonth(month, 1)) ?? true;
   const toBudget = data?.toBudget ?? 0;
+  const all = data?.groups.flatMap((g) => g.categories) ?? [];
+  const overCount = all.filter((c) => c.balance < 0).length;
+  const lowCount = all.filter(isLow).length;
 
   return (
     <>
@@ -54,34 +65,52 @@ export function JarsPage() {
       {error && <p className="error">Couldn’t load this month: {(error as Error).message}</p>}
 
       {data && (
-        <div className={`hero ${toBudget < 0 ? 'over' : ''}`}>
-          <div className="row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-            <span className="eyebrow">{toBudget < 0 ? 'More in jars than you have' : 'Money waiting for a jar'}</span>
-            <span className="big">{money(toBudget)}</span>
-            <span className="eyebrow">
-              {money(-data.totalSpent, { whole: true })} spent of {money(Math.abs(data.totalBudgeted), { whole: true })} budgeted
-            </span>
+        <div className={`hero ${toBudget < 0 ? 'over' : ''}`} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+          <div className="spread">
+            <div className="row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
+              <span className="eyebrow">{toBudget < 0 ? 'More in jars than you have' : 'Money waiting for a jar'}</span>
+              <span className="big">{money(toBudget)}</span>
+            </div>
+            {toBudget > 0 || overCount > 0 ? (
+              <Link className="btn honey" to={`/fill?month=${month}`}>
+                Fill jars
+              </Link>
+            ) : null}
           </div>
-          <Link className="btn honey" to="/activity">
-            Review
-          </Link>
+          {(overCount > 0 || lowCount > 0) && (
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {overCount > 0 && <span className="status-chip over">{overCount} jar{overCount > 1 ? 's' : ''} overspent</span>}
+              {lowCount > 0 && <span className="status-chip low">{lowCount} running low</span>}
+            </div>
+          )}
+          {toBudget < 0 && <span className="eyebrow">Take {money(-toBudget)} out of some jars so the money adds up.</span>}
         </div>
       )}
 
       {isLoading && <p className="empty">Opening the jars…</p>}
 
-      {data?.groups.map((g, gi) => (
-        <section key={g.id} className="jar-group" aria-labelledby={`g-${g.id}`}>
-          <h2 id={`g-${g.id}`} className="label">
-            {g.name}
-          </h2>
-          <div className="jars">
-            {g.categories.map((c, ci) => (
-              <Jar key={c.id} cat={c} color={FILLS[(gi + ci) % FILLS.length]} />
-            ))}
-          </div>
-        </section>
-      ))}
+      {data?.groups.map((g, gi) => {
+        const left = g.categories.reduce((a, c) => a + c.balance, 0);
+        return (
+          <section key={g.id} className="jar-group" aria-labelledby={`g-${g.id}`}>
+            <div className="spread">
+              <h2 id={`g-${g.id}`} className="label">
+                {g.name}
+              </h2>
+              <span className="label" style={{ letterSpacing: 0, color: left < 0 ? 'var(--over)' : undefined }}>
+                {left < 0 ? `${money(-left, { whole: true })} over` : `${money(left, { whole: true })} left`}
+              </span>
+            </div>
+            <div className="jars">
+              {g.categories.map((c, ci) => (
+                <Jar key={c.id} cat={c} color={FILLS[(gi + ci) % FILLS.length]} onOpen={() => setOpenJar(c.id)} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+
+      <JarSheet month={month} jarId={openJar} onClose={() => setOpenJar(null)} />
     </>
   );
 }
