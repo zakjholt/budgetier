@@ -2,12 +2,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api, type Account } from '../lib/api';
 import { money } from '../lib/format';
+import { THEMES, useTheme } from '../lib/theme';
 
 export function AccountsPage() {
   const { data, isLoading, error } = useQuery({ queryKey: ['accounts'], queryFn: () => api.get<Account[]>('/api/accounts') });
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<{ email: string; name: string }>('/api/me') });
   const onBudget = (data ?? []).filter((a) => !a.offbudget);
   const tracking = (data ?? []).filter((a) => a.offbudget);
+
+  const [theme, setTheme] = useTheme();
 
   const signOut = async () => {
     await api.post('/api/auth/signout');
@@ -42,6 +45,23 @@ export function AccountsPage() {
       {isLoading && <p className="empty">Loading accounts…</p>}
       {section('In the budget', onBudget)}
       {section('Tracking only', tracking)}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <h2 className="label">Look</h2>
+        <div className="theme-options" role="group" aria-label="Theme">
+          {THEMES.map((t) => (
+            <button key={t.id} className="theme-option" aria-pressed={theme === t.id} onClick={() => setTheme(t.id)}>
+              <span className="swatch" style={{ background: t.bg, border: `2px solid ${t.ink}` }} aria-hidden="true">
+                {t.swatch.map((c, i) => (
+                  <span key={c} style={{ background: c, height: 18 + i * 9, border: `2px solid ${t.ink}` }} />
+                ))}
+              </span>
+              <strong>{t.name}</strong>
+              <span className="eyebrow">{t.description}</span>
+            </button>
+          ))}
+        </div>
+        <span className="eyebrow">Saved on this device.</span>
+      </section>
       <Link className="btn" to="/manage">
         Manage jars and groups
       </Link>

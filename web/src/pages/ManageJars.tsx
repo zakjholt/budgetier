@@ -50,7 +50,7 @@ function GroupOptions({ group, onClose }: { group: AdminGroup | null; onClose: (
         ) : group.jars.length === 0 ? (
           <button
             className="btn"
-            style={{ background: 'var(--over)', borderColor: 'var(--over)', color: '#fff' }}
+            style={{ background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' }}
             onClick={() => change.mutate({ run: () => api.del(`/api/groups/${group.id}`), message: `Deleted ${group.name}.` }, done)}
           >
             Delete the empty {group.name} group
@@ -60,7 +60,7 @@ function GroupOptions({ group, onClose }: { group: AdminGroup | null; onClose: (
             <span>
               {group.name} has {group.jars.length} jar{group.jars.length > 1 ? 's' : ''}. Their purchases and money need a new home.
             </span>
-            <button className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: '#fff' }} onClick={() => setPicking(true)}>
+            <button className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' }} onClick={() => setPicking(true)}>
               Choose a jar, then delete
             </button>
           </div>
@@ -150,7 +150,7 @@ export function ManageJarsPage() {
                         {j.name}
                         {j.hidden ? ' · hidden' : ''}
                       </span>
-                      <span className="sub" style={{ color: j.target.kind === 'none' ? '#7a5300' : undefined }}>
+                      <span className="sub" style={{ color: j.target.kind === 'none' ? 'var(--low)' : undefined }}>
                         {j.targetText}
                       </span>
                     </span>

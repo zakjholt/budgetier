@@ -26,7 +26,7 @@ function Jar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onOpen
         <div className="fill" style={{ height: `${pct}%`, background: color }} />
       </div>
       <span className="name">{cat.name}</span>
-      <span className={`left ${over ? 'over' : ''}`} style={low ? { color: '#7a5300' } : undefined}>
+      <span className={`left ${over ? 'over' : ''}`} style={low ? { color: 'var(--low)' } : undefined}>
         {leftText}
       </span>
     </button>

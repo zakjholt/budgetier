@@ -16,6 +16,14 @@ import { ActivityPage } from './pages/Activity';
 import { AddPage } from './pages/Add';
 import { ReceiptsPage } from './pages/Receipts';
 import { AccountsPage } from './pages/Accounts';
+// Fonts are bundled with the app, so no requests go to Google.
+import '@fontsource/dm-sans/400.css';
+import '@fontsource/dm-sans/500.css';
+import '@fontsource/dm-sans/600.css';
+import '@fontsource/dm-sans/700.css';
+import '@fontsource/dm-serif-display/400.css';
+import '@fontsource/dm-serif-display/400-italic.css';
+import '@fontsource-variable/bricolage-grotesque/index.css';
 import './styles.css';
 
 const queryClient = new QueryClient({
