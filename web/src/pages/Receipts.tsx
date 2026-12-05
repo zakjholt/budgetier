@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CategorySelect, useCategories } from '../components/CategorySelect';
+import { JarButton } from '../components/JarButton';
+import { useCategoryGroups } from '../lib/jars';
 import { Icon } from '../components/Icon';
 import { api, type Me, type Receipt } from '../lib/api';
 import { allocate, dayLabel, money } from '../lib/format';
@@ -22,7 +23,7 @@ const FILTERS = [
 
 function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
   const qc = useQueryClient();
-  const { data: groups } = useCategories();
+  const { data: groups } = useCategoryGroups();
   const names = useMemo(() => new Map((groups ?? []).flatMap((g) => g.categories.map((c) => [c.id, c.name] as const))), [groups]);
   const [txnId, setTxnId] = useState(r.candidates[0]?.transactionId ?? '');
   const [itemCats, setItemCats] = useState<string[]>(r.items.map((i) => i.suggestedCategoryId ?? ''));
@@ -102,10 +103,14 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
                 <br />
                 <span className="eyebrow">{money(it.priceCents)}</span>
               </span>
-              <CategorySelect
-                label={`sr:Jar for ${it.name}`}
+              <JarButton
+                label={`Jar for ${it.name}`}
                 value={itemCats[i]}
                 onChange={(id) => setItemCats((cs) => cs.map((c, j) => (j === i ? id : c)))}
+                amount={-(charge ? allocate(charge.amount < 0 ? -charge.amount : charge.amount, r.items.map((x) => x.priceCents))[i] : it.priceCents)}
+                month={r.orderDate.slice(0, 7)}
+                title={it.name}
+                subtitle={`${r.merchant} · ${money(it.priceCents)}`}
               />
             </div>
           ))}
@@ -114,7 +119,18 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
           )}
         </div>
       ) : (
-        <CategorySelect label="Jar" value={wholeCat} onChange={setWholeCat} />
+        <div className="field">
+          <span>Jar</span>
+          <JarButton
+            label="Jar"
+            value={wholeCat}
+            onChange={setWholeCat}
+            amount={charge?.amount ?? -r.totalCents}
+            month={(charge?.date ?? r.orderDate).slice(0, 7)}
+            title={r.merchant}
+            subtitle={dayLabel(r.orderDate)}
+          />
+        </div>
       )}
 
       {preview.length > 0 && (
