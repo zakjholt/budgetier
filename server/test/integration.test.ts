@@ -20,6 +20,7 @@ let tmp: string;
 let app: FastifyInstance;
 let db: DB;
 let visa: string;
+let usualMonths = 0;
 const config: Config = {
   publicUrl: 'http://localhost',
   port: 0,
@@ -69,6 +70,16 @@ beforeAll(async () => {
       { date: day(0), amount: -10000, payee_name: 'Costco' },
     ]);
   });
+  // Money to budget, and three earlier months of Groceries budgets for "usual".
+  const income = ((await api.getCategories()) as { id: string; is_income?: boolean }[]).find((c) => c.is_income)!.id;
+  await api.addTransactions(visa, [{ date: day(0), amount: 500000, payee_name: 'Payroll', category: income }]);
+  const months = (await api.getBudgetMonths()).sort();
+  const thisMonth = day(0).slice(0, 7);
+  const prev = months.filter((m) => m < thisMonth).slice(-3);
+  const groceries = ((await api.getCategories()) as { id: string; name: string }[]).find((c) => c.name === 'Groceries')!.id;
+  const amounts = [40000, 41000, 43200];
+  for (const [i, m] of prev.entries()) await api.setBudgetAmount(m, groceries, amounts[i]);
+  usualMonths = prev.length;
   db = openDb(path.join(tmp, 'app'));
   app = await buildApp({ ...config, dataDir: path.join(tmp, 'app') }, db, { logger: false });
 }, 60_000);
@@ -211,5 +222,57 @@ describe('web API', () => {
       ]),
     );
     expect((await split([{ categoryId: idOf('Groceries'), amount: -5000 }, { categoryId: idOf('Household'), amount: -5000 }])).statusCode).toBe(409);
+  });
+
+  it('reports the usual amount and what carried over', async () => {
+    const res = await app.inject({ method: 'GET', url: `/api/months/${day(0).slice(0, 7)}`, headers: { cookie: session } });
+    const cat = res.json().groups.flatMap((g: { categories: object[] }) => g.categories).find((c: { name: string }) => c.name === 'Groceries');
+    expect(cat).toHaveProperty('carried');
+    if (usualMonths === 3) expect(cat.usual).toBe(41500); // (400 + 410 + 432) / 3 = 414 -> nearest $5
+    else expect(cat.usual === null || typeof cat.usual === 'number').toBe(true);
+  });
+
+  it('adds and moves money between jars, never past what is waiting', async () => {
+    const month = day(0).slice(0, 7);
+    const categories = (await api.getCategories()) as { id: string; name: string }[];
+    const idOf = (n: string) => categories.find((c) => c.name === n)!.id;
+    const post = (changes: object[]) =>
+      app.inject({ method: 'POST', url: `/api/months/${month}/budget`, headers: { cookie: session }, payload: { changes } });
+    const budgetOf = async (n: string) =>
+      ((await api.getBudgetMonth(month)).categoryGroups as { categories?: { id: string; budgeted: number }[] }[])
+        .flatMap((g) => g.categories ?? [])
+        .find((c) => c.id === idOf(n))!.budgeted;
+    const waitingBefore = (await api.getBudgetMonth(month)).toBudget;
+
+    const add = await post([{ categoryId: idOf('Household'), add: 20000 }]);
+    expect(add.statusCode).toBe(200);
+    expect(await budgetOf('Household')).toBe(20000);
+    expect(add.json().toBudget).toBe(waitingBefore - 20000);
+
+    const move = await post([
+      { categoryId: idOf('Household'), add: -5000 },
+      { categoryId: idOf('Holiday gifts'), add: 5000 },
+    ]);
+    expect(move.statusCode).toBe(200);
+    expect(await budgetOf('Household')).toBe(15000);
+    expect(await budgetOf('Holiday gifts')).toBe(5000);
+    expect(move.json().toBudget).toBe(waitingBefore - 20000);
+
+    const tooMuch = await post([{ categoryId: idOf('Household'), add: waitingBefore }]);
+    expect(tooMuch.statusCode).toBe(400);
+    expect(tooMuch.json().error).toBe('not_enough_waiting');
+  });
+
+  it("lists a jar's purchases including split lines", async () => {
+    const month = day(0).slice(0, 7);
+    const categories = (await api.getCategories()) as { id: string; name: string }[];
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/months/${month}/categories/${categories.find((c) => c.name === 'Holiday gifts')!.id}/transactions`,
+      headers: { cookie: session },
+    });
+    expect(res.statusCode).toBe(200);
+    const list = res.json();
+    expect(list.some((t: { partOfSplit: boolean; amount: number }) => t.partOfSplit && t.amount === -2013)).toBe(true);
   });
 });

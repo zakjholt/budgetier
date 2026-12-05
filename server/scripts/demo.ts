@@ -16,6 +16,11 @@ import { addReceipt } from '../src/receipts/store.js';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const month = day(0).slice(0, 7);
+const shiftMonth = (m: string, by: number) => {
+  const [y, mo] = m.split('-').map(Number);
+  const d = new Date(Date.UTC(y, mo - 1 + by, 1));
+  return d.toISOString().slice(0, 7);
+};
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'budgetier-demo-'));
 fs.mkdirSync(path.join(tmp, 'actual'));
 disableSyncForTests();
@@ -32,24 +37,47 @@ await api.runImport('Demo household', async () => {
     ['Everyday', [['Groceries', 60000], ['Dining out', 18000], ['Transport', 16000], ['Household', 20000], ['Kids', 15000]]],
     ['Goals', [['Holiday gifts', 60000], ['Travel', 40000]]],
   ];
+  // Earlier months put a little more in some jars, so "usual" has something to say.
+  const usualExtra: Record<string, number> = { Kids: 7500, Travel: 10000, Groceries: 5000 };
   for (const [g, list] of groups) {
     const gid = await api.createCategoryGroup({ name: g } as never);
     for (const [name, amount] of list) {
       cats[name] = await api.createCategory({ name, group_id: gid } as never);
-      await api.setBudgetAmount(month, cats[name], amount);
     }
+  }
+  const income = ((await api.getCategories()) as { id: string; is_income?: boolean }[]).find((c) => c.is_income)!.id;
+  // Each earlier month: a paycheck, jars filled a little above this month's amounts,
+  // and one split purchase that spends them, so nothing piles up.
+  for (const back of [-3, -2, -1]) {
+    const m = shiftMonth(month, back);
+    const lines = groups.flatMap(([, list]) => list.map(([name, amount]) => ({ name, amount: amount + (usualExtra[name] ?? 0) })));
+    const total = lines.reduce((a, l) => a + l.amount, 0);
+    await api.addTransactions(checking, [
+      { date: `${m}-01`, amount: total, payee_name: 'Acme Corp payroll', category: income },
+      {
+        date: `${m}-15`,
+        amount: -total,
+        payee_name: 'Earlier spending (demo)',
+        subtransactions: lines.map((l) => ({ amount: -l.amount, category: cats[l.name] })),
+      } as never,
+    ]);
+    for (const l of lines) await api.setBudgetAmount(m, cats[l.name], l.amount);
+  }
+  for (const [, list] of groups) {
+    for (const [name, amount] of list) await api.setBudgetAmount(month, cats[name], name === 'Kids' ? 7500 : amount);
   }
   await api.addTransactions(checking, [
     { date: day(-4), amount: -195000, payee_name: 'Oak Street Apartments', category: cats.Rent },
     { date: day(-3), amount: -11580, payee_name: 'City Water', category: cats.Utilities },
-    { date: day(-2), amount: 248000, payee_name: 'Acme Corp payroll' },
+    { date: day(-2), amount: 248000, payee_name: 'Acme Corp payroll', category: income },
     { date: day(-1), amount: -8815, payee_name: 'TARGET #1182' },
     { date: day(0), amount: -4718, payee_name: "Trader Joe's", category: cats.Groceries },
   ]);
   await api.addTransactions(visa, [
     { date: day(-6), amount: -34000, payee_name: 'Whole Foods', category: cats.Groceries },
-    { date: day(-5), amount: -21810, payee_name: 'Blue Door Bistro', category: cats['Dining out'] },
+    { date: day(-2), amount: -21810, payee_name: 'Blue Door Bistro', category: cats['Dining out'] },
     { date: day(-3), amount: -6400, payee_name: 'Shell', category: cats.Transport },
+    { date: day(0), amount: -6300, payee_name: 'Little Sprouts Daycare', category: cats.Kids },
     { date: day(-2), amount: -1450, payee_name: 'SQ *Blue Door Cafe' },
     { date: day(-1), amount: -6299, payee_name: 'AMZN Mktp US*2K4RT81' },
     { date: day(-1), amount: -3640, payee_name: 'UBER EATS' },
