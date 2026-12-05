@@ -57,7 +57,16 @@ docker compose logs -f budgetier   # wait for "Budget loaded."
 
 Point `budget.example.com` at the container's port 3000 with HTTPS. Nothing else is needed. Login cookies are marked secure because `PUBLIC_URL` starts with `https://`.
 
-### 5. Connect Hermes
+### 5. Add it to your home screen
+
+Budgetier installs as an app and opens full screen, without the browser's address bar or toolbar.
+
+- **iPhone (Safari):** Share › **Add to Home Screen**.
+- **Android (Chrome):** menu › **Install app** (or **Add to Home screen**).
+
+Long-pressing the icon on Android offers shortcuts to *Add a purchase* and *Fill jars*.
+
+### 6. Connect Hermes
 
 Add Budgetier to `~/.hermes/config.yaml`:
 
