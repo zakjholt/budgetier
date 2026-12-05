@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { api, type Account } from '../lib/api';
 import { money } from '../lib/format';
 
@@ -41,6 +42,9 @@ export function AccountsPage() {
       {isLoading && <p className="empty">Loading accounts…</p>}
       {section('In the budget', onBudget)}
       {section('Tracking only', tracking)}
+      <Link className="btn" to="/manage">
+        Manage jars and groups
+      </Link>
       {me.data && (
         <div className="spread card">
           <span>

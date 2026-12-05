@@ -5,6 +5,7 @@ import { JarSheet } from '../components/JarSheet';
 import type { MonthCategory } from '../lib/api';
 import { currentMonth, money, monthLabel, shiftMonth } from '../lib/format';
 import { FILLS, fillPercent, useMonth } from '../lib/jars';
+import { useOpenSuggestions } from '../lib/manage';
 
 /** A jar is running low when less than 15% of what was in it this month is left. */
 export const isLow = (c: MonthCategory) => c.balance > 0 && fillPercent(c.balance, c.spent) < 15;
@@ -42,6 +43,8 @@ export function JarsPage() {
   const all = data?.groups.flatMap((g) => g.categories) ?? [];
   const overCount = all.filter((c) => c.balance < 0).length;
   const lowCount = all.filter(isLow).length;
+  const suggestions = useOpenSuggestions();
+  const suggestionCount = suggestions.data?.length ?? 0;
 
   return (
     <>
@@ -53,6 +56,9 @@ export function JarsPage() {
           </h1>
         </div>
         <div className="row">
+          <Link className="icon-btn" aria-label="Manage jars" to="/manage">
+            <Icon name="sliders" size={18} />
+          </Link>
           <button className="icon-btn" aria-label="Previous month" disabled={!canPrev} onClick={() => setMonth(shiftMonth(month, -1))}>
             <Icon name="left" size={18} />
           </button>
@@ -85,6 +91,16 @@ export function JarsPage() {
           )}
           {toBudget < 0 && <span className="eyebrow">Take {money(-toBudget)} out of some jars so the money adds up.</span>}
         </div>
+      )}
+
+      {suggestionCount > 0 && (
+        <Link to="/suggestions" className="card warm row" style={{ textDecoration: 'none', color: 'inherit', gap: 12, padding: '10px 14px' }}>
+          <span className="waiting-dot" aria-hidden="true">{suggestionCount}</span>
+          <span style={{ flex: 1 }}>
+            Your agent has {suggestionCount} suggestion{suggestionCount > 1 ? 's' : ''} for your jars
+          </span>
+          <Icon name="right" size={16} />
+        </Link>
       )}
 
       {isLoading && <p className="empty">Opening the jars…</p>}

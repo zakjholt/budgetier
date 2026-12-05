@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { api, read } from './actual.js';
+import { api, listTransactions, read } from './actual.js';
+import { AdminError, overview, spending } from './jarsAdmin.js';
+import { addSuggestion, listSuggestions, type Suggestion } from './suggestions.js';
+import { TargetError, type Target } from './targets.js';
 import type { Config } from './config.js';
 import { bearerMatches } from './crypto.js';
 import type { DB, ReceiptRow } from './db.js';
@@ -13,7 +16,13 @@ Use add_receipt for each purchase receipt you find in email. Send one call per o
 several times). Include every line item you can see, with its price, and suggest a category for each item using the
 exact names from list_categories. Use source_ref (for example the email's message ID) so resending is harmless.
 The app matches each receipt to the bank charge and a person confirms the split; you never change the budget directly.
-Skip newsletters, shipping updates without prices, and refunds for now.`;
+Skip newsletters, shipping updates without prices, and refunds for now.
+
+You can also help plan the budget. Read get_jars, get_spending and get_transactions to understand how money is
+spent, then propose changes with suggest_target, suggest_new_jar, suggest_jar_change and suggest_group_change.
+Every proposal needs a short reason in plain words with the numbers behind it (for example "spent $612, $640 and
+$674 over the last three months"). Proposals wait for a person to accept them in the app; check list_suggestions
+first so you don't repeat one that is already waiting or was dismissed recently. Amounts are in dollars.`;
 
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] };
@@ -126,6 +135,226 @@ function buildServer(db: DB) {
         })),
       );
     },
+  );
+
+  const thisMonth = () => new Date().toISOString().slice(0, 7);
+  const dollars = (c: number) => Math.round(c) / 100;
+  const reason = z.string().min(10).describe('Why, in plain words with the numbers behind it. A person reads this before accepting.');
+  const proposed = async (s: Suggestion, why: string) => {
+    try {
+      const { row, duplicate } = await addSuggestion(db, s, why);
+      return text({ suggestion_id: row.id, summary: row.summary, duplicate, status: 'waiting for a person to accept in the app' });
+    } catch (err) {
+      if (err instanceof AdminError || err instanceof TargetError) return { ...text(`Not suggested: ${err.message}`), isError: true };
+      throw err;
+    }
+  };
+  const toTarget = (t: { kind: string; amount?: number; by_month?: string }): Target | null => {
+    if (t.kind === 'none') return null;
+    const amount = Math.round((t.amount ?? 0) * 100);
+    if (t.kind === 'by') return { kind: 'by', amount, month: t.by_month ?? '' };
+    return { kind: t.kind as 'monthly' | 'upto', amount };
+  };
+  const targetSchema = z
+    .object({
+      kind: z.enum(['monthly', 'upto', 'by', 'none']).describe('monthly: put this in every month. upto: top the jar back up to this. by: save this total by by_month. none: remove the target.'),
+      amount: z.number().positive().optional().describe('Dollars'),
+      by_month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM, only for kind "by"'),
+    })
+    .describe('A jar target, stored in Actual as a #template line');
+
+  server.registerTool(
+    'get_jars',
+    {
+      title: 'Jars and their targets',
+      description: 'Every jar (category) and group with ids, hidden flag, current target, and this month’s amount put in, spent and left, in dollars.',
+      inputSchema: { month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM, defaults to this month') },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ month }) => {
+      const groups = await read(() => overview(month ?? thisMonth()));
+      return text(
+        groups.map((g) => ({
+          group_id: g.id,
+          group: g.name,
+          hidden: g.hidden,
+          jars: g.jars.map((j) => ({
+            category_id: j.id,
+            name: j.name,
+            hidden: j.hidden,
+            target: j.targetText,
+            target_editable: j.targetEditable,
+            put_in: dollars(j.budgeted),
+            spent: dollars(-j.spent),
+            left: dollars(j.balance),
+            target_this_month: j.targetThisMonth == null ? null : dollars(j.targetThisMonth),
+          })),
+        })),
+      );
+    },
+  );
+
+  server.registerTool(
+    'get_spending',
+    {
+      title: 'Spending per jar per month',
+      description: 'How much was spent from each jar in each month, the monthly average, and the payees behind it. Split purchases count toward each jar they were split into.',
+      inputSchema: {
+        months: z.number().int().min(1).max(24).optional().describe('How many months back, ending at end_month. Default 6.'),
+        end_month: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('YYYY-MM, defaults to last month (the latest complete one)'),
+        category_id: z.string().optional(),
+        top_payees: z.number().int().min(1).max(20).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ months, end_month, category_id, top_payees }) => {
+      const lastMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+      const r = await read(() => spending({ endMonth: end_month ?? lastMonth, months: months ?? 6, categoryId: category_id, topPayees: top_payees }));
+      const current = thisMonth();
+      return text({
+        months: r.months,
+        note: r.months.includes(current) ? `${current} is still in progress, so its figures are partial; leave it out of averages.` : undefined,
+        jars: r.jars.map((j) => ({
+          category_id: j.id,
+          name: j.name,
+          spent_per_month: j.perMonth.map(dollars),
+          monthly_average: dollars(j.average),
+          top_payees: j.topPayees.map((p) => ({ payee: p.name, total: dollars(p.total), purchases: p.count })),
+        })),
+      });
+    },
+  );
+
+  server.registerTool(
+    'get_transactions',
+    {
+      title: 'Purchases and income',
+      description: 'Transactions on budget accounts between two dates, newest first, optionally only one jar or payees containing some text.',
+      inputSchema: {
+        from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        category_id: z.string().optional(),
+        payee_contains: z.string().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ from, to, category_id, payee_contains, limit }) => {
+      const q = payee_contains?.toLowerCase();
+      const list = await read(() => listTransactions(from, to));
+      return text(
+        list
+          .filter((t) => (!category_id || t.categoryId === category_id) && (!q || t.payeeName.toLowerCase().includes(q)))
+          .slice(0, limit ?? 100)
+          .map((t) => ({ date: t.date, payee: t.payeeName, amount: dollars(t.amount), jar: t.categoryName, account: t.accountName, notes: t.notes || undefined })),
+      );
+    },
+  );
+
+  server.registerTool(
+    'suggest_target',
+    {
+      title: 'Suggest a jar target',
+      description: 'Proposes a new or changed target for a jar. A person accepts or dismisses it in the app.',
+      inputSchema: { category_id: z.string(), target: targetSchema, reason },
+    },
+    async ({ category_id, target, reason: why }) => {
+      try {
+        return await proposed({ kind: 'set_target', categoryId: category_id, target: toTarget(target) }, why);
+      } catch (err) {
+        return { ...text(`Not suggested: ${(err as Error).message}`), isError: true };
+      }
+    },
+  );
+
+  server.registerTool(
+    'suggest_new_jar',
+    {
+      title: 'Suggest a new jar',
+      description: 'Proposes a new jar in an existing group (group_id) or a new group (new_group_name), optionally with a target.',
+      inputSchema: {
+        name: z.string().min(1).max(60),
+        group_id: z.string().optional(),
+        new_group_name: z.string().max(60).optional(),
+        target: targetSchema.optional(),
+        reason,
+      },
+    },
+    async ({ name, group_id, new_group_name, target, reason: why }) =>
+      proposed({ kind: 'create_jar', name, groupId: group_id, newGroupName: new_group_name, target: target ? toTarget(target) : null }, why),
+  );
+
+  server.registerTool(
+    'suggest_jar_change',
+    {
+      title: 'Suggest changing a jar',
+      description:
+        'Proposes renaming, moving to another group, hiding, showing, or deleting a jar. Deleting needs move_to_category_id: the jar that receives its purchases and money.',
+      inputSchema: {
+        category_id: z.string(),
+        action: z.enum(['rename', 'move', 'hide', 'show', 'delete']),
+        name: z.string().max(60).optional().describe('For rename'),
+        group_id: z.string().optional().describe('For move'),
+        move_to_category_id: z.string().optional().describe('For delete'),
+        reason,
+      },
+    },
+    async ({ category_id, action, name, group_id, move_to_category_id, reason: why }) => {
+      const s: Suggestion =
+        action === 'rename'
+          ? { kind: 'rename_jar', categoryId: category_id, name: name ?? '' }
+          : action === 'move'
+            ? { kind: 'move_jar', categoryId: category_id, groupId: group_id ?? '' }
+            : action === 'delete'
+              ? { kind: 'delete_jar', categoryId: category_id, moveToCategoryId: move_to_category_id ?? '' }
+              : { kind: 'hide_jar', categoryId: category_id, hidden: action === 'hide' };
+      return proposed(s, why);
+    },
+  );
+
+  server.registerTool(
+    'suggest_group_change',
+    {
+      title: 'Suggest changing groups',
+      description: 'Proposes creating, renaming or deleting a group. Deleting a group with jars needs move_to_category_id outside it.',
+      inputSchema: {
+        action: z.enum(['create', 'rename', 'delete']),
+        group_id: z.string().optional(),
+        name: z.string().max(60).optional(),
+        move_to_category_id: z.string().optional(),
+        reason,
+      },
+    },
+    async ({ action, group_id, name, move_to_category_id, reason: why }) => {
+      const s: Suggestion =
+        action === 'create'
+          ? { kind: 'create_group', name: name ?? '' }
+          : action === 'rename'
+            ? { kind: 'rename_group', groupId: group_id ?? '', name: name ?? '' }
+            : { kind: 'delete_group', groupId: group_id ?? '', moveToCategoryId: move_to_category_id };
+      return proposed(s, why);
+    },
+  );
+
+  server.registerTool(
+    'list_suggestions',
+    {
+      title: 'Suggestions already made',
+      description: 'Your earlier suggestions and what happened to them (open, accepted, dismissed). Check before suggesting again.',
+      inputSchema: { status: z.enum(['open', 'accepted', 'dismissed']).optional(), limit: z.number().int().min(1).max(100).optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ status, limit }) =>
+      text(
+        (await listSuggestions(db, status, limit ?? 30)).map((x) => ({
+          suggestion_id: x.id,
+          summary: x.summary,
+          reason: x.reason,
+          status: x.status,
+          created_at: x.createdAt,
+          decided_at: x.decidedAt,
+        })),
+      ),
   );
 
   return server;

@@ -7,6 +7,9 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/Toast';
 import { SplitPage } from './pages/Split';
 import { FillPage } from './pages/Fill';
+import { ManageJarsPage } from './pages/ManageJars';
+import { EditJarPage } from './pages/EditJar';
+import { SuggestionsPage } from './pages/Suggestions';
 import { SignIn } from './pages/SignIn';
 import { JarsPage } from './pages/Jars';
 import { ActivityPage } from './pages/Activity';
@@ -41,6 +44,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/split/:id" element={<SplitPage />} />
             <Route path="/fill" element={<FillPage />} />
+            <Route path="/manage" element={<ManageJarsPage />} />
+            <Route path="/manage/jar/:id" element={<EditJarPage />} />
+            <Route path="/suggestions" element={<SuggestionsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

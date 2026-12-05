@@ -98,7 +98,10 @@ describe('MCP endpoint', () => {
 
   it('lists its tools', async () => {
     const { body } = await mcp('tools/list');
-    expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual(['add_receipt', 'list_categories', 'list_receipts']);
+    expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'add_receipt', 'get_jars', 'get_spending', 'get_transactions', 'list_categories', 'list_receipts', 'list_suggestions',
+      'suggest_group_change', 'suggest_jar_change', 'suggest_new_jar', 'suggest_target',
+    ]);
   });
 
   it('lists categories by name', async () => {
@@ -274,5 +277,119 @@ describe('web API', () => {
     expect(res.statusCode).toBe(200);
     const list = res.json();
     expect(list.some((t: { partOfSplit: boolean; amount: number }) => t.partOfSplit && t.amount === -2013)).toBe(true);
+  });
+});
+
+describe('managing jars and agent suggestions', () => {
+  const req = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
+    app.inject({ method, url, headers: { cookie: session }, ...(payload ? { payload } : {}) });
+  const month = () => day(0).slice(0, 7);
+  const jarByName = async (name: string) => {
+    const groups = (await req('GET', `/api/manage?month=${month()}`)).json() as { id: string; name: string; jars: { id: string; name: string; targetText: string; targetThisMonth: number | null; groupId: string }[] }[];
+    return groups.flatMap((g) => g.jars).find((j) => j.name === name);
+  };
+
+  it('creates groups and jars with targets that Actual understands', async () => {
+    const g = await req('POST', '/api/groups', { name: 'Pets & Home' });
+    expect(g.statusCode).toBe(200);
+    const created = await req('POST', '/api/jars', { name: 'Pets', groupId: g.json().id, target: { kind: 'monthly', amount: 7000 } });
+    expect(created.statusCode).toBe(200);
+    const pets = await jarByName('Pets');
+    expect(pets).toMatchObject({ targetText: '$70 a month', targetThisMonth: 7000 });
+    expect((await api.getNote(created.json().id))?.note).toBe('#template 70');
+    expect((await req('POST', '/api/jars', { name: 'pets', groupId: g.json().id })).statusCode).toBe(409);
+  });
+
+  it('renames, moves, retargets and keeps other note text', async () => {
+    const pets = (await jarByName('Pets'))!;
+    await api.updateNote(pets.id, 'Food, vet and toys\n#template 70');
+    const everyday = ((await req('GET', `/api/manage?month=${month()}`)).json() as { id: string; name: string }[]).find((g) => g.name === 'Everyday')!;
+    const r = await req('PATCH', `/api/jars/${pets.id}`, { name: 'Pet care', groupId: everyday.id, target: { kind: 'upto', amount: 15000 } });
+    expect(r.statusCode).toBe(200);
+    const after = (await jarByName('Pet care'))!;
+    expect(after).toMatchObject({ groupId: everyday.id, targetText: 'Refill up to $150' });
+    expect((await api.getNote(pets.id))?.note).toBe('Food, vet and toys\n#template up to 150');
+    expect((await req('PATCH', `/api/jars/${pets.id}`, { target: { kind: 'by', amount: 100 } })).statusCode).toBe(400);
+  });
+
+  it('leaves custom templates alone', async () => {
+    const pets = (await jarByName('Pet care'))!;
+    await api.updateNote(pets.id, '#template 50\n#template schedule Vet visit');
+    expect((await jarByName('Pet care'))!.targetText).toBe('Custom template in Actual');
+    const r = await req('PATCH', `/api/jars/${pets.id}`, { target: { kind: 'monthly', amount: 5000 } });
+    expect(r.statusCode).toBe(409);
+    await api.updateNote(pets.id, '');
+  });
+
+  it('turns agent suggestions into changes only when accepted', async () => {
+    const groceries = (await jarByName('Groceries'))!;
+    const s1 = await callTool('suggest_target', {
+      category_id: groceries.id,
+      target: { kind: 'monthly', amount: 650 },
+      reason: 'Spent $612, $640 and $674 over the last three months.',
+    });
+    expect(s1.summary).toBe('Groceries: $650 a month');
+    expect((await api.getNote(groceries.id))?.note ?? '').not.toContain('#template');
+
+    const again = await callTool('suggest_target', { category_id: groceries.id, target: { kind: 'monthly', amount: 650 }, reason: 'Same idea, asked twice by mistake.' });
+    expect(again.duplicate).toBe(true);
+
+    const s2 = await callTool('suggest_new_jar', {
+      name: 'Subscriptions',
+      new_group_name: 'Monthly',
+      target: { kind: 'monthly', amount: 45 },
+      reason: 'Spotify, iCloud and Netflix add up to about $45 a month.',
+    });
+    const short = await mcp('tools/call', { name: 'suggest_target', arguments: { category_id: groceries.id, target: { kind: 'monthly', amount: 1 }, reason: 'no' } });
+    expect(short.body.result?.isError ?? !!short.body.error).toBe(true);
+
+    const open = (await req('GET', '/api/suggestions?status=open')).json() as { id: string; currentTarget?: string; proposedTarget?: string }[];
+    expect(open).toHaveLength(2);
+    const first = open.find((o) => o.id === s1.suggestion_id)!;
+    expect(first).toMatchObject({ currentTarget: 'No target', proposedTarget: '$650 a month' });
+
+    // Accept the first with a person's tweak, dismiss the second.
+    const acc = await req('POST', `/api/suggestions/${s1.suggestion_id}/accept`, { override: { target: { kind: 'monthly', amount: 62500 } } });
+    expect(acc.statusCode).toBe(200);
+    expect((await api.getNote(groceries.id))?.note).toBe('#template 625');
+    expect((await req('POST', `/api/suggestions/${s2.suggestion_id}/dismiss`)).statusCode).toBe(200);
+    expect(await jarByName('Subscriptions')).toBeUndefined();
+    expect((await req('POST', `/api/suggestions/${s1.suggestion_id}/accept`)).statusCode).toBe(409);
+
+    const history = await callTool('list_suggestions', {});
+    expect(history.map((h: { status: string }) => h.status).sort()).toEqual(['accepted', 'dismissed']);
+  });
+
+  it('creates a jar in a new group from a suggestion', async () => {
+    const s = await callTool('suggest_new_jar', {
+      name: 'Streaming',
+      new_group_name: 'Fun',
+      target: { kind: 'monthly', amount: 30 },
+      reason: 'Netflix and Spotify run about $30 a month and land in Household.',
+    });
+    expect((await req('POST', `/api/suggestions/${s.suggestion_id}/accept`)).statusCode).toBe(200);
+    expect(await jarByName('Streaming')).toMatchObject({ targetText: '$30 a month' });
+  });
+
+  it('deletes a jar by moving its purchases and money', async () => {
+    const pet = (await jarByName('Pet care'))!;
+    const household = (await jarByName('Household'))!;
+    await api.addTransactions(visa, [{ date: day(0), amount: -2500, payee_name: 'Chewy', category: pet.id }]);
+    const usage = (await req('GET', `/api/jars/${pet.id}/usage?month=${month()}`)).json();
+    expect(usage.purchases).toBe(1);
+    expect((await req('DELETE', `/api/jars/${pet.id}`, {})).statusCode).toBe(400);
+    expect((await req('DELETE', `/api/jars/${pet.id}`, { moveTo: household.id })).statusCode).toBe(200);
+    expect(await jarByName('Pet care')).toBeUndefined();
+    const chewy = (await api.getTransactions(visa, day(-1), day(1))).find((t) => t.amount === -2500 && t.category === household.id);
+    expect(chewy).toBeTruthy();
+  });
+
+  it('gives agents spending by jar and payee', async () => {
+    const r = await callTool('get_spending', { months: 2, end_month: day(0).slice(0, 7) });
+    expect(r.note).toContain('still in progress');
+    const household = r.jars.find((j: { name: string }) => j.name === 'Household');
+    expect(household.top_payees.map((p: { payee: string }) => p.payee)).toContain('Chewy');
+    const jars = await callTool('get_jars', {});
+    expect(jars.flatMap((g: { jars: { name: string }[] }) => g.jars).map((j: { name: string }) => j.name)).toContain('Groceries');
   });
 });

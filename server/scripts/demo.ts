@@ -13,6 +13,7 @@ import { buildApp } from '../src/app.js';
 import { sign } from '../src/crypto.js';
 import { openDb } from '../src/db.js';
 import { addReceipt } from '../src/receipts/store.js';
+import { addSuggestion } from '../src/suggestions.js';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const month = day(0).slice(0, 7);
@@ -118,6 +119,20 @@ await addReceipt(db, {
 });
 await addReceipt(db, { merchant: 'Uber Eats', total: 31.4, orderDate: day(-2), items: [{ name: 'Thai Basil, 3 items', price: 27.9, category: 'Dining out' }] });
 await addReceipt(db, { merchant: 'Etsy', total: 27.5, orderDate: day(0), note: 'Shipping from the seller, charge may take a few days', items: [{ name: 'Hand-thrown mug', price: 24, category: 'Holiday gifts' }] });
+
+// Targets stored the way Actual stores them, and a few suggestions as if from an agent.
+const catId = async (name: string) => ((await api.getCategories()) as { id: string; name: string }[]).find((c) => c.name === name)!.id;
+await api.updateNote(await catId('Groceries'), 'Weekly shop for four\n#template 600');
+await api.updateNote(await catId('Rent'), '#template 1950');
+await api.updateNote(await catId('Utilities'), '#template up to 200');
+await api.updateNote(await catId('Travel'), '#template 3000 by 2027-06');
+await addSuggestion(db, { kind: 'set_target', categoryId: await catId('Groceries'), target: { kind: 'monthly', amount: 65000 } },
+  'You spent $612, $640 and $674 over the last three months, and topped this jar up from other jars twice.');
+await addSuggestion(db, { kind: 'set_target', categoryId: await catId('Dining out'), target: { kind: 'monthly', amount: 22000 } },
+  'This jar went over in two of the last three months, by $38 on average. Weekend takeout is the steady part.');
+const everyday = ((await api.getCategoryGroups()) as { id: string; name: string }[]).find((g) => g.name === 'Everyday')!.id;
+await addSuggestion(db, { kind: 'create_jar', name: 'Pets', groupId: everyday, target: { kind: 'monthly', amount: 7000 } },
+  'Chewy and Banfield Pet Hospital show up 9 times since September, about $68 a month, all filed under Household.');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = await buildApp(config, db, { webDist: path.resolve(here, '../../web/dist'), logger: false });

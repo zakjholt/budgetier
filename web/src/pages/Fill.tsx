@@ -7,6 +7,7 @@ import type { MonthCategory } from '../lib/api';
 import { parseCents, useBudgetChange } from '../lib/budget';
 import { currentMonth, money } from '../lib/format';
 import { useJars, useMonth } from '../lib/jars';
+import { useManage } from '../lib/manage';
 
 const STEP = 500;
 
@@ -64,9 +65,16 @@ export function FillPage() {
   const [showAll, setShowAll] = useState(false);
 
   const all = useMemo(() => data?.groups.flatMap((g) => g.categories) ?? [], [data]);
+  // What each jar's target asks for this month, beyond what's already in it.
+  const manage = useManage(month);
+  const targetNeedById = new Map(
+    (manage.data ?? []).flatMap((g) => g.jars).map((j) => [j.id, j.targetThisMonth != null ? Math.max(0, j.targetThisMonth - j.budgeted) : 0]),
+  );
+  const targetNeed = (c: MonthCategory) => targetNeedById.get(c.id) ?? 0;
   const attention = all.filter((c) => c.balance < 0 || isLow(c));
-  const below = all.filter((c) => !attention.includes(c) && usualNeed(c) > 0);
+  const below = all.filter((c) => !attention.includes(c) && (usualNeed(c) > 0 || (targetNeedById.get(c.id) ?? 0) > 0));
   const rest = all.filter((c) => !attention.includes(c) && !below.includes(c));
+  const targetTotal = all.reduce((a, c) => a + targetNeed(c), 0);
   const coverTotal = all.reduce((a, c) => a + coverNeed(c), 0);
   const usualTotal = all.reduce((a, c) => a + usualNeed(c), 0);
 
@@ -104,6 +112,11 @@ export function FillPage() {
         {coverTotal > 0 && (
           <button className="btn small" style={{ flex: 1 }} onClick={() => raiseTo(coverNeed)}>
             Cover overspending · {money(coverTotal)}
+          </button>
+        )}
+        {targetTotal > 0 && (
+          <button className="btn small" style={{ flex: 1 }} onClick={() => raiseTo(targetNeed)}>
+            Fund targets · {money(targetTotal)}
           </button>
         )}
         {usualTotal > 0 && (
