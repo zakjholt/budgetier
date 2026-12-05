@@ -4,6 +4,8 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { SignedOut } from './lib/api';
 import { Layout } from './components/Layout';
+import { ToastProvider } from './components/Toast';
+import { SplitPage } from './pages/Split';
 import { SignIn } from './pages/SignIn';
 import { JarsPage } from './pages/Jars';
 import { ActivityPage } from './pages/Activity';
@@ -26,6 +28,7 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
+      <ToastProvider>
       <BrowserRouter>
         <Routes>
           <Route path="/signin" element={<SignIn />} />
@@ -35,10 +38,12 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="/add" element={<AddPage />} />
             <Route path="/receipts" element={<ReceiptsPage />} />
             <Route path="/accounts" element={<AccountsPage />} />
+            <Route path="/split/:id" element={<SplitPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </BrowserRouter>
+      </ToastProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );

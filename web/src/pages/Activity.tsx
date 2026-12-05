@@ -1,61 +1,61 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CategorySelect } from '../components/CategorySelect';
+import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { JarPicker } from '../components/JarPicker';
 import { api, type Txn } from '../lib/api';
-import { dayLabel, money } from '../lib/format';
+import { useCategorize } from '../lib/categorize';
+import { currentMonth, dayLabel, money } from '../lib/format';
+import { useJars, type JarInfo } from '../lib/jars';
 
-function NeedsCategory({ t }: { t: Txn }) {
-  const qc = useQueryClient();
-  const [picking, setPicking] = useState(false);
-  const save = useMutation({
-    mutationFn: (categoryId: string) => api.patch(`/api/transactions/${t.id}`, { categoryId }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['transactions'] });
-      void qc.invalidateQueries({ queryKey: ['month'] });
-    },
-  });
+/** Jar info for the toast; balances only apply to the month being shown on the Jars screen. */
+function jarLookup(txn: Txn | null, jars: JarInfo[]) {
+  return (id: string): JarInfo | undefined => {
+    const j = jars.find((x) => x.id === id);
+    if (!j || !txn) return j;
+    return txn.date.slice(0, 7) === currentMonth() ? j : { ...j, balance: null };
+  };
+}
+
+function NeedsCategory({ t, onChoose, jarFor }: { t: Txn; onChoose: () => void; jarFor: (id: string) => JarInfo | undefined }) {
+  const categorize = useCategorize();
+  const suggested = t.suggestion ? jarFor(t.suggestion.id) : undefined;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 10, borderTop: '1px solid #ddcfae' }}>
       <div className="spread">
         <span style={{ fontWeight: 600 }}>{t.payeeName || 'Unknown payee'}</span>
         <span className="amount">{money(t.amount)}</span>
       </div>
-      <span className="sub" style={{ fontSize: 12, color: 'var(--muted)', marginTop: -6 }}>
+      <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: -6 }}>
         {dayLabel(t.date)} · {t.accountName}
       </span>
-      {t.receipt && !picking ? (
-        <div className="row" style={{ flexWrap: 'wrap' }}>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        {t.receipt ? (
           <Link className="btn primary small" to={`/receipts?open=${encodeURIComponent(t.receipt.id)}`}>
             Use the {t.receipt.merchant} receipt
           </Link>
-          <button className="btn small" onClick={() => setPicking(true)}>
-            Just pick a jar
-          </button>
-        </div>
-      ) : picking ? (
-        <CategorySelect label="sr:Jar for this purchase" value="" onChange={(id) => id && save.mutate(id)} />
-      ) : (
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          {t.suggestion && (
-            <button className="btn primary small" disabled={save.isPending} onClick={() => save.mutate(t.suggestion!.id)}>
-              {t.suggestion.name}
+        ) : (
+          suggested && (
+            <button className="btn primary small" disabled={categorize.isPending} onClick={() => categorize.mutate({ txn: t, jar: suggested })}>
+              {suggested.name}
             </button>
-          )}
-          <button className="btn small" onClick={() => setPicking(true)}>
-            {t.suggestion ? 'Another jar' : 'Choose a jar'}
-          </button>
-        </div>
-      )}
-      {save.error && <span className="error">{(save.error as Error).message}</span>}
+          )
+        )}
+        <button className="btn small" onClick={onChoose}>
+          {t.receipt || suggested ? 'Another jar' : 'Choose a jar'}
+        </button>
+      </div>
     </div>
   );
 }
 
 export function ActivityPage() {
+  const navigate = useNavigate();
   const [query, setQuery] = useState('');
+  const [picking, setPicking] = useState<Txn | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ['transactions'], queryFn: () => api.get<Txn[]>('/api/transactions?days=45') });
+  const { jars } = useJars(currentMonth());
+  const categorize = useCategorize();
 
   const needs = (data ?? []).filter((t) => t.needsCategory);
   const days = useMemo(() => {
@@ -73,6 +73,8 @@ export function ActivityPage() {
     return [...groups.entries()];
   }, [data, query]);
 
+  const jarFor = (t: Txn) => jarLookup(t, jars);
+
   return (
     <>
       <h1>Activity</h1>
@@ -89,7 +91,7 @@ export function ActivityPage() {
         <section className="card warm" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2>Which jar did {needs.length === 1 ? 'this' : 'these'} come from?</h2>
           {needs.slice(0, 5).map((t) => (
-            <NeedsCategory key={t.id} t={t} />
+            <NeedsCategory key={t.id} t={t} onChoose={() => setPicking(t)} jarFor={jarFor(t)} />
           ))}
           {needs.length > 5 && <span className="eyebrow">and {needs.length - 5} more below</span>}
         </section>
@@ -101,27 +103,66 @@ export function ActivityPage() {
             {dayLabel(date)}
           </h2>
           <div className="list">
-            {txns.map((t) => (
-              <div key={t.id} className="list-row">
-                <span
-                  className="tag"
-                  style={{ background: t.needsCategory ? 'var(--over-dash)' : t.amount > 0 ? 'var(--fill-honey)' : 'var(--fill-sage)' }}
-                  title={t.cleared ? 'Cleared' : 'Not cleared yet'}
-                />
-                <div className="body">
-                  <span className="title">{t.payeeName || 'Unknown payee'}</span>
-                  <span className="sub">
-                    {t.isTransfer ? 'Transfer' : (t.categoryName ?? (t.amount > 0 ? 'Income, not yet in a jar' : 'Needs a jar'))} · {t.accountName}
-                    {t.cleared ? '' : ' · pending'}
+            {txns.map((t) => {
+              const editable = !t.isSplit && !t.isTransfer;
+              const body = (
+                <>
+                  <span
+                    className="tag"
+                    style={{ background: t.needsCategory ? 'var(--over-dash)' : t.amount > 0 ? 'var(--fill-honey)' : 'var(--fill-sage)' }}
+                    title={t.cleared ? 'Cleared' : 'Not cleared yet'}
+                  />
+                  <span className="body">
+                    <span className="title">{t.payeeName || 'Unknown payee'}</span>
+                    <span className="sub">
+                      {t.isTransfer ? 'Transfer' : (t.categoryName ?? (t.amount > 0 ? 'Income, not yet in a jar' : 'Needs a jar'))} · {t.accountName}
+                      {t.cleared ? '' : ' · pending'}
+                    </span>
                   </span>
+                  <span className={`amount ${t.amount > 0 ? 'in' : ''}`}>{money(t.amount, { sign: true })}</span>
+                </>
+              );
+              return editable ? (
+                <button key={t.id} className="list-row clickable" onClick={() => setPicking(t)} aria-label={`${t.payeeName}, ${money(t.amount)}: change jar`}>
+                  {body}
+                </button>
+              ) : (
+                <div key={t.id} className="list-row">
+                  {body}
                 </div>
-                <span className={`amount ${t.amount > 0 ? 'in' : ''}`}>{money(t.amount, { sign: true })}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       ))}
       {data && days.length === 0 && <p className="empty">Nothing here{query ? ' matches that search' : ' yet'}.</p>}
+
+      <JarPicker
+        open={!!picking}
+        onClose={() => setPicking(null)}
+        onPick={(jar) => {
+          if (!picking) return;
+          const j = jarFor(picking)(jar.id) ?? jar;
+          categorize.mutate({ txn: picking, jar: j });
+          setPicking(null);
+        }}
+        title={picking?.payeeName || 'Unknown payee'}
+        subtitle={picking ? `${dayLabel(picking.date)} · ${picking.accountName}` : undefined}
+        amount={picking?.amount ?? 0}
+        month={(picking?.date ?? currentMonth()).slice(0, 7)}
+        suggestion={picking?.suggestion}
+        payeeName={picking?.payeeName}
+        selectedId={picking?.categoryId}
+        filedIn={picking ? { jarId: picking.categoryId, amount: picking.amount } : null}
+        footer={
+          picking && picking.amount < 0 ? (
+            <button className="btn" onClick={() => navigate(`/split/${encodeURIComponent(picking.id)}`)}>
+              <Icon name="split" size={18} />
+              Split across jars
+            </button>
+          ) : undefined
+        }
+      />
     </>
   );
 }

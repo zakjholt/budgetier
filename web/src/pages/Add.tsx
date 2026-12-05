@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CategorySelect } from '../components/CategorySelect';
+import { JarButton } from '../components/JarButton';
 import { api, type Account, type Txn } from '../lib/api';
-import { money, todayISO } from '../lib/format';
+import { dayLabel, money, todayISO } from '../lib/format';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'];
 
@@ -33,6 +33,7 @@ export function AddPage() {
   }, [payee]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cents = Number(digits || '0');
+  const usual = recent.data?.find((t) => t.payeeName.toLowerCase() === payee.trim().toLowerCase() && t.suggestion)?.suggestion ?? null;
   const payees = [...new Set((recent.data ?? []).map((t) => t.payeeName).filter(Boolean))].slice(0, 40);
 
   const save = useMutation({
@@ -87,7 +88,20 @@ export function AddPage() {
           ))}
         </datalist>
       </label>
-      <CategorySelect label="Jar" value={categoryId} onChange={setCategoryId} includeIncome={income} />
+      <div className="field">
+        <span>Jar</span>
+        <JarButton
+          label="Jar"
+          value={categoryId}
+          onChange={setCategoryId}
+          amount={income ? cents : -cents}
+          month={date.slice(0, 7)}
+          title={payee.trim() || (income ? 'Money in' : 'New purchase')}
+          subtitle={dayLabel(date)}
+          suggestion={usual}
+          payeeName={payee.trim()}
+        />
+      </div>
       <div className="row" style={{ alignItems: 'stretch' }}>
         <label className="field" style={{ flex: 1 }}>
           <span>Account</span>

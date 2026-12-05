@@ -53,7 +53,7 @@ export type Txn = {
   isSplit: boolean;
   isTransfer: boolean;
   needsCategory: boolean;
-  suggestion: { id: string; name: string } | null;
+  suggestion: { id: string; name: string; count: number } | null;
   receipt: { id: string; merchant: string } | null;
 };
 
