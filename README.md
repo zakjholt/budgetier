@@ -12,7 +12,7 @@ A friendlier, phone-first web client for [Actual Budget](https://actualbudget.or
 Your Actual server stays the source of truth. Budgetier connects to it with Actual's own client library (`@actual-app/api`) and syncs changes straight back.
 
 ```
- phones & laptops ──HTTPS──▶  budget.basementjude.online  ──▶  Actual server
+ phones & laptops ──HTTPS──▶  budget.example.com  ──▶  Actual server
    (Google sign-in)            Budgetier (one container)
  Hermes agent ──MCP + token──▶  /mcp
 ```
@@ -24,11 +24,11 @@ Your Actual server stays the source of truth. Budgetier connects to it with Actu
 Google sign-in is only used to know who you are. It asks for name and email address, and nothing else.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project (or reuse one).
-2. **Google Auth Platform › Branding**: fill in the app name and your email. Under **Authorized domains**, add `basementjude.online`.
+2. **Google Auth Platform › Branding**: fill in the app name and your email. Under **Authorized domains**, add `example.com`.
 3. **Audience**: choose **External**. Either add both of your Google accounts as **test users**, or press **Publish app**. With only name and email requested, Google doesn't need to review the app.
 4. **Clients › Create client › Web application**:
-   - Authorized JavaScript origin: `https://budget.basementjude.online`
-   - Authorized redirect URI: `https://budget.basementjude.online/api/auth/google/callback`
+   - Authorized JavaScript origin: `https://budget.example.com`
+   - Authorized redirect URI: `https://budget.example.com/api/auth/google/callback`
 5. Copy the client ID and secret into `.env`.
 
 ### 2. Settings
@@ -51,7 +51,7 @@ docker compose logs -f budgetier   # wait for "Budget loaded."
 
 ### 4. Reverse proxy
 
-Point `budget.basementjude.online` at the container's port 3000 with HTTPS. Nothing else is needed. Login cookies are marked secure because `PUBLIC_URL` starts with `https://`.
+Point `budget.example.com` at the container's port 3000 with HTTPS. Nothing else is needed. Login cookies are marked secure because `PUBLIC_URL` starts with `https://`.
 
 ### 5. Connect Hermes
 
@@ -60,7 +60,7 @@ Add Budgetier to `~/.hermes/config.yaml`:
 ```yaml
 mcp_servers:
   budgetier:
-    url: "https://budget.basementjude.online/mcp"
+    url: "https://budget.example.com/mcp"
     headers:
       Authorization: "Bearer ${BUDGETIER_MCP_TOKEN}"
 ```
