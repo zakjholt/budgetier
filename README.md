@@ -3,6 +3,8 @@
 A friendlier, phone-first web client for [Actual Budget](https://actualbudget.org), built for a household that shares one budget.
 
 - **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline. Tap a jar to see its numbers and purchases, add or take out money, or move money in from another jar (or from money waiting for a jar).
+- **Manage jars**: add, rename, move, hide and delete jars and groups (deleting moves the jar's purchases and money to a jar you pick), and set targets: the same each month, refill up to an amount, or save a total by a date. Targets are stored as Actual budget templates (`#template 650`, `#template up to 200`, `#template 1200 by 2027-06`) in the jar's note, so they work in Actual too.
+- **Agent suggestions**: an agent can read how your money is spent and suggest targets or jar changes. Each suggestion waits, with the agent's reasoning, until someone accepts (optionally changing the amount) or dismisses it.
 - **Fill jars**: share out money waiting for a jar, with one tap to cover overspending or top jars up to their usual amount (the average put in over the last 3 months, rounded to the nearest $5).
 - **Activity**: recent purchases, with uncategorized ones gathered at the top and one-tap suggestions from past payees. Tap any purchase to refile it.
 - **Jar picker**: search jars, see how much is left in each and what will be left after this purchase (with a warning if it would overspend), and a suggested jar with the reason. Saving shows an Undo.
@@ -74,9 +76,11 @@ BUDGETIER_MCP_TOKEN=<the MCP_TOKEN from Budgetier's .env>
 
 If Hermes runs on the same Docker network, it can use `http://budgetier:3000/mcp` instead.
 
-Then give Hermes a recurring job, for example:
+Then give Hermes recurring jobs, for example:
 
 > Every few hours, check both Gmail inboxes for purchase receipts from the last 3 days. For each one, call `budgetier.list_categories` once, then `budgetier.add_receipt` with the store, order date, total charged, order number, every line item with its price and a suggested category (exact names from list_categories), the inbox it came from as `inbox_owner`, and the email's message ID as `source_ref`. Skip newsletters, shipping notices without prices, and refunds.
+
+> Once a month, call `budgetier.get_jars` and `budgetier.get_spending`, and suggest target changes or new jars where spending has clearly drifted from the plan. Give the numbers behind each suggestion, and check `budgetier.list_suggestions` first so you don't repeat one.
 
 Amazon order emails no longer list items, only the total. Those receipts still match the charge, and you pick one category. Itemized Amazon splits can come later from an Amazon order export.
 
@@ -87,8 +91,16 @@ Amazon order emails no longer list items, only the total. Those receipts still m
 | `list_categories` | The budget's categories, by group, so the agent can suggest exact names. |
 | `add_receipt` | Adds one receipt (store, total, date, items with prices and suggested categories). Returns whether a matching charge was found. Resending the same `source_ref` is harmless. |
 | `list_receipts` | Recent receipts and their status, so the agent can report progress. |
+| `get_jars` | Every jar and group with ids, targets, and this month's put in / spent / left. |
+| `get_spending` | Spending per jar per month (default: the last 6 complete months), monthly averages and top payees. |
+| `get_transactions` | Purchases and income between two dates, optionally for one jar or payee. |
+| `suggest_target` | Suggests a target for a jar, with a reason. |
+| `suggest_new_jar` | Suggests a new jar (in an existing or new group), optionally with a target. |
+| `suggest_jar_change` | Suggests renaming, moving, hiding, showing or deleting a jar. |
+| `suggest_group_change` | Suggests creating, renaming or deleting a group. |
+| `list_suggestions` | The agent's earlier suggestions and what happened to them. |
 
-The agent can add receipts but can't change the budget. A person confirms each split in the app.
+The agent can add receipts and read spending, but it can't change the budget: receipt splits and every suggestion wait for a person to accept them in the app. "Accept all" never includes deletions.
 
 ## How matching works
 

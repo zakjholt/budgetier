@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allocate, splitByCategory } from '../src/receipts/allocate.js';
 import { matchReceipt, nameSimilarity, type MatchTxn } from '../src/receipts/match.js';
 import { averageUsual, roundToFive, suggestionsByPayee } from '../src/routes/budget.js';
+import { describeTarget, readTarget, writeTarget } from '../src/targets.js';
 
 describe('allocate', () => {
   it('spreads tax so parts add up exactly', () => {
@@ -94,5 +95,29 @@ describe('usual amounts', () => {
   });
   it('has nothing to say without history', () => {
     expect(averageUsual([]).size).toBe(0);
+  });
+});
+
+describe('targets in notes', () => {
+  it('reads the three simple forms', () => {
+    expect(readTarget('#template 650')).toEqual({ kind: 'monthly', amount: 65000 });
+    expect(readTarget('Groceries for two\n#template $72.99')).toEqual({ kind: 'monthly', amount: 7299 });
+    expect(readTarget('#template up to 200')).toEqual({ kind: 'upto', amount: 20000 });
+    expect(readTarget('#template 1200 by 2027-06')).toEqual({ kind: 'by', amount: 120000, month: '2027-06' });
+    expect(readTarget('just a note')).toEqual({ kind: 'none' });
+  });
+  it('treats anything else as custom', () => {
+    expect(readTarget('#template 10% of Income').kind).toBe('custom');
+    expect(readTarget('#template 50\n#template 20').kind).toBe('custom');
+    expect(readTarget('#goal 500').kind).toBe('custom');
+  });
+  it('rewrites only the template line', () => {
+    expect(writeTarget('Weekly shop\n#template 600\n', { kind: 'monthly', amount: 65000 })).toBe('Weekly shop\n#template 650');
+    expect(writeTarget('Weekly shop\n#template 600', null)).toBe('Weekly shop');
+    expect(writeTarget(null, { kind: 'by', amount: 120050, month: '2027-06' })).toBe('#template 1200.50 by 2027-06');
+    expect(() => writeTarget('#template 10% of Income', null)).toThrow();
+  });
+  it('describes targets for people', () => {
+    expect(describeTarget({ kind: 'by', amount: 120000, month: '2027-06' })).toBe('Save $1,200 by Jun 2027');
   });
 });
