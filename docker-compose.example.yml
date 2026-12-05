@@ -1,0 +1,16 @@
+# Copy to docker-compose.yml, fill in .env, then: docker compose up -d --build
+services:
+  budgetier:
+    build: .
+    container_name: budgetier
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - budgetier-data:/data
+    ports:
+      # Point your reverse proxy (budget.basementjude.online) here.
+      # If the proxy and Actual run in Docker too, use a shared network instead of a published port.
+      - "3000:3000"
+
+volumes:
+  budgetier-data:

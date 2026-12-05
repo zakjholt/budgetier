@@ -1,0 +1,84 @@
+export class SignedOut extends Error {}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) throw new SignedOut();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
+  patch: <T>(url: string, body: unknown) => request<T>('PATCH', url, body),
+  del: <T>(url: string) => request<T>('DELETE', url),
+};
+
+// ---------- Shapes from the server ----------
+
+export type Me = { email: string; name: string };
+
+export type MonthCategory = { id: string; name: string; budgeted: number; spent: number; balance: number };
+export type MonthGroup = { id: string; name: string; categories: MonthCategory[] };
+export type Month = {
+  month: string;
+  months: string[];
+  toBudget: number;
+  totalBudgeted: number;
+  totalSpent: number;
+  totalIncome: number;
+  groups: MonthGroup[];
+};
+
+export type Account = { id: string; name: string; offbudget: boolean; balance: number };
+export type CategoryGroup = { id: string; name: string; isIncome: boolean; categories: { id: string; name: string }[] };
+
+export type Txn = {
+  id: string;
+  date: string;
+  amount: number;
+  accountId: string;
+  accountName: string;
+  payeeName: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  notes: string;
+  cleared: boolean;
+  isSplit: boolean;
+  isTransfer: boolean;
+  needsCategory: boolean;
+  suggestion: { id: string; name: string } | null;
+  receipt: { id: string; merchant: string } | null;
+};
+
+export type Candidate = {
+  transactionId: string;
+  date: string;
+  amount: number;
+  payeeName: string;
+  accountName: string;
+  kind: 'exact' | 'tip';
+  score: number;
+};
+
+export type Receipt = {
+  id: string;
+  merchant: string;
+  orderNumber: string | null;
+  orderDate: string;
+  totalCents: number;
+  currency: string;
+  inboxOwner: string | null;
+  note: string | null;
+  items: { name: string; quantity: number; priceCents: number; suggestedCategoryId: string | null }[];
+  status: 'unmatched' | 'matched' | 'review' | 'applied' | 'dismissed';
+  transactionId: string | null;
+  candidates: Candidate[];
+  receivedAt: string;
+};
