@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { api, listTransactions, loadLookup, read, write } from '../actual.js';
+import { api, getTransaction, listTransactions, loadLookup, read, write } from '../actual.js';
 import type { DB } from '../db.js';
+import { categorizeSuggestionsByTxn } from '../suggestions.js';
 
 const MONTH = /^\d{4}-\d{2}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,15 +51,23 @@ async function usualAmounts(months: string[], month: string): Promise<Map<string
   return averageUsual(budgets);
 }
 
-/** Transaction id -> open receipt that may belong to it. */
-function openReceiptsByTxn(db: DB): Map<string, { id: string; merchant: string }> {
-  const rows = db
-    .prepare(`SELECT id, merchant, candidates_json FROM receipts WHERE status IN ('matched','review')`)
-    .all() as { id: string; merchant: string; candidates_json: string }[];
-  const out = new Map<string, { id: string; merchant: string }>();
-  for (const r of rows) {
+type ReceiptRef = { id: string; merchant: string; status: string; linked: boolean };
+
+/** Transaction id -> its receipt: the linked one, or one still choosing between purchases. */
+function receiptsByTxn(db: DB): Map<string, ReceiptRef> {
+  const out = new Map<string, ReceiptRef>();
+  const linked = db
+    .prepare(`SELECT id, merchant, status, transaction_id FROM receipts WHERE transaction_id IS NOT NULL AND status IN ('matched','applied')`)
+    .all() as { id: string; merchant: string; status: string; transaction_id: string }[];
+  for (const r of linked) out.set(r.transaction_id, { id: r.id, merchant: r.merchant, status: r.status, linked: true });
+  const review = db.prepare(`SELECT id, merchant, candidates_json FROM receipts WHERE status = 'review'`).all() as {
+    id: string;
+    merchant: string;
+    candidates_json: string;
+  }[];
+  for (const r of review) {
     for (const c of JSON.parse(r.candidates_json) as { transactionId: string }[]) {
-      if (!out.has(c.transactionId)) out.set(c.transactionId, { id: r.id, merchant: r.merchant });
+      if (!out.has(c.transactionId)) out.set(c.transactionId, { id: r.id, merchant: r.merchant, status: 'review', linked: false });
     }
   }
   return out;
@@ -136,7 +145,8 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
       const history = await listTransactions(isoDate(new Date(end.getTime() - 180 * 86_400_000)), isoDate(end));
       const suggestions = suggestionsByPayee(history);
       const since = isoDate(start);
-      const receipts = openReceiptsByTxn(db);
+      const receipts = receiptsByTxn(db);
+      const agentSuggestions = categorizeSuggestionsByTxn(db);
       return history
         .filter((t) => t.date >= since)
         .map((t) => ({
@@ -144,6 +154,7 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
           needsCategory: !t.categoryId && !t.isSplit && !t.isTransfer && t.amount < 0,
           suggestion: t.isSplit || t.isTransfer ? null : (suggestions.get(t.payeeName.toLowerCase()) ?? null),
           receipt: receipts.get(t.id) ?? null,
+          agentSuggestion: agentSuggestions.get(t.id) ?? null,
         }));
     });
   });
@@ -223,15 +234,6 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
       });
     },
   );
-}
-
-type TxnRow = { id: string; amount: number; is_parent?: boolean; transfer_id?: string | null };
-
-async function getTransaction(id: string): Promise<TxnRow | null> {
-  const result = (await api.aqlQuery(api.q('transactions').filter({ id }).select('*').options({ splits: 'grouped' }))) as {
-    data: TxnRow[];
-  };
-  return result.data?.[0] ?? null;
 }
 
 /**

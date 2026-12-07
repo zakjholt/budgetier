@@ -2,12 +2,12 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { read, write } from '../actual.js';
 import type { DB } from '../db.js';
 import { AdminError, createGroup, createJar, deleteGroup, deleteJar, jarUsage, overview, spending, updateGroup, updateJar } from '../jarsAdmin.js';
-import { acceptSuggestion, dismissSuggestion, listSuggestions, type Suggestion } from '../suggestions.js';
+import { acceptMany, acceptSuggestion, dismissSuggestion, listSuggestions, type Suggestion } from '../suggestions.js';
 
 const MONTH = /^\d{4}-\d{2}$/;
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
-const STATUS: Record<string, number> = { not_found: 404, name_taken: 409, already_decided: 409, custom_template: 409, target_in_actual: 409 };
+const STATUS: Record<string, number> = { not_found: 404, name_taken: 409, already_decided: 409, custom_template: 409, target_in_actual: 409, stale: 409, no_change: 409 };
 
 async function handle<T>(reply: FastifyReply, fn: () => Promise<T>) {
   try {
@@ -74,6 +74,25 @@ export function registerManageRoutes(app: FastifyInstance, db: DB) {
   app.post<{ Params: { id: string }; Body: { override?: Partial<Suggestion> } }>('/api/suggestions/:id/accept', async (req, reply) =>
     handle(reply, async () => ({ ok: true, result: await acceptSuggestion(db, req.params.id, req.user!.email, req.body?.override) })),
   );
+  app.post<{ Body: { ids: string[] } }>('/api/suggestions/accept-many', async (req, reply) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200 || ids.some((x) => typeof x !== 'string')) {
+      return reply.code(400).send({ error: 'bad_ids' });
+    }
+    return { results: await acceptMany(db, ids, req.user!.email) };
+  });
+  app.post<{ Body: { ids: string[] } }>('/api/suggestions/dismiss-many', async (req, reply) => {
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 200) return reply.code(400).send({ error: 'bad_ids' });
+    for (const id of ids) {
+      try {
+        dismissSuggestion(db, id, req.user!.email);
+      } catch {
+        /* already decided */
+      }
+    }
+    return { ok: true };
+  });
   app.post<{ Params: { id: string } }>('/api/suggestions/:id/dismiss', async (req, reply) =>
     handle(reply, async () => {
       dismissSuggestion(db, req.params.id, req.user!.email);

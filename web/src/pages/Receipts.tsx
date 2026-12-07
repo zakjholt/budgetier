@@ -4,16 +4,68 @@ import { useSearchParams } from 'react-router-dom';
 import { JarButton } from '../components/JarButton';
 import { useCategoryGroups } from '../lib/jars';
 import { Icon } from '../components/Icon';
-import { api, type Me, type Receipt } from '../lib/api';
+import { Sheet } from '../components/Sheet';
+import { api, type Candidate, type Me, type Receipt } from '../lib/api';
 import { allocate, dayLabel, money } from '../lib/format';
 
 const STATUS_TEXT: Record<Receipt['status'], string> = {
-  matched: 'Ready to confirm',
+  matched: 'Linked, ready to file',
   review: 'Check the match',
   unmatched: 'Waiting for the charge',
   applied: 'Done',
   dismissed: 'Hidden',
 };
+
+const LINKED_BY: Record<NonNullable<Receipt['linkSource']>, string> = {
+  auto: 'Linked automatically',
+  person: 'Linked by you',
+  agent: 'Linked by your agent',
+};
+
+function LinkSheet({ r, open, onClose, onLinked }: { r: Receipt; open: boolean; onClose: () => void; onLinked: () => void }) {
+  const [q, setQ] = useState('');
+  const list = useQuery({
+    queryKey: ['linkable', r.id, q],
+    queryFn: () => api.get<(Candidate & { exact: boolean })[]>(`/api/receipts/${r.id}/linkable?q=${encodeURIComponent(q)}`),
+    enabled: open,
+  });
+  const link = useMutation({
+    mutationFn: (transactionId: string) => api.post(`/api/receipts/${r.id}/link`, { transactionId }),
+    onSuccess: () => {
+      onLinked();
+      onClose();
+    },
+  });
+  return (
+    <Sheet open={open} onClose={onClose} label={`Link the ${r.merchant} receipt`}>
+      <p className="eyebrow" style={{ marginTop: 0 }}>
+        {r.merchant}, {money(r.totalCents)}, ordered {dayLabel(r.orderDate)}. Purchases near that date, closest first. A purchase can have only one receipt.
+      </p>
+      <label className="search">
+        <Icon name="search" size={16} />
+        <input data-autofocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search payee or amount" aria-label="Search purchases" />
+      </label>
+      {link.error && <p className="error">{(link.error as Error).message}</p>}
+      {list.isLoading && <p className="empty">Loading purchases…</p>}
+      {list.data?.length === 0 && <p className="empty">No purchases to link{q ? ' match that search' : ' near that date'}.</p>}
+      <div>
+        {list.data?.map((c) => (
+          <button key={c.transactionId} className="link-row" disabled={link.isPending} onClick={() => link.mutate(c.transactionId)}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong>{c.payeeName || 'Unknown payee'}</strong>
+              <br />
+              <span className="eyebrow">
+                {dayLabel(c.date)} · {c.accountName}
+              </span>
+            </span>
+            {c.exact && <span className="same-amount">Same amount</span>}
+            <span className="amount">{money(c.amount)}</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
 
 const FILTERS = [
   { id: 'todo', label: 'Needs you', test: (r: Receipt) => r.status === 'matched' || r.status === 'review' },
@@ -25,10 +77,12 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
   const qc = useQueryClient();
   const { data: groups } = useCategoryGroups();
   const names = useMemo(() => new Map((groups ?? []).flatMap((g) => g.categories.map((c) => [c.id, c.name] as const))), [groups]);
-  const [txnId, setTxnId] = useState(r.candidates[0]?.transactionId ?? '');
+  const linked = r.transaction;
+  const [txnId, setTxnId] = useState(linked?.transactionId ?? r.candidates[0]?.transactionId ?? '');
+  const [linking, setLinking] = useState(false);
   const [itemCats, setItemCats] = useState<string[]>(r.items.map((i) => i.suggestedCategoryId ?? ''));
   const [wholeCat, setWholeCat] = useState('');
-  const charge = r.candidates.find((c) => c.transactionId === txnId);
+  const charge = linked ?? r.candidates.find((c) => c.transactionId === txnId);
   const byItem = r.items.length > 0 && r.items.some((i) => i.priceCents > 0);
 
   const preview = useMemo(() => {
@@ -45,14 +99,22 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
     void qc.invalidateQueries({ queryKey: ['receipts'] });
     void qc.invalidateQueries({ queryKey: ['transactions'] });
     void qc.invalidateQueries({ queryKey: ['month'] });
+    void qc.invalidateQueries({ queryKey: ['linkable'] });
   };
   const apply = useMutation({
     mutationFn: () =>
-      api.post(`/api/receipts/${r.id}/apply`, byItem ? { transactionId: txnId, itemCategories: itemCats } : { transactionId: txnId, categoryId: wholeCat }),
+      api.post(`/api/receipts/${r.id}/apply`, {
+        ...(linked ? {} : { transactionId: txnId }),
+        ...(byItem ? { itemCategories: itemCats } : { categoryId: wholeCat }),
+      }),
     onSuccess: () => {
       refresh();
       onDone();
     },
+  });
+  const unlink = useMutation({
+    mutationFn: () => api.post(`/api/receipts/${r.id}/unlink`),
+    onSuccess: refresh,
   });
   const dismiss = useMutation({
     mutationFn: () => api.post(`/api/receipts/${r.id}/dismiss`),
@@ -66,10 +128,38 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingTop: 12 }}>
       {r.note && <p className="eyebrow" style={{ margin: 0 }}>{r.note}</p>}
 
-      {r.candidates.length > 0 ? (
+      {linked ? (
+        <div className="link-card">
+          <div className="spread">
+            <span className="label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Icon name="receipt" size={14} /> Linked to this purchase
+            </span>
+            <span className="eyebrow">{r.linkSource ? LINKED_BY[r.linkSource] : ''}</span>
+          </div>
+          <div className="spread">
+            <span>
+              <strong>{linked.payeeName || 'Unknown payee'}</strong>
+              <br />
+              <span className="eyebrow">
+                {dayLabel(linked.date)} · {linked.accountName}
+                {-linked.amount !== r.totalCents && ` · ${money(linked.amount + r.totalCents)} more than the receipt, likely a tip`}
+              </span>
+            </span>
+            <span className="amount">{money(linked.amount)}</span>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className="btn small" disabled={unlink.isPending} onClick={() => unlink.mutate()}>
+              Not this purchase
+            </button>
+            <button className="btn small" onClick={() => setLinking(true)}>
+              Link a different purchase…
+            </button>
+          </div>
+        </div>
+      ) : r.candidates.length > 0 ? (
         <fieldset style={{ border: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <legend className="label" style={{ paddingBottom: 6 }}>
-            {r.candidates.length === 1 ? 'Matching charge' : 'Which charge is it?'}
+            {r.candidates.length === 1 ? 'Possible purchase' : 'Which purchase is it?'}
           </legend>
           {r.candidates.map((c) => (
             <label key={c.transactionId} className="card" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', cursor: 'pointer', borderColor: c.transactionId === txnId ? 'var(--green)' : undefined }}>
@@ -85,12 +175,21 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
               <span className="amount">{money(c.amount)}</span>
             </label>
           ))}
+          <button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => setLinking(true)}>
+            None of these, pick another…
+          </button>
         </fieldset>
       ) : (
-        <p className="eyebrow" style={{ margin: 0 }}>
-          No charge for {money(r.totalCents)} has shown up yet. It usually posts within a few days; this page checks again automatically.
-        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+          <p className="eyebrow" style={{ margin: 0 }}>
+            No purchase for {money(r.totalCents)} has shown up yet. It usually posts within a few days; this page checks again automatically.
+          </p>
+          <button className="btn small" onClick={() => setLinking(true)}>
+            Link a purchase…
+          </button>
+        </div>
       )}
+      <LinkSheet r={r} open={linking} onClose={() => setLinking(false)} onLinked={refresh} />
 
       {byItem ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -145,7 +244,7 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
         </div>
       )}
 
-      {(apply.error || dismiss.error) && <p className="error">{((apply.error || dismiss.error) as Error).message}</p>}
+      {(apply.error || dismiss.error || unlink.error) && <p className="error">{((apply.error || dismiss.error || unlink.error) as Error).message}</p>}
       <div className="row" style={{ flexWrap: 'wrap' }}>
         <button className="btn primary" disabled={!charge || preview.length === 0 || apply.isPending} onClick={() => apply.mutate()}>
           {apply.isPending ? 'Saving…' : preview.length > 1 ? `Split into ${preview.length} jars` : 'Save to jar'}
@@ -227,7 +326,9 @@ export function ReceiptsPage() {
           </button>
           {open === r.id && r.status !== 'applied' && <ReceiptDetail r={r} onDone={() => setOpen(null)} />}
           {open === r.id && r.status === 'applied' && (
-            <p className="eyebrow" style={{ marginBottom: 0 }}>Saved to Actual. Edit the transaction there if anything needs changing.</p>
+            <p className="eyebrow" style={{ marginBottom: 0 }}>
+              Filed with {r.transaction ? `${r.transaction.payeeName} on ${dayLabel(r.transaction.date).toLowerCase()}` : 'its purchase'}. Edit the purchase in Activity if anything needs changing.
+            </p>
           )}
         </section>
       ))}

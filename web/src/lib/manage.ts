@@ -27,11 +27,13 @@ export type AdminGroup = { id: string; name: string; hidden: boolean; jars: Admi
 export type SuggestionView = {
   id: string;
   kind: string;
-  payload: Record<string, unknown> & { target?: Target | null };
+  payload: Record<string, unknown> & { target?: Target | null; transactionId?: string; categoryId?: string; payeeName?: string; amount?: number; date?: string };
   reason: string;
   summary: string;
   status: 'open' | 'accepted' | 'dismissed' | 'failed';
   createdAt: string;
+  batchId: string | null;
+  batchReason: string | null;
   jarName?: string;
   currentTarget?: string;
   proposedTarget?: string;

@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useToast } from '../components/Toast';
 import { Icon } from '../components/Icon';
 import { JarPicker } from '../components/JarPicker';
 import { api, type Txn } from '../lib/api';
@@ -19,7 +20,18 @@ function jarLookup(txn: Txn | null, jars: JarInfo[]) {
 
 function NeedsCategory({ t, onChoose, jarFor }: { t: Txn; onChoose: () => void; jarFor: (id: string) => JarInfo | undefined }) {
   const categorize = useCategorize();
-  const suggested = t.suggestion ? jarFor(t.suggestion.id) : undefined;
+  const qc = useQueryClient();
+  const toast = useToast();
+  const agentJar = t.agentSuggestion ? jarFor(t.agentSuggestion.categoryId) : undefined;
+  const suggested = !agentJar && t.suggestion ? jarFor(t.suggestion.id) : undefined;
+  const acceptAgent = useMutation({
+    mutationFn: () => api.post(`/api/suggestions/${t.agentSuggestion!.suggestionId}/accept`),
+    onSuccess: () => {
+      for (const k of ['transactions', 'month', 'suggestions']) void qc.invalidateQueries({ queryKey: [k] });
+      toast(`Saved in ${agentJar?.name ?? 'that jar'}.`);
+    },
+    onError: (e) => toast(`Couldn’t save: ${(e as Error).message}`),
+  });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 10, borderTop: 'var(--bw-line) solid var(--warm-line)' }}>
       <div className="spread">
@@ -29,11 +41,20 @@ function NeedsCategory({ t, onChoose, jarFor }: { t: Txn; onChoose: () => void; 
       <span style={{ fontSize: 12, color: 'var(--muted)', marginTop: -6 }}>
         {dayLabel(t.date)} · {t.accountName}
       </span>
+      {agentJar && t.agentSuggestion && !t.receipt && (
+        <span className="eyebrow" style={{ fontSize: 12 }}>
+          Your agent suggests <strong style={{ color: 'var(--ink)' }}>{agentJar.name}</strong>: {t.agentSuggestion.reason}
+        </span>
+      )}
       <div className="row" style={{ flexWrap: 'wrap' }}>
         {t.receipt ? (
           <Link className="btn primary small" to={`/receipts?open=${encodeURIComponent(t.receipt.id)}`}>
-            Use the {t.receipt.merchant} receipt
+            {t.receipt.linked ? `File with the ${t.receipt.merchant} receipt` : `Check the ${t.receipt.merchant} receipt`}
           </Link>
+        ) : agentJar ? (
+          <button className="btn primary small" disabled={acceptAgent.isPending} onClick={() => acceptAgent.mutate()}>
+            {agentJar.name}
+          </button>
         ) : (
           suggested && (
             <button className="btn primary small" disabled={categorize.isPending} onClick={() => categorize.mutate({ txn: t, jar: suggested })}>
@@ -42,7 +63,7 @@ function NeedsCategory({ t, onChoose, jarFor }: { t: Txn; onChoose: () => void; 
           )
         )}
         <button className="btn small" onClick={onChoose}>
-          {t.receipt || suggested ? 'Another jar' : 'Choose a jar'}
+          {t.receipt || suggested || agentJar ? 'Another jar' : 'Choose a jar'}
         </button>
       </div>
     </div>
@@ -113,7 +134,15 @@ export function ActivityPage() {
                     title={t.cleared ? 'Cleared' : 'Not cleared yet'}
                   />
                   <span className="body">
-                    <span className="title">{t.payeeName || 'Unknown payee'}</span>
+                    <span className="title">
+                      {t.payeeName || 'Unknown payee'}
+                      {t.receipt?.linked && (
+                        <span className="receipt-mark" title={`${t.receipt.merchant} receipt`}>
+                          <Icon name="receipt" size={13} />
+                          <span className="sr-only">has a receipt</span>
+                        </span>
+                      )}
+                    </span>
                     <span className="sub">
                       {t.isTransfer ? 'Transfer' : (t.categoryName ?? (t.amount > 0 ? 'Income, not yet in a jar' : 'Needs a jar'))} · {t.accountName}
                       {t.cleared ? '' : ' · pending'}
