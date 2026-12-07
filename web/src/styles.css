@@ -355,6 +355,23 @@ button.jar:hover .glass { border-color: var(--green); }
 [data-theme='chunky'] .nav .brand,
 [data-theme='chunky'] .sheet-title { font-weight: 800; letter-spacing: -0.03em; }
 
+/* ---------- Jars as a list of bars ---------- */
+.view-toggle { align-self: flex-end; width: 200px; }
+.view-toggle button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; font-size: 14px; color: var(--ink); }
+.jar-bars { display: flex; flex-direction: column; }
+.jar-bar { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 11px 4px; border: none; border-bottom: var(--bw-line) solid var(--line); background: none; text-align: left; color: var(--ink); cursor: pointer; }
+.jar-bar:last-child { border-bottom: none; }
+.jar-bar:hover .track { border-color: var(--green); }
+.jar-bar .name { font-weight: 600; font-size: 15px; }
+.jar-bar .left { font-weight: 700; font-variant-numeric: tabular-nums; }
+.jar-bar .left.over { color: var(--over); }
+.jar-bar .track { position: relative; display: block; height: 12px; border-radius: 999px; border: var(--bw-jar) solid var(--outline); background: var(--surface); overflow: hidden; }
+.jar-bar .track.over { border-color: var(--over); }
+.jar-bar .of { font-size: 13px; color: var(--muted); }
+.jar-bar .bar { display: block; height: 100%; border-radius: 999px; transition: width 0.3s ease; }
+[data-theme='chunky'] .jar-bar .track { border-color: #111; box-shadow: 2px 2px 0 #111; }
+[data-theme='chunky'] .jar-bar .bar { border-right: var(--bw-jar) solid #111; }
+@media (prefers-reduced-motion: reduce) { .jar-bar .bar { transition: none; } }
 /* ---------- Receipt links ---------- */
 .receipt-mark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
 .link-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; border: var(--bw) solid var(--green); background: var(--selected); }

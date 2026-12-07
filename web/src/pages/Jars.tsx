@@ -33,7 +33,57 @@ function Jar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onOpen
   );
 }
 
+function JarBar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onOpen: () => void }) {
+  const over = cat.balance < 0;
+  const low = isLow(cat);
+  const had = cat.balance - cat.spent; // what was in the jar this month
+  const pct = over ? 100 : fillPercent(cat.balance, cat.spent);
+  const detail = over
+    ? `Over by ${money(-cat.balance, { whole: true })}`
+    : had > 0
+      ? `${money(cat.balance, { whole: true })} left of ${money(had, { whole: true })}`
+      : 'Nothing in this jar';
+  return (
+    <button className="jar-bar" onClick={onOpen} aria-label={`${cat.name}: ${detail}. Open jar.`}>
+      <span className="spread">
+        <span className="name">{cat.name}</span>
+        <span>
+          <span className={`left ${over ? 'over' : ''}`} style={low ? { color: 'var(--low)' } : undefined}>
+            {over ? `${money(-cat.balance, { whole: true })} over` : money(cat.balance, { whole: true })}
+          </span>
+          {!over && had > 0 && <span className="of"> of {money(had, { whole: true })}</span>}
+        </span>
+      </span>
+      <span className={`track ${over ? 'over' : ''}`} aria-hidden="true">
+        {pct > 0 && <span className="bar" style={{ width: `${pct}%`, background: over ? 'var(--over)' : color }} />}
+      </span>
+    </button>
+  );
+}
+
+type View = 'jars' | 'list';
+const VIEW_KEY = 'budgetier-jars-view';
+function useJarsView() {
+  const [view, setView] = useState<View>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'jars';
+    } catch {
+      return 'jars';
+    }
+  });
+  const choose = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* storage unavailable: the choice lasts for this visit */
+    }
+  };
+  return [view, choose] as const;
+}
+
 export function JarsPage() {
+  const [view, setView] = useJarsView();
   const [month, setMonth] = useState(currentMonth());
   const [openJar, setOpenJar] = useState<string | null>(null);
   const { data, isLoading, error } = useMonth(month);
@@ -103,6 +153,17 @@ export function JarsPage() {
         </Link>
       )}
 
+      {data && (
+        <div className="segmented view-toggle" role="group" aria-label="Show jars as">
+          <button aria-pressed={view === 'jars'} onClick={() => setView('jars')}>
+            <Icon name="jar" size={16} /> Jars
+          </button>
+          <button aria-pressed={view === 'list'} onClick={() => setView('list')}>
+            <Icon name="bars" size={16} /> List
+          </button>
+        </div>
+      )}
+
       {isLoading && <p className="empty">Opening the jars…</p>}
 
       {data?.groups.map((g, gi) => {
@@ -117,11 +178,19 @@ export function JarsPage() {
                 {left < 0 ? `${money(-left, { whole: true })} over` : `${money(left, { whole: true })} left`}
               </span>
             </div>
-            <div className="jars">
-              {g.categories.map((c, ci) => (
-                <Jar key={c.id} cat={c} color={FILLS[(gi + ci) % FILLS.length]} onOpen={() => setOpenJar(c.id)} />
-              ))}
-            </div>
+            {view === 'list' ? (
+              <div className="jar-bars">
+                {g.categories.map((c, ci) => (
+                  <JarBar key={c.id} cat={c} color={FILLS[(gi + ci) % FILLS.length]} onOpen={() => setOpenJar(c.id)} />
+                ))}
+              </div>
+            ) : (
+              <div className="jars">
+                {g.categories.map((c, ci) => (
+                  <Jar key={c.id} cat={c} color={FILLS[(gi + ci) % FILLS.length]} onOpen={() => setOpenJar(c.id)} />
+                ))}
+              </div>
+            )}
           </section>
         );
       })}

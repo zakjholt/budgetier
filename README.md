@@ -2,7 +2,7 @@
 
 A friendlier, phone-first web client for [Actual Budget](https://actualbudget.org), built for a household that shares one budget.
 
-- **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline. Tap a jar to see its numbers and purchases, add or take out money, or move money in from another jar (or from money waiting for a jar).
+- **Jars**: each category is a jar that empties as you spend. Overspent jars show a dashed outline. Tap a jar to see its numbers and purchases, add or take out money, or move money in from another jar (or from money waiting for a jar). Switch to the list view to see the jars as progress bars instead; each device remembers your choice.
 - **Manage jars**: add, rename, move, hide and delete jars and groups (deleting moves the jar's purchases and money to a jar you pick), and set targets: the same each month, refill up to an amount, or save a total by a date. Targets are stored as Actual budget templates (`#template 650`, `#template up to 200`, `#template 1200 by 2027-06`) in the jar's note, so they work in Actual too.
 - **Agent suggestions**: an agent can read how your money is spent and suggest targets or jar changes. Each suggestion waits, with the agent's reasoning, until someone accepts (optionally changing the amount) or dismisses it.
 - **Fill jars**: share out money waiting for a jar, with one tap to cover overspending or top jars up to their usual amount (the average put in over the last 3 months, rounded to the nearest $5).

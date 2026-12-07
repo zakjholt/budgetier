@@ -1,6 +1,7 @@
 const PATHS: Record<string, string> = {
   jar: 'M8 3h8v3H8z M6 7h12v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z',
   list: 'M4 7h16M4 12h16M4 17h10',
+  bars: 'M4 6h16 M4 12h10 M4 18h13',
   plus: 'M12 5v14M5 12h14',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',
   card: 'M3 6h18v13H3z M3 10h18',
