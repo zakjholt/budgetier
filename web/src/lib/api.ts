@@ -64,7 +64,8 @@ export type Txn = {
   isTransfer: boolean;
   needsCategory: boolean;
   suggestion: { id: string; name: string; count: number } | null;
-  receipt: { id: string; merchant: string } | null;
+  receipt: { id: string; merchant: string; status: string; linked: boolean } | null;
+  agentSuggestion: { suggestionId: string; categoryId: string; reason: string } | null;
 };
 
 export type Candidate = {
@@ -89,6 +90,8 @@ export type Receipt = {
   items: { name: string; quantity: number; priceCents: number; suggestedCategoryId: string | null }[];
   status: 'unmatched' | 'matched' | 'review' | 'applied' | 'dismissed';
   transactionId: string | null;
+  linkSource: 'auto' | 'person' | 'agent' | null;
+  transaction: Candidate | null;
   candidates: Candidate[];
   receivedAt: string;
 };

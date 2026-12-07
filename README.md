@@ -11,7 +11,7 @@ A friendlier, phone-first web client for [Actual Budget](https://actualbudget.or
 - **Splits**: divide a purchase across jars, with a running "left to assign" total, split evenly, and one tap to fill from a matching receipt's items.
 - **Add**: a keypad for logging a purchase in a few seconds.
 - **Themes**: *Jars* (calm and natural) or *Chunky* (thick outlines, hard shadows, bright colours). Pick one under Accounts › Look; it's remembered per device. Fonts are bundled with the app, so nothing is loaded from Google.
-- **Receipts**: your agent (for example Hermes) sends receipts it finds in your email over MCP. Budgetier finds the matching bank charge, suggests a category per item, and once you confirm, writes a split transaction to Actual. Tax, shipping and tips are shared across items by price, so the split always adds up to the charge.
+- **Receipts**: your agent (for example Hermes) sends receipts it finds in your email over MCP. Budgetier links it to the matching purchase, suggests a category per item, and once you confirm, writes a split transaction to Actual. Tax, shipping and tips are shared across items by price, so the split always adds up to the charge.
 
 Your Actual server stays the source of truth. Budgetier connects to it with Actual's own client library (`@actual-app/api`) and syncs changes straight back.
 
@@ -99,11 +99,13 @@ Amazon order emails no longer list items, only the total. Those receipts still m
 | Tool | What it does |
 | --- | --- |
 | `list_categories` | The budget's categories, by group, so the agent can suggest exact names. |
-| `add_receipt` | Adds one receipt (store, total, date, items with prices and suggested categories). Returns whether a matching charge was found. Resending the same `source_ref` is harmless. |
-| `list_receipts` | Recent receipts and their status, so the agent can report progress. |
+| `add_receipt` | Adds one receipt (store, total, date, items with prices and suggested categories). Pass `transaction_id` to link it to a known purchase; otherwise Budgetier looks for one. Resending the same `source_ref` is harmless. |
+| `link_receipt` | Links a receipt to a purchase. The purchase must be for the receipt total (or a likely tip), and can't already have a receipt. |
+| `list_receipts` | Recent receipts, their status and the purchase each is linked to. |
 | `get_jars` | Every jar and group with ids, targets, and this month's put in / spent / left. |
 | `get_spending` | Spending per jar per month (default: the last 6 complete months), monthly averages and top payees. |
-| `get_transactions` | Purchases and income between two dates, optionally for one jar or payee. |
+| `get_transactions` | Purchases and income between two dates, with ids, optionally for one jar or payee, or only those without a jar. |
+| `suggest_categories` | Suggests jars for up to 200 purchases at once, with a reason for the batch and optionally for each purchase. They arrive as one card to accept in full or in part. |
 | `suggest_target` | Suggests a target for a jar, with a reason. |
 | `suggest_new_jar` | Suggests a new jar (in an existing or new group), optionally with a target. |
 | `suggest_jar_change` | Suggests renaming, moving, hiding, showing or deleting a jar. |
@@ -118,9 +120,9 @@ A receipt matches a charge on an on-budget account that:
 
 - is for exactly the receipt total, or is up to 30% higher with a similar payee name (a tip added after the receipt), and
 - posted between 2 days before and 10 days after the order date, and
-- hasn't already been used by another receipt.
+- isn't already linked to another receipt, and isn't one you said was the wrong purchase.
 
-One clear match shows as **Ready to confirm**. Several possible charges, or a tip, show as **Check the match**. Receipts whose charge hasn't posted yet wait and are checked again every 15 minutes.
+Each receipt is linked to one purchase, and each purchase has at most one receipt. A single clear match is linked automatically and shows as **Linked, ready to file**; the purchase shows a receipt mark in Activity. Several possible charges, or a tip, show as **Check the match** until you pick one. You can unlink a purchase ("Not this purchase"; it won't be linked again automatically) or link any purchase by hand. Receipts whose charge hasn't posted yet wait and are checked again every 15 minutes.
 
 Applying a receipt sets the category, or creates a split when items go to different categories, and adds a note like `Receipt: Target #9021-4411`. Each split line notes which items it covers.
 

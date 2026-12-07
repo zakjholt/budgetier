@@ -13,7 +13,7 @@ import { buildApp } from '../src/app.js';
 import { sign } from '../src/crypto.js';
 import { openDb } from '../src/db.js';
 import { addReceipt } from '../src/receipts/store.js';
-import { addSuggestion } from '../src/suggestions.js';
+import { addCategorizeBatch, addSuggestion } from '../src/suggestions.js';
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 const month = day(0).slice(0, 7);
@@ -83,6 +83,9 @@ await api.runImport('Demo household', async () => {
     { date: day(-1), amount: -6299, payee_name: 'AMZN Mktp US*2K4RT81' },
     { date: day(-1), amount: -3640, payee_name: 'UBER EATS' },
     { date: day(-3), amount: -42000, payee_name: 'REI Co-op', category: cats['Holiday gifts'] },
+    { date: day(-4), amount: -1199, payee_name: 'SPOTIFY USA' },
+    { date: day(-5), amount: -5212, payee_name: 'CHEVRON 0091' },
+    { date: day(-5), amount: -2875, payee_name: 'WALGREENS #4410' },
   ]);
 });
 
@@ -134,6 +137,24 @@ const everyday = ((await api.getCategoryGroups()) as { id: string; name: string 
 await addSuggestion(db, { kind: 'create_jar', name: 'Pets', groupId: everyday, target: { kind: 'monthly', amount: 7000 } },
   'Chewy and Banfield Pet Hospital show up 9 times since September, about $68 a month, all filed under Household.');
 
+// A batch of "file this purchase" suggestions, as an agent would send through suggest_categories.
+const uncategorized = (
+  (await api.aqlQuery(api.q('transactions').filter({ category: null, amount: { $lt: 0 } }).select(['id', 'payee.name']))) as {
+    data: { id: string; 'payee.name': string }[];
+  }
+).data;
+const idFor = (payee: string) => uncategorized.find((t) => t['payee.name'] === payee)?.id;
+await addCategorizeBatch(
+  db,
+  [
+    { transactionId: idFor('SPOTIFY USA')!, categoryName: 'Phone & internet', reason: 'Same $11.99 every month' },
+    { transactionId: idFor('CHEVRON 0091')!, categoryName: 'Transport' },
+    { transactionId: idFor('WALGREENS #4410')!, categoryName: 'Household', reason: 'Receipt in your inbox: toothpaste and batteries' },
+    { transactionId: idFor('SQ *Blue Door Cafe')!, categoryName: 'Dining out' },
+  ].filter((i) => i.transactionId),
+  'Filed the way you filed these payees over the last three months.',
+);
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = await buildApp(config, db, { webDist: path.resolve(here, '../../web/dist'), logger: false });
 app.get('/api/auth/demo', async (_req, reply) => {
@@ -142,3 +163,4 @@ app.get('/api/auth/demo', async (_req, reply) => {
 });
 await app.listen({ port: 3000, host: '0.0.0.0' });
 console.log(`Demo running. Open http://localhost:3000/api/auth/demo  (MCP token: ${config.mcpToken})`);
+

@@ -13,8 +13,8 @@ export type ReceiptItem = {
 
 export type ReceiptStatus =
   | 'unmatched' // no matching charge yet
-  | 'matched' // one confident match, waiting for someone to confirm
-  | 'review' // several candidates or an amount that differs
+  | 'matched' // linked to one purchase, waiting for someone to file it
+  | 'review' // several candidate purchases (or a tip); not linked yet
   | 'applied' // split/category written to Actual
   | 'dismissed';
 
@@ -30,7 +30,12 @@ export type ReceiptRow = {
   items_json: string;
   note: string | null;
   status: ReceiptStatus;
+  /** The one purchase this receipt belongs to, once known. */
   transaction_id: string | null;
+  /** Who made the link: auto (clear match), person, or agent. */
+  link_source: 'auto' | 'person' | 'agent' | null;
+  /** Purchases a person said this receipt is NOT for; never auto-linked again. */
+  rejected_json: string;
   candidates_json: string;
   created_at: string;
   updated_at: string;
@@ -80,5 +85,14 @@ export function openDb(dataDir: string): DB {
     );
     CREATE INDEX IF NOT EXISTS suggestions_status ON suggestions(status, created_at);
   `);
+  // Columns added after the first release.
+  const has = (table: string, col: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
+  if (!has('receipts', 'link_source')) db.exec(`ALTER TABLE receipts ADD COLUMN link_source TEXT`);
+  if (!has('receipts', 'rejected_json')) db.exec(`ALTER TABLE receipts ADD COLUMN rejected_json TEXT NOT NULL DEFAULT '[]'`);
+  if (!has('suggestions', 'batch_id')) db.exec(`ALTER TABLE suggestions ADD COLUMN batch_id TEXT`);
+  // A purchase belongs to at most one (non-dismissed) receipt.
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS receipts_one_per_txn ON receipts(transaction_id)
+           WHERE transaction_id IS NOT NULL AND status != 'dismissed'`);
+  db.exec(`CREATE INDEX IF NOT EXISTS suggestions_batch ON suggestions(batch_id)`);
   return db;
 }

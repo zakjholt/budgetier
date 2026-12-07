@@ -99,8 +99,8 @@ describe('MCP endpoint', () => {
   it('lists its tools', async () => {
     const { body } = await mcp('tools/list');
     expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'add_receipt', 'get_jars', 'get_spending', 'get_transactions', 'list_categories', 'list_receipts', 'list_suggestions',
-      'suggest_group_change', 'suggest_jar_change', 'suggest_new_jar', 'suggest_target',
+      'add_receipt', 'get_jars', 'get_spending', 'get_transactions', 'link_receipt', 'list_categories', 'list_receipts', 'list_suggestions',
+      'suggest_categories', 'suggest_group_change', 'suggest_jar_change', 'suggest_new_jar', 'suggest_target',
     ]);
   });
 
@@ -391,5 +391,117 @@ describe('managing jars and agent suggestions', () => {
     expect(household.top_payees.map((p: { payee: string }) => p.payee)).toContain('Chewy');
     const jars = await callTool('get_jars', {});
     expect(jars.flatMap((g: { jars: { name: string }[] }) => g.jars).map((j: { name: string }) => j.name)).toContain('Groceries');
+  });
+});
+
+describe('receipts linked to purchases', () => {
+  const req = (method: 'GET' | 'POST', url: string, payload?: object) =>
+    app.inject({ method, url, headers: { cookie: session }, ...(payload ? { payload } : {}) });
+  const txnBy = async (payee: string) => (await api.getTransactions(visa, day(-10), day(1))).find((t) => (t as { imported_payee?: string }).imported_payee === payee || false);
+  let target = '';
+  let cafe = '';
+  let shell = '';
+
+  beforeAll(async () => {
+    await api.addTransactions(visa, [
+      { date: day(0), amount: -8815, payee_name: 'TARGET #1182', imported_payee: 'TARGET #1182' },
+      { date: day(0), amount: -1450, payee_name: 'Blue Door Cafe', imported_payee: 'Blue Door Cafe' },
+      { date: day(0), amount: -4102, payee_name: 'Shell', imported_payee: 'Shell' },
+    ] as never);
+    target = (await txnBy('TARGET #1182'))!.id;
+    cafe = (await txnBy('Blue Door Cafe'))!.id;
+    shell = (await txnBy('Shell'))!.id;
+  });
+
+  it('links a clear match automatically, and shows it on the purchase', async () => {
+    const r = await callTool('add_receipt', { merchant: 'Target', total: 88.15, order_date: day(0), source_ref: 'gmail:target1' });
+    expect(r.match).toBe('matched');
+    expect(r.linked_transaction_id).toBe(target);
+    const txns = (await req('GET', '/api/transactions?days=7')).json() as { id: string; receipt: { linked: boolean; merchant: string } | null }[];
+    expect(txns.find((t) => t.id === target)!.receipt).toMatchObject({ linked: true, merchant: 'Target' });
+  });
+
+  it('keeps one receipt per purchase', async () => {
+    const r = await callTool('add_receipt', { merchant: 'Target', total: 88.15, order_date: day(0), source_ref: 'gmail:target2', transaction_id: target });
+    expect(r.link_error).toContain('already has a receipt');
+    expect(r.linked_transaction_id).toBeNull();
+  });
+
+  it('lets a person unlink a wrong match, and never auto-links it again', async () => {
+    const receipts = (await req('GET', '/api/receipts')).json() as { id: string; transactionId: string | null; merchant: string }[];
+    const first = receipts.find((x) => x.transactionId === target)!;
+    const un = await req('POST', `/api/receipts/${first.id}/unlink`);
+    expect(un.statusCode).toBe(200);
+    const after = (await req('GET', '/api/receipts')).json() as { id: string; transactionId: string | null; status: string }[];
+    expect(after.find((x) => x.id === first.id)!.transactionId).not.toBe(target);
+  });
+
+  it('lets a person link any purchase, but an agent only a matching amount', async () => {
+    const receipts = (await req('GET', '/api/receipts')).json() as { id: string; transactionId: string | null; merchant: string; status: string }[];
+    const loose = receipts.find((x) => x.merchant === 'Target' && x.status !== 'applied' && x.transactionId !== target)!;
+    const linkable = (await req('GET', `/api/receipts/${loose.id}/linkable`)).json() as { transactionId: string; exact: boolean }[];
+    expect(linkable.length).toBeGreaterThan(0);
+
+    const agent = await mcp('tools/call', { name: 'link_receipt', arguments: { receipt_id: loose.id, transaction_id: shell } });
+    expect(agent.body.result.isError).toBe(true);
+    const person = await req('POST', `/api/receipts/${loose.id}/link`, { transactionId: shell });
+    expect(person.statusCode).toBe(200);
+    expect(person.json()).toMatchObject({ transactionId: shell, linkSource: 'person', status: 'matched' });
+  });
+
+  it('applies a receipt to its linked purchase without naming it again', async () => {
+    const receipts = (await req('GET', '/api/receipts')).json() as { id: string; transactionId: string | null }[];
+    const linked = receipts.find((x) => x.transactionId === shell)!;
+    const household = ((await api.getCategories()) as { id: string; name: string }[]).find((c) => c.name === 'Household')!.id;
+    const res = await req('POST', `/api/receipts/${linked.id}/apply`, { categoryId: household });
+    expect(res.statusCode).toBe(200);
+    expect((await api.getTransactions(visa, day(-1), day(1))).find((t) => t.id === shell)!.category).toBe(household);
+  });
+
+  it('turns bulk agent suggestions into categories only when accepted', async () => {
+    const cats = (await api.getCategories()) as { id: string; name: string }[];
+    const r = await callTool('suggest_categories', {
+      reason: 'These payees have always been filed this way.',
+      items: [
+        { transaction_id: cafe, category_name: 'Groceries' },
+        { transaction_id: target, category_name: 'Household' },
+        { transaction_id: 'nope', category_name: 'Household' },
+        { transaction_id: cafe, category_name: 'Household' },
+        { transaction_id: shell, category_name: 'Not a jar' },
+      ],
+    });
+    expect(r.suggested).toBe(2);
+    expect(r.skipped.map((s: { why: string }) => s.why)).toEqual(
+      expect.arrayContaining(['No such purchase', 'listed twice in this batch', 'no jar called Not a jar']),
+    );
+    // Nothing changed yet, but Activity shows the suggestion.
+    expect((await api.getTransactions(visa, day(-1), day(1))).find((t) => t.id === cafe)!.category ?? null).toBeNull();
+    const txns = (await req('GET', '/api/transactions?days=7')).json() as { id: string; agentSuggestion: { categoryId: string } | null }[];
+    expect(txns.find((t) => t.id === cafe)!.agentSuggestion?.categoryId).toBe(cats.find((c) => c.name === 'Groceries')!.id);
+
+    // Someone files the Target purchase by hand before accepting: that one goes stale.
+    await app.inject({ method: 'PATCH', url: `/api/transactions/${target}`, headers: { cookie: session }, payload: { categoryId: cats.find((c) => c.name === 'Holiday gifts')!.id } });
+
+    const ids = r.added.map((a: { suggestion_id: string }) => a.suggestion_id);
+    const acc = await req('POST', '/api/suggestions/accept-many', { ids });
+    const results = acc.json().results as { ok: boolean; error?: string }[];
+    expect(results.filter((x) => x.ok)).toHaveLength(1);
+    expect(results.find((x) => !x.ok)!.error).toBe('Someone already filed this purchase');
+    expect((await api.getTransactions(visa, day(-1), day(1))).find((t) => t.id === cafe)!.category).toBe(cats.find((c) => c.name === 'Groceries')!.id);
+    const history = await callTool('list_suggestions', {});
+    expect(history.some((h: { status: string }) => h.status === 'failed')).toBe(true);
+  });
+
+  it('replaces an older open suggestion for the same purchase', async () => {
+    const tj = (await api.getTransactions(visa, day(-5), day(1))).find((t) => t.amount === -4718)!;
+    await callTool('suggest_categories', { reason: 'Grocery store, first guess.', items: [{ transaction_id: tj.id, category_name: 'Household' }] });
+    await callTool('suggest_categories', { reason: 'Grocery store, better guess.', items: [{ transaction_id: tj.id, category_name: 'Groceries' }] });
+    const open = (await req('GET', '/api/suggestions?status=open')).json() as { kind: string; payload: { transactionId: string } }[];
+    expect(open.filter((s) => s.kind === 'categorize' && s.payload.transactionId === tj.id)).toHaveLength(1);
+  });
+
+  it('gives agents transaction ids and an uncategorized filter', async () => {
+    const list = await callTool('get_transactions', { from: day(-10), to: day(1), uncategorized_only: true });
+    expect(list.every((t: { transaction_id: string; category_id: string | null }) => t.transaction_id && !t.category_id)).toBe(true);
   });
 });
