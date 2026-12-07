@@ -354,3 +354,12 @@ button.jar:hover .glass { border-color: var(--green); }
 [data-theme='chunky'] .amount-display,
 [data-theme='chunky'] .nav .brand,
 [data-theme='chunky'] .sheet-title { font-weight: 800; letter-spacing: -0.03em; }
+
+/* ---------- Receipt links ---------- */
+.receipt-mark { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--muted); }
+.link-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; border: var(--bw) solid var(--green); background: var(--selected); }
+.link-row { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 6px; border: none; border-bottom: var(--bw-line) solid var(--line); background: transparent; text-align: left; color: var(--ink); }
+.link-row:hover { background: var(--selected); }
+.same-amount { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ok-bg); color: var(--ok-fg); }
+.batch-row { display: flex; align-items: center; gap: 10px; min-height: 52px; border-bottom: var(--bw-line) solid var(--line); }
+.batch-row input { width: 20px; height: 20px; accent-color: var(--green); }

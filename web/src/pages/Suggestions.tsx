@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { api } from '../lib/api';
 import { parseCents } from '../lib/budget';
-import { dayLabel } from '../lib/format';
+import { dayLabel, money } from '../lib/format';
+import { useCategoryGroups } from '../lib/jars';
+import { useToast } from '../components/Toast';
 import { useAdminChange, type SuggestionView, type Target } from '../lib/manage';
 
 const KIND_LABEL: Record<string, string> = {
@@ -18,6 +20,96 @@ const KIND_LABEL: Record<string, string> = {
   rename_group: 'Rename group',
   delete_group: 'Delete group',
 };
+
+type Results = { results: { id: string; ok: boolean; error?: string }[] };
+
+/** One card for a batch of "file this purchase in that jar" suggestions. */
+function BatchCard({ items }: { items: SuggestionView[] }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data: groups } = useCategoryGroups();
+  const names = useMemo(() => new Map((groups ?? []).flatMap((g) => g.categories.map((c) => [c.id, c.name] as const))), [groups]);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(items.map((s) => s.id)));
+  const [failed, setFailed] = useState<Map<string, string>>(new Map());
+  const chosen = items.filter((s) => picked.has(s.id));
+  const refresh = () => {
+    for (const k of ['suggestions', 'transactions', 'month']) void qc.invalidateQueries({ queryKey: [k] });
+  };
+  const accept = useMutation({
+    mutationFn: () => api.post<Results>('/api/suggestions/accept-many', { ids: chosen.map((s) => s.id) }),
+    onSuccess: ({ results }) => {
+      const bad = results.filter((r) => !r.ok);
+      setFailed(new Map(bad.map((r) => [r.id, r.error ?? 'Couldn’t file this one'])));
+      const ok = results.length - bad.length;
+      toast(bad.length ? `Filed ${ok}. ${bad.length} couldn’t be filed.` : `Filed ${ok} purchase${ok === 1 ? '' : 's'}.`);
+      refresh();
+    },
+    onError: (e) => toast(`Couldn’t save: ${(e as Error).message}`),
+  });
+  const dismiss = useMutation({
+    mutationFn: () => api.post('/api/suggestions/dismiss-many', { ids: chosen.map((s) => s.id) }),
+    onSuccess: () => {
+      toast('Dismissed.');
+      refresh();
+    },
+  });
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const reason = items[0].batchReason;
+
+  return (
+    <article className="card suggestion">
+      <div className="spread">
+        <span className="label" style={{ fontSize: 11 }}>File purchases</span>
+        <span className="eyebrow">{dayLabel(items[0].createdAt.slice(0, 10))}</span>
+      </div>
+      <strong style={{ fontSize: 17, lineHeight: 1.3 }}>
+        File {items.length} purchase{items.length === 1 ? '' : 's'} in jars
+      </strong>
+      {reason && <p style={{ margin: 0, lineHeight: 1.45 }}>{reason}</p>}
+      <div>
+        {items.map((s) => {
+          const p = s.payload as { categoryId: string; payeeName: string; amount: number; date: string };
+          const why = s.reason && s.reason !== reason ? s.reason : null;
+          return (
+            <label key={s.id} className="batch-row">
+              <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="spread">
+                  <strong>{p.payeeName || 'Unknown payee'}</strong>
+                  <span className="amount">{money(p.amount)}</span>
+                </span>
+                <span className="eyebrow">
+                  {dayLabel(p.date)} → <strong style={{ color: 'var(--ink)' }}>{names.get(p.categoryId) ?? '…'}</strong>
+                  {why && ` · ${why}`}
+                </span>
+                {failed.get(s.id) && (
+                  <>
+                    <br />
+                    <span className="error" style={{ fontSize: 12 }}>{failed.get(s.id)}</span>
+                  </>
+                )}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <button className="btn primary small" style={{ flex: 1 }} disabled={chosen.length === 0 || accept.isPending} onClick={() => accept.mutate()}>
+          {accept.isPending ? 'Filing…' : chosen.length === items.length ? `Accept all ${items.length}` : `Accept ${chosen.length} selected`}
+        </button>
+        <button className="btn small" style={{ border: 'none' }} disabled={chosen.length === 0 || dismiss.isPending} onClick={() => dismiss.mutate()}>
+          Not now
+        </button>
+      </div>
+    </article>
+  );
+}
 
 function Card({ s }: { s: SuggestionView }) {
   const change = useAdminChange();
@@ -87,8 +179,14 @@ function Card({ s }: { s: SuggestionView }) {
 export function SuggestionsPage() {
   const { data, isLoading } = useQuery({ queryKey: ['suggestions', 'open'], queryFn: () => api.get<SuggestionView[]>('/api/suggestions?status=open') });
   const change = useAdminChange();
-  const open = data ?? [];
-  // "Accept all" skips deletions: those always get a deliberate tap.
+  const all = data ?? [];
+  const open = all.filter((s) => s.kind !== 'categorize');
+  const batches = useMemo(() => {
+    const m = new Map<string, SuggestionView[]>();
+    for (const s of all) if (s.kind === 'categorize') m.set(s.batchId ?? s.id, [...(m.get(s.batchId ?? s.id) ?? []), s]);
+    return [...m.entries()];
+  }, [all]);
+  // "Accept all" skips deletions (those always get a deliberate tap); purchase batches have their own button.
   const safe = open.filter((s) => s.kind !== 'delete_jar' && s.kind !== 'delete_group');
 
   return (
@@ -103,7 +201,10 @@ export function SuggestionsPage() {
         From your agent. Nothing changes in your budget until you accept.
       </p>
       {isLoading && <p className="empty">Loading…</p>}
-      {data && open.length === 0 && <p className="empty">No suggestions waiting.</p>}
+      {data && all.length === 0 && <p className="empty">No suggestions waiting.</p>}
+      {batches.map(([id, items]) => (
+        <BatchCard key={id} items={items} />
+      ))}
       {open.map((s) => (
         <Card key={s.id} s={s} />
       ))}

@@ -4,12 +4,12 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { api, listTransactions, read } from './actual.js';
 import { AdminError, overview, spending } from './jarsAdmin.js';
-import { addSuggestion, listSuggestions, type Suggestion } from './suggestions.js';
+import { addCategorizeBatch, addSuggestion, listSuggestions, type Suggestion } from './suggestions.js';
 import { TargetError, type Target } from './targets.js';
 import type { Config } from './config.js';
 import { bearerMatches } from './crypto.js';
 import type { DB, ReceiptRow } from './db.js';
-import { addReceipt, ReceiptError, view } from './receipts/store.js';
+import { addReceipt, linkReceipt, ReceiptError, view } from './receipts/store.js';
 
 const INSTRUCTIONS = `Budgetier keeps a household budget in Actual Budget.
 Use add_receipt for each purchase receipt you find in email. Send one call per order (or per charge, if a store charged
@@ -22,7 +22,11 @@ You can also help plan the budget. Read get_jars, get_spending and get_transacti
 spent, then propose changes with suggest_target, suggest_new_jar, suggest_jar_change and suggest_group_change.
 Every proposal needs a short reason in plain words with the numbers behind it (for example "spent $612, $640 and
 $674 over the last three months"). Proposals wait for a person to accept them in the app; check list_suggestions
-first so you don't repeat one that is already waiting or was dismissed recently. Amounts are in dollars.`;
+first so you don't repeat one that is already waiting or was dismissed recently. Amounts are in dollars.
+
+To help file purchases, call get_transactions with uncategorized_only, then suggest_categories with one entry per
+purchase (its transaction id and a jar) and a reason. People accept or skip them in the app.
+If you know which purchase a receipt belongs to, pass transaction_id to add_receipt or call link_receipt.`;
 
 function text(value: unknown) {
   return { content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] };
@@ -75,11 +79,15 @@ function buildServer(db: DB) {
         source_ref: z.string().optional().describe('A stable ID for this receipt, such as the email message ID'),
         currency: z.string().length(3).optional().describe('Defaults to USD; other currencies are rejected for now'),
         note: z.string().optional().describe('Anything a person should know, e.g. "partial shipment 1 of 2"'),
+        transaction_id: z
+          .string()
+          .optional()
+          .describe('The purchase this receipt is for, from get_transactions, if you know it. Its amount must match the total (or be up to 30% higher, for a tip).'),
       },
     },
     async (args) => {
       try {
-        const { receipt, duplicate, unknownCategories } = await addReceipt(db, {
+        const { receipt, duplicate, unknownCategories, linkError } = await addReceipt(db, {
           merchant: args.merchant,
           total: args.total,
           orderDate: args.order_date,
@@ -89,11 +97,14 @@ function buildServer(db: DB) {
           sourceRef: args.source_ref,
           currency: args.currency,
           note: args.note,
+          transactionId: args.transaction_id,
         });
         return text({
           receipt_id: receipt.id,
           duplicate,
           match: receipt.status,
+          linked_transaction_id: receipt.transactionId,
+          link_error: linkError,
           candidates: receipt.candidates.map((c) => ({ date: c.date, amount: c.amount / 100, payee: c.payeeName, account: c.accountName })),
           unknown_categories: unknownCategories,
           hint:
@@ -132,6 +143,9 @@ function buildServer(db: DB) {
           order_date: r.orderDate,
           total: r.totalCents / 100,
           status: r.status,
+          transaction: r.transaction
+            ? { transaction_id: r.transaction.transactionId, date: r.transaction.date, payee: r.transaction.payeeName, amount: r.transaction.amount / 100 }
+            : null,
         })),
       );
     },
@@ -235,18 +249,29 @@ function buildServer(db: DB) {
         to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         category_id: z.string().optional(),
         payee_contains: z.string().optional(),
+        uncategorized_only: z.boolean().optional().describe('Only purchases not yet in a jar (no transfers or split purchases)'),
         limit: z.number().int().min(1).max(500).optional(),
       },
       annotations: { readOnlyHint: true },
     },
-    async ({ from, to, category_id, payee_contains, limit }) => {
+    async ({ from, to, category_id, payee_contains, uncategorized_only, limit }) => {
       const q = payee_contains?.toLowerCase();
       const list = await read(() => listTransactions(from, to));
       return text(
         list
           .filter((t) => (!category_id || t.categoryId === category_id) && (!q || t.payeeName.toLowerCase().includes(q)))
+          .filter((t) => !uncategorized_only || (!t.categoryId && !t.isSplit && !t.isTransfer))
           .slice(0, limit ?? 100)
-          .map((t) => ({ date: t.date, payee: t.payeeName, amount: dollars(t.amount), jar: t.categoryName, account: t.accountName, notes: t.notes || undefined })),
+          .map((t) => ({
+            transaction_id: t.id,
+            date: t.date,
+            payee: t.payeeName,
+            amount: dollars(t.amount),
+            jar: t.categoryName,
+            category_id: t.categoryId,
+            account: t.accountName,
+            notes: t.notes || undefined,
+          })),
       );
     },
   );
@@ -355,6 +380,61 @@ function buildServer(db: DB) {
           decided_at: x.decidedAt,
         })),
       ),
+  );
+
+  server.registerTool(
+    'suggest_categories',
+    {
+      title: 'Suggest jars for many purchases',
+      description:
+        'Suggests a jar for each of up to 200 purchases (by transaction_id from get_transactions). Each one waits for a person to accept it in the app. Problems are reported per purchase.',
+      inputSchema: {
+        items: z
+          .array(
+            z.object({
+              transaction_id: z.string(),
+              category_id: z.string().optional().describe('Jar id from get_jars'),
+              category_name: z.string().optional().describe('Or the exact jar name'),
+              reason: z.string().optional().describe('Why this one, if it differs from the batch reason'),
+            }),
+          )
+          .min(1)
+          .max(200),
+        reason: z.string().min(10).describe('Why, for the batch as a whole, e.g. "these payees have always been filed this way"'),
+      },
+    },
+    async ({ items, reason: why }) => {
+      try {
+        const r = await addCategorizeBatch(
+          db,
+          items.map((i) => ({ transactionId: i.transaction_id, categoryId: i.category_id, categoryName: i.category_name, reason: i.reason })),
+          why,
+        );
+        return text({ batch_id: r.batchId, suggested: r.added.length, skipped: r.skipped, added: r.added, status: 'waiting for a person to accept in the app' });
+      } catch (err) {
+        if (err instanceof AdminError) return { ...text(`Not suggested: ${err.message}`), isError: true };
+        throw err;
+      }
+    },
+  );
+
+  server.registerTool(
+    'link_receipt',
+    {
+      title: 'Link a receipt to its purchase',
+      description:
+        'Links a receipt (from list_receipts) to the purchase it belongs to (from get_transactions). The purchase amount must match the receipt total, or be up to 30% higher for a tip. Nothing is filed until a person confirms.',
+      inputSchema: { receipt_id: z.string(), transaction_id: z.string() },
+    },
+    async ({ receipt_id, transaction_id }) => {
+      try {
+        const r = await linkReceipt(db, receipt_id, transaction_id, 'agent');
+        return text({ receipt_id: r.id, status: r.status, linked_transaction_id: r.transactionId });
+      } catch (err) {
+        if (err instanceof ReceiptError) return { ...text(`Not linked: ${err.message}`), isError: true };
+        throw err;
+      }
+    },
   );
 
   return server;

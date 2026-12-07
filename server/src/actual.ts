@@ -135,3 +135,25 @@ export async function listTransactions(startDate: string, endDate: string): Prom
   out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return out;
 }
+
+export type TxnRow = {
+  id: string;
+  date: string;
+  amount: number;
+  account: string;
+  payee?: string | null;
+  category?: string | null;
+  notes?: string | null;
+  imported_payee?: string | null;
+  is_parent?: boolean;
+  is_child?: boolean;
+  transfer_id?: string | null;
+  tombstone?: boolean;
+};
+
+/** One transaction by id (split parents come with their lines), or null. Call inside read()/write(). */
+export async function getTransaction(id: string): Promise<TxnRow | null> {
+  const result = (await api.aqlQuery(api.q('transactions').filter({ id }).select('*').options({ splits: 'grouped' }))) as { data: TxnRow[] };
+  const t = result.data?.[0];
+  return t && !t.tombstone ? t : null;
+}
