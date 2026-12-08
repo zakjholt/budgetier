@@ -84,6 +84,7 @@ export function registerJarRoutes(app: FastifyInstance) {
           accountName: lookup.accounts.get(t.account)?.name ?? '',
           notes: t.notes ?? '',
           partOfSplit: !!t.parent_id,
+          parentId: t.parent_id ?? null,
         }));
     });
   });

@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { JarPicker } from '../components/JarPicker';
 import { MiniJar } from '../components/MiniJar';
 import { useToast } from '../components/Toast';
-import { api, type Receipt, type Txn } from '../lib/api';
+import { api, type Receipt, type Txn, type TxnDetail } from '../lib/api';
 import { allocate, dayLabel, money } from '../lib/format';
 import { useJars } from '../lib/jars';
 
@@ -23,8 +23,14 @@ export function SplitPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
-  const txns = useQuery({ queryKey: ['transactions'], queryFn: () => api.get<Txn[]>('/api/transactions?days=45') });
-  const txn = txns.data?.find((t) => t.id === id);
+  const txns = useQuery({ queryKey: ['transactions', 45], queryFn: () => api.get<Txn[]>('/api/transactions?days=45') });
+  const fromList = txns.data?.find((t) => t.id === id);
+  const direct = useQuery({
+    queryKey: ['txn', id],
+    queryFn: () => api.get<TxnDetail>(`/api/transactions/${id}`),
+    enabled: !!id && !txns.isLoading && !fromList,
+  });
+  const txn: (Txn | (TxnDetail & { suggestion?: null })) | undefined = fromList ?? (direct.data ? { ...direct.data, suggestion: null } : undefined);
   const receipts = useQuery({ queryKey: ['receipts'], queryFn: () => api.get<Receipt[]>('/api/receipts'), enabled: !!txn?.receipt });
   const receipt = txn?.receipt ? receipts.data?.find((r) => r.id === txn.receipt!.id) : undefined;
   const month = (txn?.date ?? '').slice(0, 7);
@@ -74,12 +80,12 @@ export function SplitPage() {
     },
   });
 
-  if (txns.isLoading) return <p className="empty">Loading…</p>;
+  if (txns.isLoading || (!fromList && direct.isLoading)) return <p className="empty">Loading…</p>;
   if (!txn) {
     return (
       <>
         <h1>Split</h1>
-        <p className="empty">That purchase isn’t in the last 45 days of activity.</p>
+        <p className="empty">That purchase couldn’t be found.</p>
         <Link className="btn" to="/activity">
           Back to Activity
         </Link>
@@ -157,8 +163,9 @@ export function SplitPage() {
                 <input inputMode="decimal" value={l.value} placeholder="0.00" onChange={(e) => update(l.key, { value: e.target.value })} />
               </label>
               <button
-                className="icon-btn"
-                style={{ border: 'none', width: 36 }}
+                type="button"
+                className="icon-btn plain"
+                style={{ width: 40 }}
                 aria-label={`Remove line ${i + 1}`}
                 disabled={lines.length <= 1}
                 onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
@@ -167,13 +174,23 @@ export function SplitPage() {
               </button>
             </div>
             <div className="spread" style={{ fontSize: 12, color: 'var(--muted)', padding: '0 2px' }}>
-              <span>{l.items || (base != null ? `${money(base)} in jar before this` : '')}</span>
+              <span>{base != null ? `${money(base)} in jar before this` : ''}</span>
               {after != null && cents > 0 && (
                 <span style={{ color: after < 0 ? 'var(--over)' : undefined }}>
                   {after < 0 ? `${money(-after)} over after` : `${money(after)} left after`}
                 </span>
               )}
             </div>
+            <label>
+              <span className="sr-only">Note for line {i + 1}</span>
+              <input
+                className="input"
+                style={{ minHeight: 38, fontSize: 13 }}
+                value={l.items}
+                onChange={(e) => update(l.key, { items: e.target.value })}
+                placeholder="Note or items (optional)"
+              />
+            </label>
           </div>
         );
       })}
@@ -193,20 +210,29 @@ export function SplitPage() {
         </button>
       </div>
 
-      <div className={`status-bar ${remaining === 0 ? 'ok' : remaining > 0 ? 'short' : 'over'}`} role="status">
-        <span>{remaining === 0 ? 'Every cent has a jar' : remaining > 0 ? `${money(remaining)} left to assign` : `${money(-remaining)} too much`}</span>
+      <div className={`status-bar ${valid ? 'ok' : remaining < 0 ? 'over' : 'short'}`} role="status">
+        <span>
+          {valid
+            ? 'Every cent has a jar'
+            : remaining > 0
+              ? `${money(remaining)} left to assign`
+              : remaining < 0
+                ? `${money(-remaining)} too much`
+                : filled.length < 2
+                  ? 'Split across at least 2 jars'
+                  : 'Choose a jar for every line'}
+        </span>
         {remaining > 0 && lastLine && (
-          <button onClick={() => update(lastLine.key, { value: asInput(toCents(lastLine.value) + remaining) })}>
+          <button type="button" onClick={() => update(lastLine.key, { value: asInput(toCents(lastLine.value) + remaining) })}>
             Put it in {lastJar?.name ?? 'the last line'}
           </button>
         )}
       </div>
 
       {save.error && <p className="error">Couldn’t save: {(save.error as Error).message}</p>}
-      <button className="btn primary" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
+      <button type="button" className="btn primary" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
         {save.isPending ? 'Saving…' : valid ? `Save split into ${filled.length} jars` : 'Save split'}
       </button>
-      {!valid && remaining === 0 && filled.some((l) => !l.jarId) && <span className="eyebrow">Choose a jar for every line.</span>}
 
       <JarPicker
         open={picking != null}

@@ -1,8 +1,10 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { JarSheet } from '../components/JarSheet';
-import type { MonthCategory } from '../lib/api';
+import { useToast } from '../components/Toast';
+import { api, type MonthCategory } from '../lib/api';
 import { currentMonth, money, monthLabel, shiftMonth } from '../lib/format';
 import { FILLS, fillPercent, useMonth } from '../lib/jars';
 import { useOpenSuggestions } from '../lib/manage';
@@ -21,7 +23,7 @@ function Jar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onOpen
       onClick={onOpen}
       aria-label={`${cat.name}: ${over ? `overspent by ${money(-cat.balance)}` : `${money(cat.balance)} left`}. Open jar.`}
     >
-      <div className="lid" />
+      <div className={`lid ${over ? 'over' : ''}`} />
       <div className={`glass ${over ? 'over' : ''}`}>
         <div className="fill" style={{ height: `${pct}%`, background: color }} />
       </div>
@@ -55,7 +57,7 @@ function JarBar({ cat, color, onOpen }: { cat: MonthCategory; color: string; onO
         </span>
       </span>
       <span className={`track ${over ? 'over' : ''}`} aria-hidden="true">
-        {pct > 0 && <span className="bar" style={{ width: `${pct}%`, background: over ? 'var(--over)' : color }} />}
+        {pct > 0 && <span className={`bar ${pct >= 100 ? 'full' : ''}`} style={{ width: `${pct}%`, background: over ? 'var(--over)' : color }} />}
       </span>
     </button>
   );
@@ -83,18 +85,37 @@ function useJarsView() {
 }
 
 export function JarsPage() {
+  const qc = useQueryClient();
+  const toast = useToast();
   const [view, setView] = useJarsView();
-  const [month, setMonth] = useState(currentMonth());
+  const [params, setParams] = useSearchParams();
+  const now = currentMonth();
+  const rawMonth = params.get('month');
+  const month = rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : now;
+  const setMonth = (m: string) => setParams(m === now ? {} : { month: m }, { replace: true });
+  const otherYear = month.slice(0, 4) !== now.slice(0, 4);
   const [openJar, setOpenJar] = useState<string | null>(null);
   const { data, isLoading, error } = useMonth(month);
   const canPrev = data?.months.includes(shiftMonth(month, -1)) ?? true;
   const canNext = data?.months.includes(shiftMonth(month, 1)) ?? true;
   const toBudget = data?.toBudget ?? 0;
   const all = data?.groups.flatMap((g) => g.categories) ?? [];
-  const overCount = all.filter((c) => c.balance < 0).length;
+  const overJars = all.filter((c) => c.balance < 0);
+  const overCount = overJars.length;
   const lowCount = all.filter(isLow).length;
   const suggestions = useOpenSuggestions();
   const suggestionCount = suggestions.data?.length ?? 0;
+
+  const sync = useMutation({
+    mutationFn: () => api.post('/api/sync'),
+    onSuccess: () => {
+      for (const k of ['month', 'transactions', 'accounts', 'receipts', 'suggestions', 'manage']) {
+        void qc.invalidateQueries({ queryKey: [k] });
+      }
+      toast('Synced with Actual.');
+    },
+    onError: (e) => toast(`Couldn’t sync: ${(e as Error).message}`),
+  });
 
   return (
     <>
@@ -102,17 +123,22 @@ export function JarsPage() {
         <div>
           <span className="eyebrow">Our household</span>
           <h1>
-            {monthLabel(month)} <em>jars</em>
+            {monthLabel(month, { withYear: otherYear })} <em>jars</em>
           </h1>
         </div>
         <div className="row">
+          <button type="button" className="icon-btn" aria-label="Sync with Actual" disabled={sync.isPending} onClick={() => sync.mutate()}>
+            <span className={sync.isPending ? 'spin' : undefined} style={{ display: 'inline-flex' }}>
+              <Icon name="refresh" size={18} />
+            </span>
+          </button>
           <Link className="icon-btn" aria-label="Manage jars" to="/manage">
             <Icon name="sliders" size={18} />
           </Link>
-          <button className="icon-btn" aria-label="Previous month" disabled={!canPrev} onClick={() => setMonth(shiftMonth(month, -1))}>
+          <button type="button" className="icon-btn" aria-label="Previous month" disabled={!canPrev} onClick={() => setMonth(shiftMonth(month, -1))}>
             <Icon name="left" size={18} />
           </button>
-          <button className="icon-btn" aria-label="Next month" disabled={!canNext} onClick={() => setMonth(shiftMonth(month, 1))}>
+          <button type="button" className="icon-btn" aria-label="Next month" disabled={!canNext} onClick={() => setMonth(shiftMonth(month, 1))}>
             <Icon name="right" size={18} />
           </button>
         </div>
@@ -135,7 +161,15 @@ export function JarsPage() {
           </div>
           {(overCount > 0 || lowCount > 0) && (
             <div className="row" style={{ flexWrap: 'wrap' }}>
-              {overCount > 0 && <span className="status-chip over">{overCount} jar{overCount > 1 ? 's' : ''} overspent</span>}
+              {overCount === 1 ? (
+                <button type="button" className="status-chip over" onClick={() => setOpenJar(overJars[0].id)}>
+                  1 jar overspent · Cover
+                </button>
+              ) : overCount > 1 ? (
+                <Link className="status-chip over" to={`/fill?month=${month}&preset=cover`}>
+                  {overCount} jars overspent · Cover
+                </Link>
+              ) : null}
               {lowCount > 0 && <span className="status-chip low">{lowCount} running low</span>}
             </div>
           )}

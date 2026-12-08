@@ -27,6 +27,8 @@ function templateLine(t: Target | null) {
   return `#template ${d(t.amount)}`;
 }
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 function monthsUntil(month: string) {
   const [y, m] = month.split('-').map(Number);
   const [cy, cm] = currentMonth().split('-').map(Number);
@@ -140,12 +142,48 @@ export function EditJarPage() {
                   <span className="sr-only">Target amount</span>
                   <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" />
                 </label>
-                {kind === 'by' && (
-                  <label className="field" style={{ flex: 1 }}>
-                    <span className="sr-only">By month</span>
-                    <input className="input" type="month" value={byMonth} min={currentMonth()} onChange={(e) => setByMonth(e.target.value)} />
-                  </label>
-                )}
+                {kind === 'by' && (() => {
+                  const [yStr, mStr] = byMonth.split('-');
+                  const baseYear = Number(currentMonth().slice(0, 4));
+                  const selYear = Number(yStr) || baseYear;
+                  const minYear = Math.min(baseYear, selYear);
+                  const years = Array.from({ length: 11 }, (_, i) => minYear + i);
+                  return (
+                    <div className="row" style={{ flex: 1.4, gap: 6 }}>
+                      <label className="field" style={{ flex: 1.2 }}>
+                        <span className="sr-only">Target month</span>
+                        <select
+                          className="select"
+                          value={mStr}
+                          onChange={(e) => setByMonth(`${yStr}-${e.target.value}`)}
+                        >
+                          {MONTH_NAMES.map((label, idx) => {
+                            const val = String(idx + 1).padStart(2, '0');
+                            return (
+                              <option key={val} value={val}>
+                                {label.slice(0, 3)}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                      <label className="field" style={{ flex: 1 }}>
+                        <span className="sr-only">Target year</span>
+                        <select
+                          className="select"
+                          value={yStr}
+                          onChange={(e) => setByMonth(`${e.target.value}-${mStr}`)}
+                        >
+                          {years.map((yr) => (
+                            <option key={yr} value={String(yr)}>
+                              {yr}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  );
+                })()}
               </div>
             )}
             <span className="eyebrow" style={{ lineHeight: 1.4 }}>{explain}</span>
@@ -156,7 +194,7 @@ export function EditJarPage() {
           </p>
         )}
 
-        <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ borderTop: 'var(--bw-line) solid var(--line)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span className="label">Spent from this jar, last 3 full months</span>
           <div className="bars" aria-label="Spending in the last three months">
             {history.data?.months.map((m, i) => (
@@ -174,39 +212,42 @@ export function EditJarPage() {
         {jar.targetEditable && <code className="template-line">Saved in Actual as: {templateLine(target)}</code>}
       </section>
 
-      <button
-        className="btn"
-        onClick={() =>
-          change.mutate(
-            { run: () => api.patch(`/api/jars/${id}`, { hidden: !jar.hidden }), message: jar.hidden ? `${jar.name} is showing again.` : `${jar.name} is hidden.` },
-            { onSuccess: () => navigate('/manage') },
-          )
-        }
-      >
-        {jar.hidden ? 'Show this jar' : 'Hide this jar'}
-      </button>
-
-      {!deleting ? (
-        <button className="btn" style={{ border: 'none', color: 'var(--over)' }} onClick={() => setDeleting(true)}>
-          Delete jar…
-        </button>
-      ) : (
-        <div className="card" style={{ borderColor: 'var(--over)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <span style={{ lineHeight: 1.4 }}>
-            {usage.data
-              ? `${jar.name} has ${usage.data.purchases} purchase${usage.data.purchases === 1 ? '' : 's'} and ${money(usage.data.balance)} in it. They’ll move to the jar you choose.`
-              : 'Checking what’s in this jar…'}
-          </span>
-          <button className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' }} onClick={() => setPicking(true)}>
-            Choose a jar, then delete {jar.name}
-          </button>
-        </div>
-      )}
-
       {change.error && <p className="error">Couldn’t save.</p>}
-      <button className="btn primary" disabled={!dirty || !name.trim() || (kind !== 'none' && !cents) || change.isPending} onClick={save}>
+      <button type="button" className="btn primary" disabled={!dirty || !name.trim() || (kind !== 'none' && !cents) || change.isPending} onClick={save}>
         {change.isPending ? 'Saving…' : 'Save'}
       </button>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 8, borderTop: 'var(--bw-line) solid var(--line)' }}>
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            change.mutate(
+              { run: () => api.patch(`/api/jars/${id}`, { hidden: !jar.hidden }), message: jar.hidden ? `${jar.name} is showing again.` : `${jar.name} is hidden.` },
+              { onSuccess: () => navigate('/manage') },
+            )
+          }
+        >
+          {jar.hidden ? 'Show this jar' : 'Hide this jar'}
+        </button>
+
+        {!deleting ? (
+          <button type="button" className="btn" style={{ border: 'none', color: 'var(--over)' }} onClick={() => setDeleting(true)}>
+            Delete jar…
+          </button>
+        ) : (
+          <div className="card" style={{ borderColor: 'var(--over)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <span style={{ lineHeight: 1.4 }}>
+              {usage.data
+                ? `${jar.name} has ${usage.data.purchases} purchase${usage.data.purchases === 1 ? '' : 's'} and ${money(usage.data.balance)} in it. They’ll move to the jar you choose.`
+                : 'Checking what’s in this jar…'}
+            </span>
+            <button type="button" className="btn" style={{ background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' }} onClick={() => setPicking(true)}>
+              Choose a jar, then delete {jar.name}
+            </button>
+          </div>
+        )}
+      </div>
 
       <JarPicker
         open={picking}
@@ -220,6 +261,7 @@ export function EditJarPage() {
         subtitle="Its purchases and money go here"
         amount={0}
         month={currentMonth()}
+        excludeIds={[id]}
       />
     </>
   );

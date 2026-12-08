@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { JarButton } from '../components/JarButton';
+import { useToast } from '../components/Toast';
 import { api, type Account, type Txn } from '../lib/api';
 import { dayLabel, money, todayISO } from '../lib/format';
 
@@ -10,15 +11,17 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', 'del'];
 export function AddPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const toast = useToast();
   const [digits, setDigits] = useState('');
   const [income, setIncome] = useState(false);
   const [payee, setPayee] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [accountId, setAccountId] = useState('');
   const [date, setDate] = useState(todayISO());
+  const [notes, setNotes] = useState('');
 
   const accounts = useQuery({ queryKey: ['accounts'], queryFn: () => api.get<Account[]>('/api/accounts') });
-  const recent = useQuery({ queryKey: ['transactions'], queryFn: () => api.get<Txn[]>('/api/transactions?days=45') });
+  const recent = useQuery({ queryKey: ['transactions', 45], queryFn: () => api.get<Txn[]>('/api/transactions?days=45') });
   const onBudget = (accounts.data ?? []).filter((a) => !a.offbudget);
   useEffect(() => {
     if (!accountId && onBudget[0]) setAccountId(onBudget[0].id);
@@ -44,9 +47,11 @@ export function AddPage() {
         amount: income ? cents : -cents,
         payeeName: payee,
         categoryId: categoryId || null,
+        notes: notes.trim() || undefined,
       }),
     onSuccess: () => {
       void qc.invalidateQueries();
+      toast(`Saved ${payee.trim()} (${money(income ? cents : -cents, { sign: true })}).`);
       navigate('/activity');
     },
   });
@@ -54,14 +59,37 @@ export function AddPage() {
   const press = (k: string) =>
     setDigits((d) => (k === 'del' ? d.slice(0, -1) : (d + k).replace(/^0+/, '').slice(0, 9)));
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        press(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        press('del');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const switchType = (nextIncome: boolean) => {
+    if (nextIncome !== income) {
+      setIncome(nextIncome);
+      setCategoryId('');
+    }
+  };
+
   return (
     <>
       <h1>{income ? 'Money in' : 'New purchase'}</h1>
       <div className="segmented" role="group" aria-label="Type">
-        <button aria-pressed={!income} onClick={() => setIncome(false)}>
+        <button type="button" aria-pressed={!income} onClick={() => switchType(false)}>
           Spent
         </button>
-        <button aria-pressed={income} onClick={() => setIncome(true)}>
+        <button type="button" aria-pressed={income} onClick={() => switchType(true)}>
           Received
         </button>
       </div>
@@ -118,6 +146,10 @@ export function AddPage() {
           <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
       </div>
+      <label className="field">
+        <span>Note (optional)</span>
+        <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What was it for?" />
+      </label>
 
       {save.error && <p className="error">Couldn’t save: {(save.error as Error).message}</p>}
       <button className="btn primary" disabled={!cents || !payee.trim() || !accountId || save.isPending} onClick={() => save.mutate()}>

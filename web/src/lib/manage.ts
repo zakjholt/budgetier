@@ -39,8 +39,8 @@ export type SuggestionView = {
   proposedTarget?: string;
 };
 
-export const useManage = (month = currentMonth()) =>
-  useQuery({ queryKey: ['manage', month], queryFn: () => api.get<AdminGroup[]>(`/api/manage?month=${month}`) });
+export const useManage = (month = currentMonth(), enabled = true) =>
+  useQuery({ queryKey: ['manage', month], queryFn: () => api.get<AdminGroup[]>(`/api/manage?month=${month}`), enabled });
 
 export const useOpenSuggestions = () =>
   useQuery({ queryKey: ['suggestions', 'open'], queryFn: () => api.get<SuggestionView[]>('/api/suggestions?status=open'), refetchInterval: 120_000 });

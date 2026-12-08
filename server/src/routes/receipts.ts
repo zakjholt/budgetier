@@ -34,6 +34,18 @@ export function registerReceiptRoutes(app: FastifyInstance, db: DB) {
     return { ok: true };
   });
 
+  /** Restores a hidden receipt (used by Undo) and re-checks for matching charges. */
+  app.post<{ Params: { id: string } }>('/api/receipts/:id/restore', async (req, reply) => {
+    const r = get(req.params.id);
+    if (!r) return reply.code(404).send({ error: 'not_found' });
+    if (r.status === 'dismissed') {
+      const nextStatus = r.transaction_id ? 'applied' : 'unmatched';
+      db.prepare(`UPDATE receipts SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(nextStatus, r.id);
+      if (nextStatus === 'unmatched') await rematchAll(db);
+    }
+    return view(get(r.id)!);
+  });
+
   const fail = (reply: { code: (n: number) => { send: (b: unknown) => unknown } }, e: unknown) => {
     if (e instanceof ReceiptError) return reply.code(400).send({ error: 'link_failed', message: e.message });
     throw e;

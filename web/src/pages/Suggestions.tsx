@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { api } from '../lib/api';
 import { parseCents } from '../lib/budget';
@@ -31,7 +31,11 @@ function BatchCard({ items }: { items: SuggestionView[] }) {
   const names = useMemo(() => new Map((groups ?? []).flatMap((g) => g.categories.map((c) => [c.id, c.name] as const))), [groups]);
   const [picked, setPicked] = useState<Set<string>>(() => new Set(items.map((s) => s.id)));
   const [failed, setFailed] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    setPicked((prev) => new Set(items.map((s) => s.id).filter((id) => prev.has(id))));
+  }, [items]);
   const chosen = items.filter((s) => picked.has(s.id));
+  const allPicked = chosen.length === items.length && items.length > 0;
   const refresh = () => {
     for (const k of ['suggestions', 'transactions', 'month']) void qc.invalidateQueries({ queryKey: [k] });
   };
@@ -68,9 +72,21 @@ function BatchCard({ items }: { items: SuggestionView[] }) {
         <span className="label" style={{ fontSize: 11 }}>File purchases</span>
         <span className="eyebrow">{dayLabel(items[0].createdAt.slice(0, 10))}</span>
       </div>
-      <strong style={{ fontSize: 17, lineHeight: 1.3 }}>
-        File {items.length} purchase{items.length === 1 ? '' : 's'} in jars
-      </strong>
+      <div className="spread">
+        <strong style={{ fontSize: 17, lineHeight: 1.3 }}>
+          File {items.length} purchase{items.length === 1 ? '' : 's'} in jars
+        </strong>
+        {items.length > 1 && (
+          <button
+            type="button"
+            className="btn small"
+            style={{ border: 'none', padding: '0 6px', minHeight: 32, color: 'var(--green)' }}
+            onClick={() => setPicked(allPicked ? new Set() : new Set(items.map((s) => s.id)))}
+          >
+            {allPicked ? 'Clear all' : 'Select all'}
+          </button>
+        )}
+      </div>
       {reason && <p style={{ margin: 0, lineHeight: 1.45 }}>{reason}</p>}
       <div>
         {items.map((s) => {
@@ -100,11 +116,11 @@ function BatchCard({ items }: { items: SuggestionView[] }) {
         })}
       </div>
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button className="btn primary small" style={{ flex: 1 }} disabled={chosen.length === 0 || accept.isPending} onClick={() => accept.mutate()}>
+        <button type="button" className="btn primary small" style={{ flex: '1 1 160px', whiteSpace: 'nowrap' }} disabled={chosen.length === 0 || accept.isPending} onClick={() => accept.mutate()}>
           {accept.isPending ? 'Filing…' : chosen.length === items.length ? `Accept all ${items.length}` : `Accept ${chosen.length} selected`}
         </button>
-        <button className="btn small" style={{ border: 'none' }} disabled={chosen.length === 0 || dismiss.isPending} onClick={() => dismiss.mutate()}>
-          Not now
+        <button type="button" className="btn small" style={{ border: 'none', whiteSpace: 'nowrap' }} disabled={chosen.length === 0 || dismiss.isPending} onClick={() => dismiss.mutate()}>
+          {chosen.length === items.length ? 'Dismiss all' : `Dismiss ${chosen.length}`}
         </button>
       </div>
     </article>
@@ -116,6 +132,7 @@ function Card({ s }: { s: SuggestionView }) {
   const target = s.payload.target as Target | null | undefined;
   const editable = !!target;
   const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [amount, setAmount] = useState(target ? (target.amount / 100).toFixed(target.amount % 100 ? 2 : 0) : '');
   const destructive = s.kind === 'delete_jar' || s.kind === 'delete_group';
 
@@ -150,26 +167,44 @@ function Card({ s }: { s: SuggestionView }) {
         </label>
       )}
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button
-          className="btn primary small"
-          style={{ flex: 1, ...(destructive ? { background: 'var(--over)', borderColor: 'var(--over)' } : {}) }}
-          disabled={change.isPending || (editing && !parseCents(amount))}
-          onClick={accept}
-        >
-          {s.kind === 'create_jar' ? 'Create jar' : destructive ? 'Delete' : 'Accept'}
-        </button>
+        {destructive && !confirmDelete ? (
+          <button
+            type="button"
+            className="btn small"
+            style={{ flex: '1 1 130px', borderColor: 'var(--over)', color: 'var(--over)', whiteSpace: 'nowrap' }}
+            disabled={change.isPending}
+            onClick={() => setConfirmDelete(true)}
+          >
+            Delete…
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn primary small"
+            style={{ flex: '1 1 130px', whiteSpace: 'nowrap', ...(destructive ? { background: 'var(--over)', borderColor: 'var(--over)', color: 'var(--on-danger)' } : {}) }}
+            disabled={change.isPending || (editing && !parseCents(amount))}
+            onClick={accept}
+          >
+            {s.kind === 'create_jar' ? 'Create jar' : destructive ? 'Confirm delete' : 'Accept'}
+          </button>
+        )}
         {editable && !editing && (
-          <button className="btn small" onClick={() => setEditing(true)}>
+          <button type="button" className="btn small" style={{ whiteSpace: 'nowrap' }} onClick={() => setEditing(true)}>
             Change amount
           </button>
         )}
         <button
+          type="button"
           className="btn small"
-          style={{ border: 'none' }}
+          style={{ border: 'none', whiteSpace: 'nowrap' }}
           disabled={change.isPending}
-          onClick={() => change.mutate({ run: () => api.post(`/api/suggestions/${s.id}/dismiss`), message: 'Dismissed.' })}
+          onClick={() =>
+            confirmDelete
+              ? setConfirmDelete(false)
+              : change.mutate({ run: () => api.post(`/api/suggestions/${s.id}/dismiss`), message: 'Dismissed.' })
+          }
         >
-          Not now
+          {confirmDelete ? 'Cancel' : 'Dismiss'}
         </button>
       </div>
     </article>
@@ -177,6 +212,7 @@ function Card({ s }: { s: SuggestionView }) {
 }
 
 export function SuggestionsPage() {
+  const navigate = useNavigate();
   const { data, isLoading } = useQuery({ queryKey: ['suggestions', 'open'], queryFn: () => api.get<SuggestionView[]>('/api/suggestions?status=open') });
   const change = useAdminChange();
   const all = data ?? [];
@@ -192,9 +228,9 @@ export function SuggestionsPage() {
   return (
     <>
       <div className="row">
-        <Link className="icon-btn" aria-label="Back to Manage jars" to="/manage">
+        <button type="button" className="icon-btn" aria-label="Back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}>
           <Icon name="left" size={18} />
-        </Link>
+        </button>
         <h1 style={{ fontSize: 28 }}>Suggestions</h1>
       </div>
       <p className="eyebrow" style={{ margin: 0 }}>

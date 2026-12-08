@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { api, getTransaction, listTransactions, loadLookup, read, write } from '../actual.js';
+import { api, getTransaction, listTransactions, loadLookup, read, syncNow, write } from '../actual.js';
 import type { DB } from '../db.js';
 import { categorizeSuggestionsByTxn } from '../suggestions.js';
 
@@ -74,6 +74,11 @@ function receiptsByTxn(db: DB): Map<string, ReceiptRef> {
 }
 
 export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
+  app.post('/api/sync', async () => {
+    await syncNow();
+    return { ok: true };
+  });
+
   app.get<{ Params: { month: string } }>('/api/months/:month', async (req, reply) => {
     const { month } = req.params;
     if (!MONTH.test(month)) return reply.code(400).send({ error: 'bad_month' });
@@ -187,23 +192,110 @@ export function registerBudgetRoutes(app: FastifyInstance, db: DB) {
     });
   });
 
-  /** Set or clear (categoryId: null, used by Undo) the category of a simple transaction. */
-  app.patch<{ Params: { id: string }; Body: { categoryId: string | null } }>('/api/transactions/:id', async (req, reply) => {
-    const body = req.body ?? ({} as never);
-    if (!('categoryId' in body) || (body.categoryId !== null && typeof body.categoryId !== 'string')) {
-      return reply.code(400).send({ error: 'bad_category' });
-    }
-    const { categoryId } = body;
-    return write(async () => {
-      const lookup = await loadLookup();
-      if (categoryId && !lookup.categories.has(categoryId)) return reply.code(400).send({ error: 'unknown_category' });
+  /** Full detail for one transaction, including split subtransactions if any. */
+  app.get<{ Params: { id: string } }>('/api/transactions/:id', async (req, reply) =>
+    read(async () => {
       const txn = await getTransaction(req.params.id);
       if (!txn) return reply.code(404).send({ error: 'not_found' });
-      if (txn.is_parent) return reply.code(409).send({ error: 'is_split' });
-      await api.updateTransaction(txn.id, { category: categoryId ?? null } as never);
+      const lookup = await loadLookup();
+      const payee = txn.payee ? lookup.payees.get(txn.payee) : undefined;
+      const cat = txn.category ? lookup.categories.get(txn.category) : undefined;
+      const receipts = receiptsByTxn(db);
+      return {
+        id: txn.id,
+        date: txn.date,
+        amount: txn.amount,
+        accountId: txn.account,
+        accountName: lookup.accounts.get(txn.account)?.name ?? '',
+        payeeName: payee?.name ?? txn.imported_payee ?? '',
+        categoryId: txn.category ?? null,
+        categoryName: txn.is_parent ? 'Split' : (cat?.name ?? null),
+        notes: txn.notes ?? '',
+        cleared: !!txn.cleared,
+        isSplit: !!txn.is_parent,
+        isTransfer: !!(txn.transfer_id || payee?.transfer_acct),
+        receipt: receipts.get(txn.id) ?? null,
+        subtransactions: (txn.subtransactions ?? [])
+          .filter((s) => !s.tombstone)
+          .map((s) => ({
+            id: s.id,
+            amount: s.amount,
+            categoryId: s.category ?? null,
+            categoryName: (s.category && lookup.categories.get(s.category)?.name) || null,
+            notes: s.notes ?? '',
+          })),
+      };
+    }),
+  );
+
+  /** Update a transaction's category and/or details (payeeName, amount, date, notes). */
+  app.patch<{
+    Params: { id: string };
+    Body: { categoryId?: string | null; payeeName?: string; amount?: number; date?: string; notes?: string };
+  }>('/api/transactions/:id', async (req, reply) => {
+    const body = req.body ?? ({} as never);
+    const hasCategory = 'categoryId' in body;
+    const hasPayee = 'payeeName' in body;
+    const hasAmount = 'amount' in body;
+    const hasDate = 'date' in body;
+    const hasNotes = 'notes' in body;
+    if (!hasCategory && !hasPayee && !hasAmount && !hasDate && !hasNotes) {
+      return reply.code(400).send({ error: 'no_fields' });
+    }
+    if (hasCategory && body.categoryId !== null && typeof body.categoryId !== 'string') {
+      return reply.code(400).send({ error: 'bad_category' });
+    }
+    if (hasPayee && (typeof body.payeeName !== 'string' || !body.payeeName.trim())) {
+      return reply.code(400).send({ error: 'bad_payee' });
+    }
+    if (hasAmount && (!Number.isInteger(body.amount) || body.amount === 0)) {
+      return reply.code(400).send({ error: 'bad_amount' });
+    }
+    if (hasDate && (typeof body.date !== 'string' || !DATE.test(body.date))) {
+      return reply.code(400).send({ error: 'bad_date' });
+    }
+    if (hasNotes && typeof body.notes !== 'string') {
+      return reply.code(400).send({ error: 'bad_notes' });
+    }
+    return write(async () => {
+      const lookup = await loadLookup();
+      if (hasCategory && body.categoryId && !lookup.categories.has(body.categoryId)) {
+        return reply.code(400).send({ error: 'unknown_category' });
+      }
+      const txn = await getTransaction(req.params.id);
+      if (!txn) return reply.code(404).send({ error: 'not_found' });
+      if (txn.is_parent && (hasCategory || hasAmount)) return reply.code(409).send({ error: 'is_split' });
+      if (txn.transfer_id && (hasPayee || hasCategory)) return reply.code(409).send({ error: 'is_transfer' });
+
+      const fields: Record<string, unknown> = {};
+      if (hasCategory) fields.category = body.categoryId ?? null;
+      if (hasAmount) fields.amount = body.amount;
+      if (hasDate) fields.date = body.date;
+      if (hasNotes) fields.notes = body.notes!.trim();
+      if (hasPayee) {
+        const wanted = body.payeeName!.trim();
+        const existing = [...lookup.payees.values()].find((p) => !p.transfer_acct && p.name.toLowerCase() === wanted.toLowerCase());
+        const payeeId = existing ? existing.id : await api.createPayee({ name: wanted } as never);
+        fields.payee = payeeId;
+      }
+      await api.updateTransaction(txn.id, fields as never);
       return { ok: true };
     });
   });
+
+  /** Deletes a transaction from Actual and frees any unapplied linked receipt. */
+  app.delete<{ Params: { id: string } }>('/api/transactions/:id', async (req, reply) =>
+    write(async () => {
+      const txn = await getTransaction(req.params.id);
+      if (!txn) return reply.code(404).send({ error: 'not_found' });
+      await api.deleteTransaction(txn.id);
+      db.prepare(
+        `UPDATE receipts SET transaction_id = NULL, link_source = NULL, status = 'unmatched', candidates_json = '[]', updated_at = datetime('now')
+         WHERE transaction_id = ? AND status != 'applied'`,
+      ).run(txn.id);
+      return { ok: true };
+    }),
+  );
 
   /** Turn one transaction into a split. The parts must add up to the transaction exactly. */
   app.post<{ Params: { id: string }; Body: { parts: { categoryId: string; amount: number; notes?: string }[] } }>(

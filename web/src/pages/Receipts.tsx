@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { JarButton } from '../components/JarButton';
+import { JarPicker } from '../components/JarPicker';
+import { useToast } from '../components/Toast';
 import { useCategoryGroups } from '../lib/jars';
 import { Icon } from '../components/Icon';
 import { Sheet } from '../components/Sheet';
@@ -75,13 +77,19 @@ const FILTERS = [
 
 function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data: groups } = useCategoryGroups();
   const names = useMemo(() => new Map((groups ?? []).flatMap((g) => g.categories.map((c) => [c.id, c.name] as const))), [groups]);
   const linked = r.transaction;
   const [txnId, setTxnId] = useState(linked?.transactionId ?? r.candidates[0]?.transactionId ?? '');
   const [linking, setLinking] = useState(false);
+  const [pickingAll, setPickingAll] = useState(false);
   const [itemCats, setItemCats] = useState<string[]>(r.items.map((i) => i.suggestedCategoryId ?? ''));
   const [wholeCat, setWholeCat] = useState('');
+
+  useEffect(() => {
+    setTxnId(linked?.transactionId ?? r.candidates[0]?.transactionId ?? '');
+  }, [linked?.transactionId, r.candidates]);
   const charge = linked ?? r.candidates.find((c) => c.transactionId === txnId);
   const byItem = r.items.length > 0 && r.items.some((i) => i.priceCents > 0);
 
@@ -116,11 +124,20 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
     mutationFn: () => api.post(`/api/receipts/${r.id}/unlink`),
     onSuccess: refresh,
   });
+  const restore = useMutation({
+    mutationFn: () => api.post(`/api/receipts/${r.id}/restore`),
+    onSuccess: () => {
+      refresh();
+      toast(`Restored ${r.merchant} receipt.`);
+    },
+    onError: (e) => toast(`Couldn’t restore: ${(e as Error).message}`),
+  });
   const dismiss = useMutation({
     mutationFn: () => api.post(`/api/receipts/${r.id}/dismiss`),
     onSuccess: () => {
       refresh();
       onDone();
+      toast(`Hid ${r.merchant} receipt.`, () => restore.mutate());
     },
   });
 
@@ -142,7 +159,7 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
               <br />
               <span className="eyebrow">
                 {dayLabel(linked.date)} · {linked.accountName}
-                {-linked.amount !== r.totalCents && ` · ${money(linked.amount + r.totalCents)} more than the receipt, likely a tip`}
+                {-linked.amount > r.totalCents && ` · ${money(-linked.amount - r.totalCents)} more than the receipt, likely a tip`}
               </span>
             </span>
             <span className="amount">{money(linked.amount)}</span>
@@ -169,7 +186,7 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
                 <br />
                 <span className="eyebrow">
                   {dayLabel(c.date)} · {c.accountName}
-                  {c.kind === 'tip' && ` · ${money(c.amount + r.totalCents)} more than the receipt, likely a tip`}
+                  {c.kind === 'tip' && ` · ${money(-c.amount - r.totalCents)} more than the receipt, likely a tip`}
                 </span>
               </span>
               <span className="amount">{money(c.amount)}</span>
@@ -193,9 +210,33 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
 
       {byItem ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <span className="label">Items</span>
+          <div className="spread">
+            <span className="label">Items</span>
+            {r.items.length > 1 && (
+              <button
+                type="button"
+                className="btn small"
+                style={{ border: 'none', padding: '0 6px', minHeight: 32, color: 'var(--green)' }}
+                onClick={() => setPickingAll(true)}
+              >
+                Put all in one jar…
+              </button>
+            )}
+          </div>
+          <JarPicker
+            open={pickingAll}
+            onClose={() => setPickingAll(false)}
+            onPick={(j) => {
+              setItemCats(r.items.map(() => j.id));
+              setPickingAll(false);
+            }}
+            title={`All ${r.items.length} ${r.merchant} items`}
+            subtitle={dayLabel(r.orderDate)}
+            amount={charge?.amount ?? -r.totalCents}
+            month={(charge?.date ?? r.orderDate).slice(0, 7)}
+          />
           {r.items.map((it, i) => (
-            <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(140px, 46%)', gap: 10, alignItems: 'center' }}>
+            <div key={i} className="receipt-item-row">
               <span>
                 {it.name}
                 {it.quantity > 1 ? ` ×${it.quantity}` : ''}
@@ -246,28 +287,48 @@ function ReceiptDetail({ r, onDone }: { r: Receipt; onDone: () => void }) {
 
       {(apply.error || dismiss.error || unlink.error) && <p className="error">{((apply.error || dismiss.error || unlink.error) as Error).message}</p>}
       <div className="row" style={{ flexWrap: 'wrap' }}>
-        <button className="btn primary" disabled={!charge || preview.length === 0 || apply.isPending} onClick={() => apply.mutate()}>
+        <button type="button" className="btn primary" disabled={!charge || preview.length === 0 || apply.isPending} onClick={() => apply.mutate()}>
           {apply.isPending ? 'Saving…' : preview.length > 1 ? `Split into ${preview.length} jars` : 'Save to jar'}
         </button>
-        <button className="btn" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+        <button type="button" className="btn" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
           Hide receipt
         </button>
       </div>
+      {!charge ? (
+        <span className="eyebrow">Link a purchase above before saving.</span>
+      ) : preview.length === 0 ? (
+        <span className="eyebrow">{byItem ? 'Choose a jar for every item to save.' : 'Choose a jar above to save.'}</span>
+      ) : null}
     </div>
   );
 }
 
 export function ReceiptsPage() {
   const qc = useQueryClient();
+  const toast = useToast();
   const [params] = useSearchParams();
+  const openParam = params.get('open');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('todo');
-  const [open, setOpen] = useState<string | null>(params.get('open'));
+  const [open, setOpen] = useState<string | null>(openParam);
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/me'), staleTime: 600_000 });
   const { data, isLoading, error } = useQuery({ queryKey: ['receipts'], queryFn: () => api.get<Receipt[]>('/api/receipts'), refetchInterval: 60_000 });
   const rematch = useMutation({
     mutationFn: () => api.post('/api/receipts/rematch'),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['receipts'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['receipts'] });
+      toast('Checked for matching charges.');
+    },
+    onError: (e) => toast(`Couldn’t check matches: ${(e as Error).message}`),
   });
+
+  useEffect(() => {
+    if (!openParam || !data) return;
+    const target = data.find((r) => r.id === openParam);
+    if (!target) return;
+    const tab = FILTERS.find((f) => f.test(target));
+    if (tab) setFilter(tab.id);
+    setOpen(target.id);
+  }, [openParam, data]);
 
   const all = data ?? [];
   const current = FILTERS.find((f) => f.id === filter)!;
@@ -278,7 +339,7 @@ export function ReceiptsPage() {
     <>
       <div className="spread">
         <h1>Receipts</h1>
-        <button className="icon-btn" aria-label="Look for matching charges again" disabled={rematch.isPending} onClick={() => rematch.mutate()}>
+        <button type="button" className="icon-btn" aria-label="Look for matching charges again" disabled={rematch.isPending} onClick={() => rematch.mutate()}>
           <Icon name="refresh" size={18} />
         </button>
       </div>
@@ -286,11 +347,11 @@ export function ReceiptsPage() {
         Your agent sends receipts from your inboxes. {latest ? `Last one arrived ${dayLabel(latest.slice(0, 10)).toLowerCase()}.` : 'None have arrived yet.'}
       </p>
 
-      <div className="row" role="tablist" aria-label="Filter receipts" style={{ flexWrap: 'wrap' }}>
+      <div className="row" role="group" aria-label="Filter receipts" style={{ flexWrap: 'wrap' }}>
         {FILTERS.map((f) => {
           const count = all.filter(f.test).length;
           return (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={`btn small ${filter === f.id ? 'primary' : ''}`} onClick={() => setFilter(f.id)}>
+            <button type="button" key={f.id} aria-pressed={filter === f.id} className={`btn small ${filter === f.id ? 'primary' : ''}`} onClick={() => setFilter(f.id)}>
               {f.label} · {count}
             </button>
           );
@@ -306,9 +367,10 @@ export function ReceiptsPage() {
       {shown.map((r) => (
         <section key={r.id} className="card">
           <button
+            type="button"
+            className="card-toggle"
             onClick={() => setOpen(open === r.id ? null : r.id)}
             aria-expanded={open === r.id}
-            style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 12, width: '100%' }}
           >
             <span style={{ flex: 1, minWidth: 0 }}>
               <strong style={{ fontSize: 16 }}>{r.merchant}</strong>
@@ -322,6 +384,9 @@ export function ReceiptsPage() {
             <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
               <span className="amount">{money(r.totalCents)}</span>
               <span className={`pill ${r.status}`}>{STATUS_TEXT[r.status]}</span>
+            </span>
+            <span className="chev" aria-hidden="true">
+              <Icon name="chevron" size={16} />
             </span>
           </button>
           {open === r.id && r.status !== 'applied' && <ReceiptDetail r={r} onDone={() => setOpen(null)} />}

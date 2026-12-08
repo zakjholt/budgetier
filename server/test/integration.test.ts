@@ -504,4 +504,77 @@ describe('receipts linked to purchases', () => {
     const list = await callTool('get_transactions', { from: day(-10), to: day(1), uncategorized_only: true });
     expect(list.every((t: { transaction_id: string; category_id: string | null }) => t.transaction_id && !t.category_id)).toBe(true);
   });
+
+  it('reads split detail, edits transaction fields, deletes, syncs, and restores a hidden receipt', async () => {
+    // 1. Inspect a split transaction (Amazon split from earlier)
+    const txns = await api.getTransactions(visa, day(-5), day(1));
+    const splitTxn = txns.find((t) => t.is_parent)!;
+    const detail = await app.inject({ method: 'GET', url: `/api/transactions/${splitTxn.id}`, headers: { cookie: session } });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().isSplit).toBe(true);
+    expect(detail.json().subtransactions.length).toBeGreaterThanOrEqual(2);
+
+    // 2. Edit payee, amount, date, notes on a simple transaction, then delete a newly added one
+    const added = await app.inject({
+      method: 'POST',
+      url: '/api/transactions',
+      headers: { cookie: session },
+      payload: { accountId: visa, date: day(0), amount: -1234, payeeName: 'Temp Coffee', notes: 'latte' },
+    });
+    expect(added.statusCode).toBe(200);
+    const temp = (await api.getTransactions(visa, day(-1), day(1))).find((t) => t.amount === -1234)!;
+    const edited = await app.inject({
+      method: 'PATCH',
+      url: `/api/transactions/${temp.id}`,
+      headers: { cookie: session },
+      payload: { payeeName: 'Corner Roasters', amount: -1550, notes: 'latte + scone' },
+    });
+    expect(edited.statusCode).toBe(200);
+    const afterEdit = (await app.inject({ method: 'GET', url: `/api/transactions/${temp.id}`, headers: { cookie: session } })).json();
+    expect(afterEdit).toMatchObject({ payeeName: 'Corner Roasters', amount: -1550, notes: 'latte + scone' });
+
+    const del = await app.inject({ method: 'DELETE', url: `/api/transactions/${temp.id}`, headers: { cookie: session } });
+    expect(del.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/transactions/${temp.id}`, headers: { cookie: session } })).statusCode).toBe(404);
+
+    // 3. On-demand sync endpoint
+    expect((await app.inject({ method: 'POST', url: '/api/sync', headers: { cookie: session } })).statusCode).toBe(200);
+
+    // 4. Dismiss & restore a receipt
+    const addedReceipt = await callTool('add_receipt', { merchant: 'Bookshop', total: 19.99, order_date: day(0), source_ref: 'gmail:book1' });
+    const rid = addedReceipt.receipt_id;
+    expect((await req('POST', `/api/receipts/${rid}/dismiss`)).statusCode).toBe(200);
+    const hidden = (await req('GET', '/api/receipts')).json() as { id: string }[];
+    expect(hidden.some((r) => r.id === rid)).toBe(false);
+    const restored = await req('POST', `/api/receipts/${rid}/restore`);
+    expect(restored.statusCode).toBe(200);
+    const back = (await req('GET', '/api/receipts')).json() as { id: string }[];
+    expect(back.some((r) => r.id === rid)).toBe(true);
+  });
+
+  it('serves index.html uncached and returns 404 for missing hashed assets', async () => {
+    const webDir = path.join(tmp, 'web-dist');
+    fs.mkdirSync(path.join(webDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><div id="root"></div>');
+    fs.writeFileSync(path.join(webDir, 'assets', 'app-abc123.js'), 'console.log(1);');
+    const staticApp = await buildApp({ ...config, dataDir: path.join(tmp, 'app') }, db, { webDist: webDir, logger: false });
+    try {
+      const rootRes = await staticApp.inject({ method: 'GET', url: '/' });
+      expect(rootRes.statusCode).toBe(200);
+      expect(rootRes.headers['cache-control']).toContain('no-store');
+
+      const spaRes = await staticApp.inject({ method: 'GET', url: '/activity' });
+      expect(spaRes.statusCode).toBe(200);
+      expect(spaRes.headers['cache-control']).toContain('no-store');
+
+      const assetRes = await staticApp.inject({ method: 'GET', url: '/assets/app-abc123.js' });
+      expect(assetRes.statusCode).toBe(200);
+      expect(assetRes.headers['cache-control']).toContain('immutable');
+
+      const staleAsset = await staticApp.inject({ method: 'GET', url: '/assets/index-OLDHASH.js' });
+      expect(staleAsset.statusCode).toBe(404);
+    } finally {
+      await staticApp.close();
+    }
+  });
 });

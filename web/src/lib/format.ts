@@ -18,9 +18,9 @@ export function currentMonth(): string {
   return todayISO().slice(0, 7);
 }
 
-export function monthLabel(month: string): string {
+export function monthLabel(month: string, opts: { withYear?: boolean } = {}): string {
   const [y, m] = month.split('-').map(Number);
-  return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long' });
+  return new Date(y, m - 1, 1).toLocaleString('en-US', opts.withYear ? { month: 'long', year: 'numeric' } : { month: 'long' });
 }
 
 export function shiftMonth(month: string, by: number): string {

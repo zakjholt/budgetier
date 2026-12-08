@@ -29,9 +29,31 @@ export async function buildApp(config: Config, db: DB, opts: { webDist?: string;
 
   // The built web app, served from the same address so sign-in cookies just work.
   if (opts.webDist && fs.existsSync(opts.webDist)) {
-    await app.register(fastifyStatic, { root: opts.webDist, wildcard: false });
+    const NO_CACHE = 'no-cache, no-store, must-revalidate';
+    await app.register(fastifyStatic, {
+      root: opts.webDist,
+      wildcard: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html') || filePath.endsWith('.webmanifest')) {
+          res.header('Cache-Control', NO_CACHE);
+        } else if (filePath.includes('/assets/') || filePath.includes('\\assets\\')) {
+          res.header('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/mcp')) return reply.code(404).send({ error: 'not_found' });
+      const pathOnly = req.url.split('?')[0];
+      const lastSeg = pathOnly.slice(pathOnly.lastIndexOf('/') + 1);
+      if (
+        pathOnly.startsWith('/api/') ||
+        pathOnly.startsWith('/mcp') ||
+        pathOnly.startsWith('/assets/') ||
+        pathOnly.startsWith('/icons/') ||
+        lastSeg.includes('.')
+      ) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
+      reply.header('Cache-Control', NO_CACHE);
       return reply.sendFile('index.html');
     });
   }

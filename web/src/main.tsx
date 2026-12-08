@@ -37,29 +37,52 @@ const queryClient = new QueryClient({
   },
 });
 
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="main" style={{ justifyContent: 'center', minHeight: '100dvh', maxWidth: 460 }}>
+        <h1>Something went wrong</h1>
+        <p className="error" style={{ wordBreak: 'break-word' }}>
+          {this.state.error.message || 'Unexpected error rendering this screen.'}
+        </p>
+        <button type="button" className="btn primary" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </main>
+    );
+  }
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/signin" element={<SignIn />} />
-          <Route element={<Layout />}>
-            <Route path="/" element={<JarsPage />} />
-            <Route path="/activity" element={<ActivityPage />} />
-            <Route path="/add" element={<AddPage />} />
-            <Route path="/receipts" element={<ReceiptsPage />} />
-            <Route path="/accounts" element={<AccountsPage />} />
-            <Route path="/split/:id" element={<SplitPage />} />
-            <Route path="/fill" element={<FillPage />} />
-            <Route path="/manage" element={<ManageJarsPage />} />
-            <Route path="/manage/jar/:id" element={<EditJarPage />} />
-            <Route path="/suggestions" element={<SuggestionsPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
-      </ToastProvider>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <BrowserRouter>
+            <Routes>
+              <Route path="/signin" element={<SignIn />} />
+              <Route element={<Layout />}>
+                <Route path="/" element={<JarsPage />} />
+                <Route path="/activity" element={<ActivityPage />} />
+                <Route path="/add" element={<AddPage />} />
+                <Route path="/receipts" element={<ReceiptsPage />} />
+                <Route path="/accounts" element={<AccountsPage />} />
+                <Route path="/split/:id" element={<SplitPage />} />
+                <Route path="/fill" element={<FillPage />} />
+                <Route path="/manage" element={<ManageJarsPage />} />
+                <Route path="/manage/jar/:id" element={<EditJarPage />} />
+                <Route path="/suggestions" element={<SuggestionsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </ToastProvider>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

@@ -11,6 +11,24 @@
         if (t === 'jars' || t === 'chunky') document.documentElement.dataset.theme = t;
         if (t === 'chunky') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#fff6e0');
       } catch (e) {}
+      // If the app fails to boot (e.g. stale cached bundle or script error), show it instead of a blank screen.
+      window.addEventListener(
+        'error',
+        function (ev) {
+          var root = document.getElementById('root');
+          if (!root || root.childNodes.length > 0) return;
+          var msg = (ev && ev.message) || (ev && ev.target && ev.target.src ? 'Failed to load ' + ev.target.src : 'Failed to start app');
+          root.innerHTML =
+            '<div style="padding:32px 20px;font-family:system-ui,sans-serif;max-width:460px;margin:0 auto;color:#1f3a2e">' +
+            '<h1 style="margin:0 0 12px;font-size:24px">Couldn\u2019t load Budgetier</h1>' +
+            '<p style="margin:0 0 16px;color:#a8462a;word-break:break-word">' +
+            String(msg).replace(/[<>&]/g, '') +
+            '</p>' +
+            '<button onclick="location.reload()" style="min-height:44px;padding:0 18px;border-radius:22px;border:none;background:#2f5d46;color:#f5f1e8;font:600 15px system-ui,sans-serif">Reload</button>' +
+            '</div>';
+        },
+        true,
+      );
     </script>
     <title>Budgetier</title>
     <link rel="icon" href="/jar.svg" type="image/svg+xml" />

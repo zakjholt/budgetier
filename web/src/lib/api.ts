@@ -8,8 +8,10 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401) throw new SignedOut();
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  const ct = res.headers.get('content-type') ?? '';
+  const data = ct.includes('json') ? await res.json().catch(() => null) : null;
+  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
+  if (data === null) throw new Error('Unexpected response from server');
   return data as T;
 }
 
@@ -66,6 +68,29 @@ export type Txn = {
   suggestion: { id: string; name: string; count: number } | null;
   receipt: { id: string; merchant: string; status: string; linked: boolean } | null;
   agentSuggestion: { suggestionId: string; categoryId: string; reason: string } | null;
+};
+
+export type TxnDetail = {
+  id: string;
+  date: string;
+  amount: number;
+  accountId: string;
+  accountName: string;
+  payeeName: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  notes: string;
+  cleared: boolean;
+  isSplit: boolean;
+  isTransfer: boolean;
+  receipt: { id: string; merchant: string; status: string; linked: boolean } | null;
+  subtransactions: {
+    id: string;
+    amount: number;
+    categoryId: string | null;
+    categoryName: string | null;
+    notes: string;
+  }[];
 };
 
 export type Candidate = {

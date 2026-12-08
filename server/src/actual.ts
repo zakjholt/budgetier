@@ -63,6 +63,11 @@ export function write<T>(fn: () => Promise<T>): Promise<T> {
   });
 }
 
+/** Force a sync with the Actual server right now. */
+export function syncNow(): Promise<void> {
+  return enqueue(() => sync());
+}
+
 export async function shutdownActual() {
   await enqueue(() => api.shutdown());
 }
@@ -145,10 +150,12 @@ export type TxnRow = {
   category?: string | null;
   notes?: string | null;
   imported_payee?: string | null;
+  cleared?: boolean;
   is_parent?: boolean;
   is_child?: boolean;
   transfer_id?: string | null;
   tombstone?: boolean;
+  subtransactions?: TxnRow[];
 };
 
 /** One transaction by id (split parents come with their lines), or null. Call inside read()/write(). */

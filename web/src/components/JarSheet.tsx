@@ -5,11 +5,13 @@ import { api, type MonthCategory } from '../lib/api';
 import { parseCents, useBudgetChange } from '../lib/budget';
 import { dayLabel, money, monthLabel, shiftMonth } from '../lib/format';
 import { useJars, useMonth, type JarInfo } from '../lib/jars';
+import { useManage, type AdminJar } from '../lib/manage';
 import { JarPicker } from './JarPicker';
 import { MiniJar } from './MiniJar';
 import { Sheet } from './Sheet';
+import { TransactionSheet } from './TransactionSheet';
 
-type JarTxn = { id: string; date: string; amount: number; payeeName: string; accountName: string; partOfSplit: boolean };
+type JarTxn = { id: string; parentId?: string | null; date: string; amount: number; payeeName: string; accountName: string; partOfSplit: boolean };
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -53,7 +55,23 @@ function Tile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function JarView({ month, cat, jar, toBudget, onMove }: { month: string; cat: MonthCategory; jar: JarInfo; toBudget: number; onMove: () => void }) {
+function JarView({
+  month,
+  cat,
+  jar,
+  adminJar,
+  toBudget,
+  onMove,
+  onInspectTxn,
+}: {
+  month: string;
+  cat: MonthCategory;
+  jar: JarInfo;
+  adminJar?: AdminJar;
+  toBudget: number;
+  onMove: () => void;
+  onInspectTxn: (t: JarTxn) => void;
+}) {
   const [mode, setMode] = useState<'add' | 'take'>('add');
   const [amount, setAmount] = useState(cat.balance < 0 ? -cat.balance : 0);
   const change = useBudgetChange(month);
@@ -67,11 +85,18 @@ function JarView({ month, cat, jar, toBudget, onMove }: { month: string; cat: Mo
   const left = cat.balance + delta;
   const waitingAfter = toBudget - delta;
   const tooMuch = mode === 'add' && amount > toBudget;
+  const targetNeed = adminJar?.targetThisMonth != null ? Math.max(0, adminJar.targetThisMonth - cat.budgeted) : 0;
+  const usualNeed = cat.usual != null && cat.usual > cat.budgeted ? cat.usual - cat.budgeted : 0;
   const presets =
     mode === 'add'
       ? [
           ...(cat.balance < 0 ? [{ label: `Cover the ${money(-cat.balance)}`, cents: -cat.balance }] : []),
-          ...(cat.usual != null && cat.usual > cat.budgeted ? [{ label: `Up to usual (+${money(cat.usual - cat.budgeted, { whole: true })})`, cents: cat.usual - cat.budgeted }] : []),
+          ...(targetNeed > 0 && targetNeed !== -cat.balance
+            ? [{ label: `Up to target (+${money(targetNeed, { whole: true })})`, cents: targetNeed }]
+            : []),
+          ...(usualNeed > 0 && usualNeed !== targetNeed && usualNeed !== -cat.balance
+            ? [{ label: `Up to usual (+${money(usualNeed, { whole: true })})`, cents: usualNeed }]
+            : []),
           { label: '+$25', cents: 2500 },
           { label: '+$50', cents: 5000 },
         ]
@@ -83,22 +108,27 @@ function JarView({ month, cat, jar, toBudget, onMove }: { month: string; cat: Mo
 
   return (
     <>
-      <div className="row" style={{ gap: 16 }}>
-        <div className="jar" aria-hidden="true">
-          <div className="lid" />
-          <div className={`glass ${left < 0 ? 'over' : ''}`} style={{ width: 70, height: 70 }}>
-            <div className="fill" style={{ height: `${left <= 0 ? 0 : Math.min(100, Math.round((left / Math.max(left - cat.spent, 1)) * 100))}%`, background: jar.color }} />
+      <div className="spread" style={{ alignItems: 'center' }}>
+        <div className="row" style={{ gap: 16, minWidth: 0 }}>
+          <div className="jar" aria-hidden="true">
+            <div className={`lid ${cat.balance < 0 ? 'over' : ''}`} />
+            <div className={`glass ${cat.balance < 0 ? 'over' : ''}`} style={{ width: 70, height: 70 }}>
+              <div className="fill" style={{ height: `${jar.fillPct}%`, background: jar.color }} />
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span className="eyebrow">
+              {jar.group} · {monthLabel(month)}
+            </span>
+            <h2 style={{ fontSize: 30, lineHeight: 1.05 }}>{cat.name}</h2>
+            <strong style={{ fontSize: 16, color: cat.balance < 0 ? 'var(--over)' : undefined }}>
+              {cat.balance < 0 ? `${money(-cat.balance)} over` : cat.balance === 0 ? 'Empty' : `${money(cat.balance)} left`}
+            </strong>
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="eyebrow">
-            {jar.group} · {monthLabel(month)}
-          </span>
-          <h2 style={{ fontSize: 30, lineHeight: 1.05 }}>{cat.name}</h2>
-          <strong style={{ fontSize: 16, color: cat.balance < 0 ? 'var(--over)' : undefined }}>
-            {cat.balance < 0 ? `${money(-cat.balance)} over` : cat.balance === 0 ? 'Empty' : `${money(cat.balance)} left`}
-          </strong>
-        </div>
+        <Link className="btn small" to={`/manage/jar/${cat.id}`}>
+          Edit
+        </Link>
       </div>
 
       <div className="tiles">
@@ -107,6 +137,16 @@ function JarView({ month, cat, jar, toBudget, onMove }: { month: string; cat: Mo
         <Tile label={`Carried from ${monthLabel(shiftMonth(month, -1))}`} value={money(cat.carried)} />
         <Tile label="Usually put in" value={cat.usual == null ? '—' : money(cat.usual)} />
       </div>
+
+      {adminJar && adminJar.target.kind !== 'none' && (
+        <div className="tile" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <span>Target</span>
+          <strong style={{ fontSize: 14, textAlign: 'right' }}>
+            {adminJar.targetText}
+            {targetNeed > 0 ? ` · ${money(targetNeed, { whole: true })} left to fund` : ' · funded'}
+          </strong>
+        </div>
+      )}
 
       <section className="card warm" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="segmented" role="group" aria-label="Add or take out">
@@ -142,17 +182,23 @@ function JarView({ month, cat, jar, toBudget, onMove }: { month: string; cat: Mo
         {txns.data?.length === 0 && <p className="empty">Nothing spent from this jar yet.</p>}
         <div className="list">
           {txns.data?.slice(0, 6).map((t) => (
-            <div key={t.id} className="list-row" style={{ minHeight: 48 }}>
+            <button
+              type="button"
+              key={t.id}
+              className="list-row clickable"
+              style={{ minHeight: 48 }}
+              onClick={() => onInspectTxn(t)}
+            >
               <span className="body">
                 <span className="title">{t.payeeName || 'Unknown payee'}</span>
                 <span className="sub">{dayLabel(t.date)}{t.partOfSplit ? ' · part of a split' : ''}</span>
               </span>
               <span className={`amount ${t.amount > 0 ? 'in' : ''}`}>{money(t.amount, { sign: true })}</span>
-            </div>
+            </button>
           ))}
         </div>
         {(txns.data?.length ?? 0) > 0 && (
-          <Link to={`/activity`} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', fontWeight: 600 }}>
+          <Link to={`/activity?q=${encodeURIComponent(cat.name)}`} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', fontWeight: 600 }}>
             See all in Activity
           </Link>
         )}
@@ -169,8 +215,8 @@ function MoveView({ month, to, jars, toBudget, onDone }: { month: string; to: Mo
     () => jars.filter((j) => j.id !== to.id && (j.balance ?? 0) > 0).sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0)),
     [jars, to.id],
   );
-  // Money waiting for a jar comes first when there is some.
-  const [fromId, setFromId] = useState(toBudget > 0 ? WAITING : (options[0]?.id ?? ''));
+  // Prefer another jar with money since the person chose "Move money from another jar".
+  const [fromId, setFromId] = useState(options[0]?.id ?? (toBudget > 0 ? WAITING : ''));
   const [amount, setAmount] = useState(need || 2500);
   const [picking, setPicking] = useState(false);
   const change = useBudgetChange(month);
@@ -213,8 +259,20 @@ function MoveView({ month, to, jars, toBudget, onDone }: { month: string; to: Mo
       </section>
       {from && amount > 0 && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="spread"><strong>{from.name}</strong><span><span className="eyebrow">{money(from.balance)} →</span> <strong style={{ color: from.balance - amount < 0 ? 'var(--over)' : undefined }}>{money(from.balance - amount)}</strong></span></div>
-          <div className="spread"><strong>{to.name}</strong><span><span className="eyebrow">{money(to.balance)} →</span> <strong style={{ color: to.balance + amount < 0 ? 'var(--over)' : undefined }}>{money(to.balance + amount)}</strong></span></div>
+          <div className="spread">
+            <strong>{from.name}</strong>
+            <span style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+              <span className="eyebrow">{money(from.balance)} →</span>{' '}
+              <strong style={{ color: from.balance - amount < 0 ? 'var(--over)' : undefined }}>{money(from.balance - amount)}</strong>
+            </span>
+          </div>
+          <div className="spread">
+            <strong>{to.name}</strong>
+            <span style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+              <span className="eyebrow">{money(to.balance)} →</span>{' '}
+              <strong style={{ color: to.balance + amount < 0 ? 'var(--over)' : undefined }}>{money(to.balance + amount)}</strong>
+            </span>
+          </div>
         </div>
       )}
       {tooMuch && <span className="error">Only {money(toBudget)} is waiting.</span>}
@@ -242,6 +300,7 @@ function MoveView({ month, to, jars, toBudget, onDone }: { month: string; to: Mo
         amount={-amount}
         month={month}
         selectedId={fromId}
+        excludeIds={[to.id]}
       />
     </>
   );
@@ -250,23 +309,45 @@ function MoveView({ month, to, jars, toBudget, onDone }: { month: string; to: Mo
 /** Opens a jar: its numbers, adding or taking out money, moving money in, and what was spent. */
 export function JarSheet({ month, jarId, onClose }: { month: string; jarId: string | null; onClose: () => void }) {
   const [view, setView] = useState<'jar' | 'move'>('jar');
+  const [inspecting, setInspecting] = useState<JarTxn | null>(null);
   const monthQ = useMonth(month);
+  const manageQ = useManage(month, !!jarId);
   const { jars } = useJars(month);
-  useEffect(() => setView('jar'), [jarId]);
+  useEffect(() => {
+    setView('jar');
+    setInspecting(null);
+  }, [jarId]);
   const cat = monthQ.data?.groups.flatMap((g) => g.categories).find((c) => c.id === jarId);
   const jar = jars.find((j) => j.id === jarId);
+  const adminJar = manageQ.data?.flatMap((g) => g.jars).find((j) => j.id === jarId);
 
   return (
-    <Sheet open={!!jarId && !!cat && !!jar} onClose={onClose} label={cat ? `${cat.name} jar` : 'Jar'} onBack={view === 'move' ? () => setView('jar') : undefined}>
-      {cat && jar && monthQ.data && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 8 }}>
-          {view === 'jar' ? (
-            <JarView key={cat.id} month={month} cat={cat} jar={jar} toBudget={monthQ.data.toBudget} onMove={() => setView('move')} />
-          ) : (
-            <MoveView month={month} to={cat} jars={jars} toBudget={monthQ.data.toBudget} onDone={() => setView('jar')} />
-          )}
-        </div>
-      )}
-    </Sheet>
+    <>
+      <Sheet open={!!jarId && !!cat && !!jar} onClose={onClose} label={cat ? `${cat.name} jar` : 'Jar'} onBack={view === 'move' ? () => setView('jar') : undefined}>
+        {cat && jar && monthQ.data && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 8 }}>
+            {view === 'jar' ? (
+              <JarView
+                key={cat.id}
+                month={month}
+                cat={cat}
+                jar={jar}
+                adminJar={adminJar}
+                toBudget={monthQ.data.toBudget}
+                onMove={() => setView('move')}
+                onInspectTxn={(t) => setInspecting(t)}
+              />
+            ) : (
+              <MoveView month={month} to={cat} jars={jars} toBudget={monthQ.data.toBudget} onDone={() => setView('jar')} />
+            )}
+          </div>
+        )}
+      </Sheet>
+      <TransactionSheet
+        transactionId={inspecting ? (inspecting.parentId ?? inspecting.id) : null}
+        initial={inspecting}
+        onClose={() => setInspecting(null)}
+      />
+    </>
   );
 }

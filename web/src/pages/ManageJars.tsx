@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { JarPicker } from '../components/JarPicker';
@@ -13,9 +13,14 @@ const FILLS = ['var(--fill-sage)', 'var(--fill-blue)', 'var(--fill-honey)', 'var
 
 function GroupOptions({ group, onClose }: { group: AdminGroup | null; onClose: () => void }) {
   const change = useAdminChange();
-  const [name, setName] = useState('');
+  const [name, setName] = useState(group?.name ?? '');
   const [deleting, setDeleting] = useState(false);
   const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    setName(group?.name ?? '');
+    setDeleting(false);
+    setPicking(false);
+  }, [group?.id, group?.name]);
   if (!group) return null;
   const done = { onSuccess: onClose };
   return (
@@ -25,7 +30,7 @@ function GroupOptions({ group, onClose }: { group: AdminGroup | null; onClose: (
         <label className="field">
           <span>Rename group</span>
           <div className="row">
-            <input className="input" defaultValue={group.name} onChange={(e) => setName(e.target.value)} data-autofocus />
+            <input className="input" value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
             <button
               className="btn primary"
               disabled={!name.trim() || name.trim() === group.name || change.isPending}
@@ -77,6 +82,7 @@ function GroupOptions({ group, onClose }: { group: AdminGroup | null; onClose: (
           subtitle="Pick a jar outside this group"
           amount={0}
           month={currentMonth()}
+          excludeIds={group.jars.map((j) => j.id)}
         />
       </div>
     </Sheet>
@@ -160,7 +166,7 @@ export function ManageJarsPage() {
                 {adding === g.id ? (
                   <form
                     className="row"
-                    style={{ padding: '8px 10px', borderTop: '1px solid var(--line)' }}
+                    style={{ padding: '8px 10px', borderTop: 'var(--bw-line) solid var(--line)' }}
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (draft.trim()) addJar(g.id);
@@ -172,6 +178,9 @@ export function ManageJarsPage() {
                     </label>
                     <button className="btn primary" disabled={!draft.trim() || change.isPending}>
                       Add
+                    </button>
+                    <button type="button" className="icon-btn plain" aria-label="Cancel adding jar" onClick={() => { setAdding(null); setDraft(''); }}>
+                      <Icon name="close" size={18} />
                     </button>
                   </form>
                 ) : (
@@ -202,6 +211,9 @@ export function ManageJarsPage() {
           </label>
           <button className="btn primary" disabled={!newGroup.trim() || change.isPending}>
             Add
+          </button>
+          <button type="button" className="icon-btn plain" aria-label="Cancel new group" onClick={() => setNewGroup(null)}>
+            <Icon name="close" size={18} />
           </button>
         </form>
       )}

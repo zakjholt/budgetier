@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { Icon } from '../components/Icon';
 import { api, type Account } from '../lib/api';
 import { money } from '../lib/format';
 import { THEMES, useTheme } from '../lib/theme';
@@ -17,34 +18,52 @@ export function AccountsPage() {
     location.assign('/signin');
   };
 
-  const section = (title: string, list: Account[]) =>
-    list.length > 0 && (
+  const section = (title: string, list: Account[], linkToActivity: boolean) => {
+    if (list.length === 0) return null;
+    const total = list.reduce((sum, a) => sum + a.balance, 0);
+    return (
       <section>
-        <h2 className="label" style={{ paddingBottom: 4 }}>
-          {title}
-        </h2>
+        <div className="spread" style={{ paddingBottom: 4 }}>
+          <h2 className="label">{title}</h2>
+          <span className="label" style={{ letterSpacing: 0, color: total < 0 ? 'var(--over)' : undefined }}>
+            {money(total)}
+          </span>
+        </div>
         <div className="list">
-          {list.map((a) => (
-            <div key={a.id} className="list-row">
-              <div className="body">
-                <span className="title">{a.name}</span>
+          {list.map((a) =>
+            linkToActivity ? (
+              <Link key={a.id} to={`/activity?account=${encodeURIComponent(a.id)}`} className="list-row clickable" style={{ textDecoration: 'none' }}>
+                <div className="body">
+                  <span className="title">{a.name}</span>
+                </div>
+                <span className={`amount ${a.balance < 0 ? '' : 'in'}`} style={{ color: a.balance < 0 ? 'var(--over)' : undefined }}>
+                  {money(a.balance)}
+                </span>
+                <Icon name="right" size={14} />
+              </Link>
+            ) : (
+              <div key={a.id} className="list-row">
+                <div className="body">
+                  <span className="title">{a.name}</span>
+                </div>
+                <span className={`amount ${a.balance < 0 ? '' : 'in'}`} style={{ color: a.balance < 0 ? 'var(--over)' : undefined }}>
+                  {money(a.balance)}
+                </span>
               </div>
-              <span className={`amount ${a.balance < 0 ? '' : 'in'}`} style={{ color: a.balance < 0 ? 'var(--over)' : undefined }}>
-                {money(a.balance)}
-              </span>
-            </div>
-          ))}
+            ),
+          )}
         </div>
       </section>
     );
+  };
 
   return (
     <>
       <h1>Accounts</h1>
       {error && <p className="error">Couldn’t load accounts: {(error as Error).message}</p>}
       {isLoading && <p className="empty">Loading accounts…</p>}
-      {section('In the budget', onBudget)}
-      {section('Tracking only', tracking)}
+      {section('In the budget', onBudget, true)}
+      {section('Tracking only', tracking, false)}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <h2 className="label">Look</h2>
         <div className="theme-options" role="group" aria-label="Theme">
