@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { api, listTransactions, read } from './actual.js';
 import { AdminError, overview, spending } from './jarsAdmin.js';
-import { addCategorizeBatch, addSuggestion, listSuggestions, type Suggestion } from './suggestions.js';
+import { addCategorizeBatch, addSuggestion, dismissSuggestion, listSuggestions, type Suggestion } from './suggestions.js';
 import { TargetError, type Target } from './targets.js';
 import type { Config } from './config.js';
 import { bearerMatches } from './crypto.js';
@@ -378,8 +378,34 @@ function buildServer(db: DB) {
           status: x.status,
           created_at: x.createdAt,
           decided_at: x.decidedAt,
+          transaction_id: 'transactionId' in x.payload ? x.payload.transactionId : undefined,
+          category_id: 'categoryId' in x.payload ? x.payload.categoryId : undefined,
         })),
       ),
+  );
+
+  server.registerTool(
+    'dismiss_suggestions',
+    {
+      title: 'Retract suggestions',
+      description:
+        'Dismisses your own open suggestions that have become wrong or stale, by suggestion_id from list_suggestions. Dismissing writes nothing to the budget; it only stops the suggestion waiting for a decision. Problems are reported per id.',
+      inputSchema: { ids: z.array(z.string()).min(1).max(200) },
+      annotations: { readOnlyHint: false },
+    },
+    async ({ ids }) => {
+      const results: { suggestion_id: string; ok: boolean; error?: string }[] = [];
+      for (const id of ids) {
+        try {
+          dismissSuggestion(db, id, 'agent');
+          results.push({ suggestion_id: id, ok: true });
+        } catch (err) {
+          if (!(err instanceof AdminError)) throw err;
+          results.push({ suggestion_id: id, ok: false, error: err.message });
+        }
+      }
+      return text({ dismissed: results.filter((r) => r.ok).length, results });
+    },
   );
 
   server.registerTool(

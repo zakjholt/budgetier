@@ -53,6 +53,16 @@ person to confirm or dismiss.
    `category_name` or `category_id`, plus an item-level `reason` when it differs
    from the batch `reason`).
 
+## Retracting stale suggestions
+
+`list_suggestions` returns each suggestion's `suggestion_id`, plus
+`transaction_id` and `category_id` where they apply, so you can match open
+suggestions to `get_transactions` rows without comparing payee text. When one of
+your open suggestions has become wrong, call `dismiss_suggestions` with its
+`ids` (up to 200). Dismissing writes nothing to the budget; it only stops the
+suggestion waiting for a decision. Ids that are already decided are reported
+per id and don't stop the rest.
+
 ## Budget & spending reviews
 
 1. Call `get_jars` (current month) and `get_spending` (default: last 6 complete

@@ -99,7 +99,7 @@ describe('MCP endpoint', () => {
   it('lists its tools', async () => {
     const { body } = await mcp('tools/list');
     expect(body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'add_receipt', 'get_jars', 'get_spending', 'get_transactions', 'link_receipt', 'list_categories', 'list_receipts', 'list_suggestions',
+      'add_receipt', 'dismiss_suggestions', 'get_jars', 'get_spending', 'get_transactions', 'link_receipt', 'list_categories', 'list_receipts', 'list_suggestions',
       'suggest_categories', 'suggest_group_change', 'suggest_jar_change', 'suggest_new_jar', 'suggest_target',
     ]);
   });
@@ -498,6 +498,31 @@ describe('receipts linked to purchases', () => {
     await callTool('suggest_categories', { reason: 'Grocery store, better guess.', items: [{ transaction_id: tj.id, category_name: 'Groceries' }] });
     const open = (await req('GET', '/api/suggestions?status=open')).json() as { kind: string; payload: { transactionId: string } }[];
     expect(open.filter((s) => s.kind === 'categorize' && s.payload.transactionId === tj.id)).toHaveLength(1);
+  });
+
+  it('lets the agent retract open suggestions and shows their transaction id', async () => {
+    await api.addTransactions(visa, [{ date: day(0), amount: -2345, payee_name: 'Dismiss Test Cafe' }]);
+    const txn = (await api.getTransactions(visa, day(-1), day(1))).find((t) => t.amount === -2345)!;
+    const r = await callTool('suggest_categories', { reason: 'Cafe, always filed here.', items: [{ transaction_id: txn.id, category_name: 'Household' }] });
+    const sid = r.added[0].suggestion_id as string;
+
+    const open = await callTool('list_suggestions', { status: 'open' });
+    const listed = open.find((o: { suggestion_id: string }) => o.suggestion_id === sid);
+    expect(listed.transaction_id).toBe(txn.id);
+    expect(listed.category_id).toBeTruthy();
+
+    const out = await callTool('dismiss_suggestions', { ids: [sid, 'nope'] });
+    expect(out.dismissed).toBe(1);
+    expect(out.results).toEqual([
+      { suggestion_id: sid, ok: true },
+      { suggestion_id: 'nope', ok: false, error: 'No open suggestion with that id' },
+    ]);
+    expect((await callTool('list_suggestions', { status: 'open' })).some((o: { suggestion_id: string }) => o.suggestion_id === sid)).toBe(false);
+    expect((await callTool('list_suggestions', { status: 'dismissed' })).some((o: { suggestion_id: string }) => o.suggestion_id === sid)).toBe(true);
+    // Nothing was written to the budget.
+    expect((await api.getTransactions(visa, day(-1), day(1))).find((t) => t.id === txn.id)!.category ?? null).toBeNull();
+    // Already decided: reported, not thrown.
+    expect((await callTool('dismiss_suggestions', { ids: [sid] })).dismissed).toBe(0);
   });
 
   it('gives agents transaction ids and an uncategorized filter', async () => {
