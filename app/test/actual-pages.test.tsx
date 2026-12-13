@@ -118,7 +118,7 @@ test('settings: number format changes how Signal shows amounts; date format is s
   await go(`#/accounts/${account.data[0].id}`);
   await screen.findByTestId('register', {}, T);
   await waitFor(() => {
-    const amounts = [...screen.getByTestId('register').querySelectorAll('.s-tx-right .s-money')].map(el => el.textContent ?? '');
+    const amounts = [...screen.getByTestId('register').querySelectorAll('.s-tx-amt .s-money')].map(el => el.textContent ?? '');
     expect(amounts.length).toBeGreaterThan(0);
     for (const a of amounts) expect(a).toMatch(/,\d\d$/);
   }, T);

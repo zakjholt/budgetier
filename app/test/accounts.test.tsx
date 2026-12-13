@@ -107,10 +107,17 @@ test('add transactions, clear one, then reconcile and lock', async () => {
   const row = screen.getAllByTestId('transaction').find(r => /20\.00/.test(r.textContent ?? ''))!;
   const toggle = within(row).getByRole('button', { name: /cleared/i });
   expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(within(row).getByText('Pending')).toBeInTheDocument();
+  // Today's day header sums its rows: the 500 starting balance, -20 and -5.
+  expect(screen.getAllByTestId('day-total').some(d => /475\.00/.test(d.textContent ?? ''))).toBe(true);
   await app.user.click(toggle);
   await waitFor(async () => {
     const t = (await txs(id)).find(x => x.amount === -2000)!;
     expect(t.cleared).toBe(true);
+  }, T);
+  await waitFor(() => {
+    const cleared = screen.getAllByTestId('transaction').find(r => /20\.00/.test(r.textContent ?? ''))!;
+    expect(within(cleared).queryByText('Pending')).toBeNull();
   }, T);
 
   // Reconcile at the cleared balance: starting balance (cleared) minus 20.
@@ -154,9 +161,9 @@ test('select several transactions and delete them', async () => {
   await addTx('2');
   const countBefore = (await txs(id)).length;
 
-  // A row's own amount is the first figure on its right side.
+  // A row's own amount is the first figure in its amount column.
   const row = (amount: string) =>
-    screen.getAllByTestId('transaction').find(r => r.querySelector('.s-tx-right .s-money')?.textContent?.replace('-', '') === amount)!;
+    screen.getAllByTestId('transaction').find(r => r.querySelector('.s-tx-amt .s-money')?.textContent?.replace('-', '') === amount)!;
   fireEvent.contextMenu(within(row('1.00')).getAllByRole('button')[0]);
   const bar = await screen.findByTestId('bulk-bar', {}, T);
   await app.user.click(within(row('2.00')).getAllByRole('button')[0]);

@@ -724,8 +724,8 @@ function Register(props: RegisterProps) {
       </div>
 
       <div className="s-txhead">
-        <Label>{t('Date')}</Label>
         <Label>{t('Payee')}</Label>
+        <Label>{t('Category')}</Label>
         <Label>{t('Amount')}</Label>
       </div>
 
@@ -931,6 +931,15 @@ function TxList({
               {section.preview ? 'Scheduled · ' : ''}
               {monthUtils.format(section.date, section.date.startsWith(year) ? 'EEE, MMM d' : 'EEE, MMM d, yyyy', locale)}
             </Label>
+            {!section.preview && (
+              <Money
+                value={section.rows.reduce((sum, tx) => sum + (tx.amount ?? 0), 0)}
+                tone="dim"
+                sign
+                className="s-daterow-total"
+                testId="day-total"
+              />
+            )}
           </div>
           {section.rows.map(tx => (
             <TxRow
@@ -980,14 +989,22 @@ function TxRow({
   const transferAccount = payee?.transfer_acct ? accounts.find(a => a.id === payee.transfer_acct) : undefined;
   const account = accounts.find(a => a.id === tx.account);
 
-  const meta: ReactNode[] = [];
-  if (tx.is_parent) meta.push(<span key="split" className="t-wire">{t('Split')}</span>);
-  else if (transferAccount) meta.push(<span key="transfer">{t('Transfer')}</span>);
-  else if (tx.category) meta.push(<span key="cat">{categories?.list[tx.category]?.name ?? ''}</span>);
-  else if (!preview && account && !account.offbudget) meta.push(<span key="cat" className="t-flare">{t('Uncategorized')}</span>);
-  if (showAccount && account) meta.push(<span key="acct">· {account.name}</span>);
-  if (preview && tx.schedule) meta.push(<span key="sched"><Icon name="repeat" size={11} /></span>);
-  if (tx.notes) meta.push(<span key="notes" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>· {tx.notes}</span>);
+  const category = tx.category ? categories?.list[tx.category] : undefined;
+  let categoryCell: ReactNode;
+  if (tx.is_parent) categoryCell = <span className="t-wire">{t('Split')}</span>;
+  else if (transferAccount) categoryCell = <span>{t('Transfer')}</span>;
+  else if (category) categoryCell = <span>{category.name}</span>;
+  else if (!preview && account && !account.offbudget) categoryCell = <span className="t-flare">{t('Uncategorized')}</span>;
+  const dotColor = tx.is_parent
+    ? 'var(--wire)'
+    : transferAccount
+      ? 'var(--dim)'
+      : category
+        ? groupTint(category.group)
+        : 'var(--flare)';
+  const extra: string[] = [];
+  if (showAccount && account) extra.push(account.name);
+  if (tx.notes) extra.push(tx.notes);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressed = useRef(false);
@@ -1003,7 +1020,6 @@ function TxRow({
     if (timer.current) clearTimeout(timer.current);
   };
 
-  const clearedClass = tx.reconciled ? 's-cleared-locked' : tx.cleared ? 's-cleared-on' : undefined;
 
   return (
     <div
@@ -1033,35 +1049,53 @@ function TxRow({
       >
         <span className="s-tx-payee">
           {transferAccount && <Icon name="transfer" size={13} />}
+          {preview && tx.schedule && <Icon name="repeat" size={12} />}
           <span className="s-tx-name">{payeeName || (transferAccount ? transferAccount.name : t('No payee'))}</span>
           {hasReceipt && (
             <span className="s-tx-receipt" role="img" aria-label={t('Has receipt')} data-testid="tx-receipt">
               <Icon name="receipt" size={13} />
             </span>
           )}
+          {extra.length > 0 && <span className="s-tx-extra">{extra.join(' · ')}</span>}
         </span>
-        <span className="s-tx-meta">{meta}</span>
+        <span className="s-tx-cat" data-testid="tx-category">
+          {categoryCell && <span className="s-tx-dot" aria-hidden="true" style={{ background: dotColor }} />}
+          {categoryCell}
+        </span>
       </button>
-      <div className="s-tx-right">
-        <Money value={tx.amount} tone={preview ? 'wire' : tx.amount > 0 ? 'volt' : 'text'} sign={tx.amount > 0} />
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {balance != null && <Money value={balance} tone="dim" className="s-tx-balance" />}
-          {!preview && (
-            <button
-              type="button"
-              className={cx('s-cleared', clearedClass)}
-              aria-label={tx.reconciled ? t('Reconciled') : tx.cleared ? t('Cleared') : t('Not cleared')}
-              aria-pressed={!!tx.cleared}
-              onClick={() => {
-                haptic('tick');
-                onToggleCleared(tx);
-              }}
-            >
-              {(tx.cleared || tx.reconciled) && <Icon name={tx.reconciled ? 'lock' : 'check'} size={9} strokeWidth={3} />}
-            </button>
-          )}
+      {preview ? (
+        <span className="s-tx-amt">
+          <Money value={tx.amount} tone="wire" sign={tx.amount > 0} />
         </span>
-      </div>
+      ) : (
+        <button
+          type="button"
+          className={cx('s-tx-amt', !tx.cleared && !tx.reconciled && 's-tx-pending')}
+          aria-label={tx.reconciled ? t('Reconciled') : tx.cleared ? t('Cleared') : t('Not cleared')}
+          aria-pressed={!!tx.cleared}
+          onClick={() => {
+            haptic('tick');
+            onToggleCleared(tx);
+          }}
+        >
+          <Money value={tx.amount} tone={!tx.cleared && !tx.reconciled ? 'dim' : tx.amount > 0 ? 'volt' : 'text'} sign={tx.amount > 0} />
+          {!tx.cleared && !tx.reconciled ? (
+            <span className="s-tx-state t-flare">{t('Pending')}</span>
+          ) : balance != null ? (
+            <Money value={balance} tone="dim" className="s-tx-balance" />
+          ) : tx.reconciled ? (
+            <span className="s-tx-state"><Icon name="lock" size={9} /></span>
+          ) : null}
+        </button>
+      )}
     </div>
   );
+}
+
+const TINTS = ['var(--volt)', 'var(--wire)', '#c9a0ff', '#6fd6c6', '#f2c94c', '#ff8fa3'];
+function groupTint(group: string | undefined) {
+  if (!group) return 'var(--dim)';
+  let h = 0;
+  for (let i = 0; i < group.length; i++) h = (h * 31 + group.charCodeAt(i)) | 0;
+  return TINTS[Math.abs(h) % TINTS.length];
 }
