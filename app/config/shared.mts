@@ -14,6 +14,11 @@ export const sharedAliases: Alias[] = [
     find: /^#actual-theme-source\/(.*)$/,
     replacement: path.join(packagesDir, 'component-library/src/themes/source/$1'),
   },
+  // One copy of i18next for Signal and Actual. A second copy (the app's own
+  // node_modules) is never initialised, so Signal's text came out with raw
+  // {{placeholders}}.
+  { find: /^i18next$/, replacement: path.join(vendorDir, 'node_modules/i18next') },
+  { find: /^react-i18next$/, replacement: path.join(vendorDir, 'node_modules/react-i18next') },
 ];
 
 // Signal is a phone app. Actual's components pick their narrow (phone)

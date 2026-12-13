@@ -1,6 +1,7 @@
 // Builds Actual's redux store and query client the way desktop Actual does
 // (desktop-client/src/index.tsx), and wraps the Signal app in the providers
 // that Actual's data layer expects. Used by main.tsx and by the tests.
+import '@actual-app/web/src/i18n';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 

@@ -14,6 +14,7 @@ function copy<T>(value: T): T {
 }
 
 export async function send(name: string, args?: unknown, options?: { catchErrors?: boolean }) {
+  (globalThis as { __sendLog?: unknown[] }).__sendLog?.push([name, args]);
   if (options?.catchErrors) {
     try {
       return { data: copy(await lib.send(name as never, copy(args) as never)), error: undefined };

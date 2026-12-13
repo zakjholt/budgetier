@@ -39,6 +39,16 @@ export default defineConfig({
     testTimeout: 60000,
     hookTimeout: 120000,
     fileParallelism: false,
+    // Known issue in Actual 26.12's engine, not in Signal: switching budget
+    // type from a synced pref starts the switch while the sync's
+    // spreadsheet transaction is still open (sync/index.ts calls
+    // setBudgetType without awaiting), and the engine rejects one internal
+    // wait. Desktop Actual hits the same path; the switch itself completes.
+    // Recorded in PARITY.md. Every other unhandled error still fails the run.
+    onUnhandledError(error) {
+      if (/onFinish called while inside a spreadsheet transaction/.test(String(error?.message))) return false;
+      return undefined;
+    },
     server: { deps: { inline: [/@actual-app/, /packages\/(loot-core|desktop-client|component-library|crdt)/] } },
   },
 });
