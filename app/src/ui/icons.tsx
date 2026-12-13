@@ -47,6 +47,7 @@ const paths = {
   cloud: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8z',
   device: 'M7 3h10v18H7z M11 18h2',
   menu: 'M4 7h16 M4 12h16 M4 17h16',
+  grip: 'M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01',
   arrowUp: 'M12 19V5 M6 11l6-6 6 6',
   arrowDown: 'M12 5v14 M6 13l6 6 6-6',
   copy: 'M8 8h12v12H8z M4 16V4h12',

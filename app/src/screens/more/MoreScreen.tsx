@@ -91,6 +91,8 @@ export function MoreScreen() {
         <ListRow icon="calendar" title={t('Schedules')} onClick={() => navigate('/schedules')} chevron testId="nav-schedules" />
         <ListRow icon="tag" title={t('Tags')} onClick={() => navigate('/tags')} chevron testId="nav-tags" />
         <ListRow icon="bank" title={t('Bank sync')} onClick={() => navigate('/bank-sync')} chevron testId="nav-bank-sync" />
+        <ListRow icon="grip" title={t('Reorder categories')} onClick={() => navigate('/reorder/categories')} chevron testId="nav-reorder-categories" />
+        <ListRow icon="grip" title={t('Reorder accounts')} onClick={() => navigate('/reorder/accounts')} chevron testId="nav-reorder-accounts" />
         <ListRow icon="accounts" title={t('Add account')} onClick={() => dispatch(pushModal({ modal: { name: 'add-account', options: {} } }))} chevron />
       </Section>
 

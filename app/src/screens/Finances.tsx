@@ -24,6 +24,7 @@ import type { IconName } from '../ui/icons';
 import { AccountScreen } from './accounts/AccountScreen';
 import { AccountsScreen } from './accounts/AccountsScreen';
 import { ActualRoutes } from './actual/ActualRoutes';
+import { ReorderAccountsScreen, ReorderCategoriesScreen } from './reorder/ReorderScreen';
 import { BudgetScreen } from './budget/BudgetScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { ReportsScreen } from './reports/ReportsScreen';
@@ -131,6 +132,8 @@ export function Finances() {
             <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
             <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
             <Route path="/more" element={<Guard><MoreScreen /></Guard>} />
+            <Route path="/reorder/categories" element={<Guard><ReorderCategoriesScreen /></Guard>} />
+            <Route path="/reorder/accounts" element={<Guard><ReorderAccountsScreen /></Guard>} />
             <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
           </Routes>
         </div>
