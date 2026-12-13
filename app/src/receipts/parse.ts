@@ -1,0 +1,208 @@
+// Reads order confirmation, receipt and refund emails from any store into
+// small records that can be matched to bank transactions: who sold it, the
+// total, the order number and the email's own subject.
+//
+// Amazon gets a little extra: its order numbers have a fixed shape, and since
+// July 2026 its emails name a category instead of the items ("Ordered: 2 Home
+// and Kitchen items"), so that label and the item count are kept.
+
+export type ReceiptEmail = {
+  id: string;
+  subject: string;
+  /** The From header, e.g. `Target <orders@oe.target.com>`. */
+  from: string;
+  /** When the email was received, in milliseconds. */
+  date: number;
+  /** The body as plain text (HTML already turned into text). */
+  text: string;
+};
+
+export type Receipt = {
+  messageId: string;
+  kind: 'order' | 'refund';
+  merchant: string;
+  /** The sender's registrable domain, e.g. target.com. */
+  domain: string;
+  orderId: string | null;
+  /** The email's day, YYYY-MM-DD in the phone's time zone. */
+  date: string;
+  /** In cents, always positive. */
+  total: number;
+  subject: string;
+  /** Amazon's category label, or an item name the subject quotes. */
+  label: string | null;
+  count: number | null;
+};
+
+const MONEY = String.raw`(?:USD|US\$)?\s*\$\s?([\d,]+\.\d{2})(?!\d)`;
+
+// Labels for the amount actually charged, best first. "Subtotal" and
+// "Item total" are left out on purpose: they are before tax and shipping.
+const ORDER_TOTALS = [
+  'Order total',
+  'Grand total',
+  'Total charged',
+  'Amount charged',
+  'Charged',
+  'Total paid',
+  'Amount paid',
+  'You paid',
+  'Payment total',
+  'Total amount',
+  'Total',
+];
+const REFUND_TOTALS = ['Refund total', 'Total refund', 'Refund amount', 'Amount refunded', 'Refunded', 'Refund subtotal', 'Refund'];
+
+const SKIP_SUBJECT = /\b(?:shipped|shipping|on (?:its|the) way|out for delivery|delivered|arriving|tracking|review|rate your|survey|password|sign[- ]in|verify|newsletter|sale|deals?|coupon|cart|wish ?list|subscribe)\b|% off/i;
+const ORDER_SUBJECT = /\b(?:order|ordered|receipt|purchase|invoice|payment|paid|confirm(?:ed|ation)|booking|reservation|trip|ride|rental|subscription|renewal|thanks for (?:your|shopping))\b/i;
+// Receipts whose subject says none of that still say so in the body.
+const RECEIPT_BODY = /\b(?:receipt|order (?:number|no\.?|#|id)|amount charged|total charged|charged to|paid with|payment method|thanks for (?:riding|your order|your purchase|shopping))\b/i;
+const REFUND_SUBJECT = /\brefund/i;
+
+export function senderParts(from: string) {
+  const address = (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
+  const name = from.replace(/<[^>]*>/, '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
+  const host = address.split('@')[1] ?? '';
+  return { address, name, host, domain: registrableDomain(host) };
+}
+
+// Good enough for the senders that send receipts: keeps two labels, or three
+// for hosts like amazon.co.uk.
+export function registrableDomain(host: string) {
+  const parts = host.split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  const twoLevel = /^(?:co|com|net|org|gov|ac|ne|or)$/.test(parts[parts.length - 2]) && parts[parts.length - 1].length === 2;
+  return parts.slice(twoLevel ? -3 : -2).join('.');
+}
+
+const SENDER_NOISE = /\b(?:receipts?|orders?|confirmations?|no[- ]?reply|do not reply|notifications?|customer service|support|team|billing|payments?|online|via|the|inc|llc|ltd)\b/gi;
+
+export function merchantName(from: string) {
+  const { name, domain } = senderParts(from);
+  const cleaned = name
+    .replace(/\.com\b/i, '')
+    .replace(SENDER_NOISE, ' ')
+    .replace(/[^\p{L}\p{N}&'+ .-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned) return cleaned;
+  const stem = domain.split('.')[0] ?? domain;
+  return stem.charAt(0).toUpperCase() + stem.slice(1);
+}
+
+export function localDay(ms: number) {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function toCents(amount: string) {
+  const [whole, fraction = '0'] = amount.replace(/,/g, '').split('.');
+  return Number(whole) * 100 + Number(fraction.padEnd(2, '0').slice(0, 2));
+}
+
+function escape(s: string) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function amountAfter(text: string, labels: string[]) {
+  for (const label of labels) {
+    // The label, then the amount on the same line or the next one
+    // (receipts are often two-column tables).
+    const re = new RegExp(`(?:^|[\\s|])${escape(label)}\\b[^\\n$\\d]{0,30}(?:\\n[^\\n$\\d]{0,10})?${MONEY}`, 'gim');
+    let found: number | null = null;
+    for (const m of text.matchAll(re)) {
+      found = toCents(m[1]);
+      // For a bare "Total" the last one on a receipt is the final amount.
+      if (label !== 'Total') break;
+    }
+    if (found != null && found > 0) return found;
+  }
+  return null;
+}
+
+const AMAZON_ORDER = /\b\d{3}-\d{7}-\d{7}\b/;
+const ORDER_NUMBER = /\b(?:order|confirmation|receipt|invoice|booking|reference)\s*(?:number|no\.?|num|id)?\s*[:#]?\s*#?\s*([A-Z0-9][A-Z0-9-]{3,24})\b/gi;
+
+export function orderNumber(subject: string, text: string) {
+  const amazon = `${subject}\n${text}`.match(AMAZON_ORDER);
+  if (amazon) return amazon[0];
+  for (const source of [subject, text]) {
+    for (const m of source.matchAll(ORDER_NUMBER)) {
+      // Needs a digit, so words like "Order Details" don't count.
+      if (/\d/.test(m[1])) return m[1].replace(/-+$/, '');
+    }
+  }
+  return null;
+}
+
+// "Ordered: 2 Home Improvement and Skincare items", "Your Beauty item is
+// confirmed!", or the older 'Ordered: "Bounty Paper..." and 2 more items'.
+export function labelFromSubject(subject: string): { label: string | null; count: number | null } {
+  const body = subject.replace(/^\s*(?:(?:re|fwd?):\s*)*/i, '');
+  const generic = body.match(/^(?:ordered|shipped|delivered|arriving[^:]*):\s*(\d+)\s+(.+?)\s+items?\b/i);
+  if (generic) return { label: generic[2].trim(), count: Number(generic[1]) };
+  const confirmed = body.match(/^your\s+(.+?)\s+items?\s+(?:is|are)\s+confirmed/i);
+  if (confirmed) return { label: confirmed[1].trim(), count: 1 };
+  const quoted = body.match(/^(?:ordered|shipped|delivered):\s*["“](.+?)(?:\.\.\.|…)?["”](?:\s+and\s+(\d+)\s+more\s+items?)?/i);
+  if (quoted) return { label: quoted[1].trim(), count: quoted[2] ? Number(quoted[2]) + 1 : 1 };
+  return { label: null, count: null };
+}
+
+export function parseReceiptEmail(email: ReceiptEmail): Receipt | null {
+  const subject = email.subject.trim();
+  const refund = REFUND_SUBJECT.test(subject);
+  if (!refund && (SKIP_SUBJECT.test(subject) || !(ORDER_SUBJECT.test(subject) || RECEIPT_BODY.test(email.text)))) return null;
+  const total = amountAfter(email.text, refund ? REFUND_TOTALS : ORDER_TOTALS);
+  if (total == null) return null;
+  const { domain } = senderParts(email.from);
+  const { label, count } = labelFromSubject(subject);
+  return {
+    messageId: email.id,
+    kind: refund ? 'refund' : 'order',
+    merchant: merchantName(email.from),
+    domain,
+    orderId: orderNumber(subject, email.text),
+    date: localDay(email.date),
+    total,
+    subject,
+    label,
+    count,
+  };
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+export function htmlToText(html: string) {
+  return html
+    .replace(/<(script|style|head|title)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/(?:p|div|tr|li|h\d|table|section)>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' | ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, code: string) => {
+      const named = ENTITIES[code.toLowerCase()];
+      if (named) return named;
+      if (code[0] === '#') {
+        const n = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+        return Number.isFinite(n) ? String.fromCodePoint(n) : m;
+      }
+      return m;
+    })
+    .replace(/[ \t ​‌]+/g, ' ')
+    .replace(/(?:\s*\|\s*)+\n/g, '\n')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+/** A link that opens the order on the store's site, when the store is known. */
+export function orderLink(receipt: Pick<Receipt, 'domain' | 'orderId'>) {
+  if (receipt.domain.startsWith('amazon.') && receipt.orderId && AMAZON_ORDER.test(receipt.orderId)) {
+    return `https://www.${receipt.domain}/gp/your-account/order-details?orderID=${encodeURIComponent(receipt.orderId)}`;
+  }
+  return null;
+}
+
+/** Opens the email itself in Gmail. */
+export function gmailLink(messageId: string) {
+  return `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(messageId)}`;
+}

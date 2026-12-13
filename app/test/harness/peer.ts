@@ -14,6 +14,7 @@ export type Peer = {
   toBudget: number;
   totalBudgeted: number;
   categories: Array<{ name: string; budgeted: number; spent: number; balance: number }>;
+  receiptNotes: Array<{ id: string; note: string }>;
 };
 
 export async function desktop(

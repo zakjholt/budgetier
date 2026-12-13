@@ -43,8 +43,13 @@ async function main() {
         categories.push({ name: c.name, budgeted: c.budgeted, spent: c.spent, balance: c.balance });
       }
     }
+    // Receipt links that Signal saves as notes (src/receipts/store.ts).
+    const { data: notes } = await api.aqlQuery(api.q('notes').select(['id', 'note']));
+    const receiptNotes = notes.filter(n => n.id.startsWith('receipt:') && n.note);
     process.stdout.write(
-      '\nPEER_RESULT ' + JSON.stringify({ accounts, toBudget: month.toBudget, totalBudgeted: month.totalBudgeted, categories }) + '\n',
+      '\nPEER_RESULT ' +
+        JSON.stringify({ accounts, toBudget: month.toBudget, totalBudgeted: month.totalBudgeted, categories, receiptNotes }) +
+        '\n',
     );
   } finally {
     await api.shutdown();

@@ -51,6 +51,7 @@ import {
   isFutureTransaction,
 } from '@actual-app/web/src/util/schedule-actions';
 
+import { ReceiptCard } from '../../receipts/ReceiptCard';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Money, Screen, Segmented, TextArea, cx } from '../../ui/kit';
 
@@ -612,6 +613,8 @@ function Editor({
             ))}
           </div>
         )}
+
+        {!isAdding && <ReceiptCard transactionId={parent.id} />}
 
         <div className="s-stack" style={{ gap: 8, marginTop: 8 }}>
           {isFuture && !parent.schedule && (

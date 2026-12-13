@@ -8,6 +8,8 @@ import { fireEvent } from '@testing-library/react';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { saveLink } from '../src/receipts/store';
+
 import { desktop } from './harness/peer';
 import { act, renderApp, screen, waitFor, within } from './harness/render';
 
@@ -111,4 +113,18 @@ test('desktop Actual changes reach Signal', async () => {
 
   await go('#/accounts/onbudget');
   await waitFor(() => expect(screen.getAllByTestId('transaction').some(r => /Peer Cafe/.test(r.textContent ?? ''))).toBe(true), T);
+}, 300000);
+
+test('a receipt linked on the phone reaches the other device', async () => {
+  const { data } = (await aqlQuery(q('transactions').filter({ amount: -4250 }).select('id'))) as { data: Array<{ id: string }> };
+  const tx = data[0].id;
+  const receipt = {
+    messageId: 'g-sync', kind: 'order' as const, merchant: 'Corner Cafe', domain: 'squareup.com', orderId: '4K2Z1',
+    date: '2026-12-01', total: 4250, subject: 'Your receipt from Corner Cafe', label: null, count: null,
+  };
+  await act(() => saveLink(tx, receipt));
+  await syncNow();
+  const peer = await desktop(syncId);
+  const note = peer.receiptNotes.find(n => n.id === `receipt:${tx}`);
+  expect(note && JSON.parse(note.note)).toMatchObject({ merchant: 'Corner Cafe', total: 4250, orderId: '4K2Z1' });
 }, 300000);

@@ -250,3 +250,12 @@
 .s-reorder-group-head { padding: 12px 16px 6px; }
 .s-reorder-empty { padding: 14px 16px; font-size: 13px; color: var(--dim); }
 .s-reorder-list[data-drop-target] { box-shadow: inset 0 0 0 2px var(--volt); }
+
+/* Receipt matched to a transaction */
+.s-receipt { margin: 16px 0 0; }
+.s-receipt-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.s-receipt-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+.s-receipt-facts dt { color: var(--dim); }
+.s-receipt-facts dd { margin: 0; overflow-wrap: anywhere; }
+.s-receipt-subject { color: var(--dim); }
+.s-receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; }

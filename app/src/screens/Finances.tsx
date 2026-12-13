@@ -24,6 +24,9 @@ import type { IconName } from '../ui/icons';
 import { AccountScreen } from './accounts/AccountScreen';
 import { AccountsScreen } from './accounts/AccountsScreen';
 import { ActualRoutes } from './actual/ActualRoutes';
+import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
+import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
+
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
 import { ReorderAccountsScreen, ReorderCategoriesScreen } from './reorder/ReorderScreen';
 import { BudgetScreen } from './budget/BudgetScreen';
@@ -49,7 +52,7 @@ const tabs: Array<{ to: string; label: string; icon: IconName; match: RegExp }> 
     to: '/more',
     label: 'More',
     icon: 'more',
-    match: /^\/(more|settings|rules|schedules|payees|tags|bank-sync|notifications|user-)/,
+    match: /^\/(more|receipts|settings|rules|schedules|payees|tags|bank-sync|notifications|user-)/,
   },
 ];
 
@@ -110,6 +113,7 @@ export function Finances() {
 
   useAutomaticBankSync();
   useTemplateMigration();
+  useReceiptAutoCheck();
 
   useEffect(() => {
     // Sync once the budget is open, as desktop Actual does.
@@ -137,6 +141,7 @@ export function Finances() {
             <Route path="/reorder/accounts" element={<Guard><ReorderAccountsScreen /></Guard>} />
             <Route path="/dashboards" element={<Guard><DashboardsScreen /></Guard>} />
             <Route path="/dashboards/:id" element={<Guard><DashboardEditScreen /></Guard>} />
+            <Route path="/receipts" element={<Guard><ReceiptsScreen /></Guard>} />
             <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
           </Routes>
         </div>

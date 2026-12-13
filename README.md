@@ -40,6 +40,22 @@ Every push to `main` builds an Android APK in GitHub Actions (`.github/workflows
 
 Releases are signed with your own key when these repository secrets are set: `ANDROID_KEYSTORE_BASE64` (the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Without them each build gets a throwaway key, so Android will refuse to update over the previous install.
 
+#### Receipts from Gmail (Android)
+
+More → Receipts connects Gmail, read-only, with Google's own sign-in on the phone. The app then reads order confirmations and receipts from any store (and refunds), matches each one to the transaction it paid for by amount, date and payee, and shows it on that transaction: the store, total, order number, Amazon's item category and links to the order and the email. It checks by itself when the app opens, at most every 30 minutes. Receipts it can't match are listed there to link by hand.
+
+The Gmail access token stays on the phone and is never saved. The links are saved in the budget as notes (`receipt:<transaction id>`), so they sync, encrypted when the budget is. Amazon's emails no longer name the items (since July 2026), only a category.
+
+Google only lets an app read Gmail through a sign-in registered to it, so each person registers their own once:
+
+1. Sign releases with your own key (the secrets above), so the app's fingerprint stays the same. Print it with `keytool -list -v -keystore budgetier.jks -alias budgetier` and copy the SHA-1 line.
+2. In the Google Cloud console, make a project and enable the Gmail API.
+3. Under Google Auth Platform, set up the consent screen as External, add the `gmail.readonly` scope under Data access, and under Audience either add yourself as a test user or publish the app. While it is in testing, Google may ask you to connect again every 7 days; once published, Google shows an "unverified app" warning that you can continue past for your own app.
+4. Under Clients, create an OAuth client of type Android with package name `app.budgetier` and the SHA-1 from step 1.
+5. Install the release, then More → Receipts → Connect Gmail.
+
+The iPhone app and the web build don't have the Gmail sign-in yet.
+
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `npm run setup` again.
 
 ### Tests

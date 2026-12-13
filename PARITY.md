@@ -87,3 +87,8 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - Real bank connections (needs bank accounts and provider keys).
 - Building and running on an iPhone or Android phone (no Xcode, Android SDK or simulator here).
 - The phone's own file picker: tests hand the file to Actual's import screen directly.
+
+## Beyond desktop Actual
+
+- [x] Receipts from Gmail: reads order confirmations, receipts and refunds from any store, matches them to transactions by amount, date and payee, and shows them on the transaction; link and unlink by hand; links sync to other devices (`receipts.unit.test`, `receipts.test`, `sync.test`). Gmail is answered by a stand-in in tests. The Android sign-in (`GmailAuthPlugin`) compiles in CI but has not been tried on a phone; iPhone and web have no Gmail sign-in yet
+

@@ -1,0 +1,210 @@
+// More → Receipts: connect Gmail, see what was matched, and link the
+// receipts that couldn't be matched on their own.
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+
+import { Banner, Button, Empty, Header, ListRow, Money, Screen, Section } from '../ui/kit';
+import { ActionSheet, Sheet } from '../ui/Sheet';
+
+import { checkReceipts, connectGmail, disconnectGmail, transactionsAround } from './check';
+import type { CheckResult } from './check';
+import { gmailAvailable } from './gmail';
+import { candidatesFor } from './match';
+import type { MatchTx } from './match';
+import type { Receipt } from './parse';
+import { friendlyDay, itemsLabel } from './ReceiptCard';
+import { loadLinks, loadState, saveLink, saveState, subscribe } from './store';
+import type { ReceiptLink } from './store';
+
+// useSyncExternalStore needs the same object back until something changes.
+let snapshot = loadState();
+subscribe(() => {
+  snapshot = loadState();
+});
+
+function useDeviceState() {
+  return useSyncExternalStore(
+    listener => subscribe(listener),
+    () => snapshot,
+  );
+}
+
+function signed(receipt: Receipt) {
+  return receipt.kind === 'refund' ? receipt.total : -receipt.total;
+}
+
+export function ReceiptsScreen() {
+  const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
+  const state = useDeviceState();
+  const [links, setLinks] = useState<Array<[string, ReceiptLink]>>([]);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<'connect' | 'check' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<CheckResult | null>(null);
+  const [picking, setPicking] = useState<{ receipt: Receipt; txs: MatchTx[] } | null>(null);
+  const [menu, setMenu] = useState<Receipt | null>(null);
+
+  const reload = useCallback(async () => {
+    const loaded = await loadLinks();
+    setLinks([...loaded.links.entries()].sort((a, b) => (a[1].date < b[1].date ? 1 : -1)));
+    setDismissed(loaded.dismissed);
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload, state]);
+
+  const run = async (kind: 'connect' | 'check') => {
+    setBusy(kind);
+    setError(null);
+    try {
+      setResult(kind === 'connect' ? await connectGmail() : await checkReceipts({ interactive: true }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+      void reload();
+    }
+  };
+
+  const linked = new Set(links.map(([, l]) => l.messageId));
+  const hidden = new Set(state.hidden);
+  const open = state.receipts
+    .filter(r => !linked.has(r.messageId) && !dismissed.has(r.messageId) && !hidden.has(r.messageId))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+
+  const pick = async (receipt: Receipt) => {
+    const txs = await transactionsAround([receipt]);
+    const taken = new Set(links.map(([id]) => id));
+    setPicking({ receipt, txs: candidatesFor(receipt, txs, taken) });
+  };
+
+  const describe = (r: Receipt) =>
+    [friendlyDay(r.date, i18n.language), r.orderId ? t('Order {{id}}', { id: r.orderId }) : null, itemsLabel(r.label, r.count, t) ?? r.subject]
+      .filter(Boolean)
+      .join(' · ');
+
+  return (
+    <Screen testId="receipts-screen" header={<Header back="/more" backLabel={t('More')} title={t('Receipts')} />}>
+      <Section title={t('Gmail')}>
+        {!gmailAvailable() && <Banner>{t('Reading receipts from Gmail works in the Android app.')}</Banner>}
+        {state.connected ? (
+          <>
+            <ListRow
+              icon="mail"
+              title={state.email ?? t('Connected')}
+              subtitle={
+                state.lastChecked
+                  ? t('Last checked {{time}}', { time: new Date(state.lastChecked).toLocaleString(i18n.language) })
+                  : t('Not checked yet')
+              }
+              testId="gmail-account"
+            />
+            <ListRow icon="sync" title={busy === 'check' ? t('Checking…') : t('Check now')} onClick={() => void run('check')} testId="check-receipts" />
+            <ListRow icon="logout" title={t('Disconnect Gmail')} danger onClick={disconnectGmail} testId="disconnect-gmail" />
+          </>
+        ) : (
+          <div className="s-card">
+            <p>
+              {t(
+                'Connect Gmail and the app reads order confirmations and receipts from any store, read-only, and shows each one on the transaction it paid for.',
+              )}
+            </p>
+            <Button variant="primary" icon="mail" busy={busy === 'connect'} disabled={!gmailAvailable()} onClick={() => void run('connect')} data-testid="connect-gmail">
+              {t('Connect Gmail')}
+            </Button>
+          </div>
+        )}
+        {error && <Banner tone="danger" icon="alert">{error}</Banner>}
+        {result && !error && (
+          <Banner icon="check">
+            {t('Read {{read}} new emails, found {{found}} receipts and matched {{linked}}.', result)}
+          </Banner>
+        )}
+      </Section>
+
+      {open.length > 0 && (
+        <Section title={t('Not matched yet')}>
+          {open.map(r => (
+            <ListRow
+              key={r.messageId}
+              icon="receipt"
+              title={r.merchant}
+              subtitle={describe(r)}
+              right={<Money value={signed(r)} />}
+              onClick={() => setMenu(r)}
+              testId="unmatched-receipt"
+            />
+          ))}
+        </Section>
+      )}
+
+      <Section title={t('Matched')}>
+        {links.length === 0 ? (
+          <Empty icon="receipt" title={t('No receipts matched yet')} />
+        ) : (
+          links.slice(0, 50).map(([txId, l]) => (
+            <ListRow
+              key={txId}
+              icon="receipt"
+              title={l.merchant}
+              subtitle={describe(l)}
+              right={<Money value={signed(l)} />}
+              onClick={() => navigate(`/transactions/${txId}`)}
+              chevron
+              testId="matched-receipt"
+            />
+          ))
+        )}
+      </Section>
+
+      {menu && (
+        <ActionSheet
+          title={menu.merchant}
+          testId="receipt-menu"
+          onClose={() => setMenu(null)}
+          actions={[
+            { key: 'link', label: t('Link to a transaction'), icon: 'link', onSelect: () => void pick(menu) },
+            {
+              key: 'hide',
+              label: t('Hide this receipt'),
+              icon: 'eyeOff',
+              onSelect: () => {
+                const current = loadState();
+                saveState({ ...current, hidden: [...current.hidden, menu.messageId] });
+              },
+            },
+          ]}
+        />
+      )}
+
+      {picking && (
+        <Sheet title={t('Link {{merchant}} receipt', { merchant: picking.receipt.merchant })} onClose={() => setPicking(null)} testId="link-receipt">
+          {picking.txs.length === 0 ? (
+            <Empty icon="search" title={t('No transactions near this date')} />
+          ) : (
+            picking.txs.map(tx => (
+              <button
+                key={tx.id}
+                type="button"
+                className="s-option"
+                onClick={async () => {
+                  await saveLink(tx.id, picking.receipt, true);
+                  setPicking(null);
+                  void reload();
+                }}
+              >
+                <span>
+                  {tx.payeeName || tx.importedPayee || t('No payee')} · {friendlyDay(tx.date, i18n.language)}
+                </span>
+                <Money value={tx.amount} />
+              </button>
+            ))
+          )}
+        </Sheet>
+      )}
+    </Screen>
+  );
+}

@@ -1,0 +1,29 @@
+// Checks for new receipts by itself: when the budget opens and whenever the
+// app comes back to the front, at most every 30 minutes. It never asks the
+// person anything; if Gmail needs connecting again, it waits for the
+// Receipts screen.
+import { useEffect } from 'react';
+
+import { checkReceipts } from './check';
+import { gmailAvailable } from './gmail';
+import { loadState } from './store';
+
+const EVERY = 30 * 60 * 1000;
+
+export function useReceiptAutoCheck() {
+  useEffect(() => {
+    const maybe = () => {
+      const state = loadState();
+      if (!state.connected || !gmailAvailable()) return;
+      if (state.lastChecked && Date.now() - state.lastChecked < EVERY) return;
+      checkReceipts().catch(() => {});
+    };
+    const timer = setTimeout(maybe, 3000);
+    const onVisible = () => document.visibilityState === 'visible' && maybe();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+}
