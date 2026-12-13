@@ -30,6 +30,7 @@ import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
 import { ReorderAccountsScreen, ReorderCategoriesScreen } from './reorder/ReorderScreen';
 import { BudgetScreen } from './budget/BudgetScreen';
+import { CoverScreen } from './budget/CoverScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { ReportsScreen } from './reports/ReportsScreen';
 import { TransactionScreen } from './transaction/TransactionScreen';
@@ -131,6 +132,7 @@ export function Finances() {
           <Routes>
             <Route path="/" element={<Navigate to="/budget" replace />} />
             <Route path="/budget" element={<Guard><BudgetScreen /></Guard>} />
+            <Route path="/budget/cover" element={<Guard><CoverScreen /></Guard>} />
             <Route path="/accounts" element={<Guard><AccountsScreen /></Guard>} />
             <Route path="/accounts/:id" element={<Guard><AccountScreen /></Guard>} />
             <Route path="/categories/:id" element={<Guard><AccountScreen /></Guard>} />

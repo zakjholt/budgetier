@@ -48,6 +48,18 @@ async function closeAll() {
   await noDialogs();
 }
 
+// Tap a source on the cover screen, searching for it when it isn't one of
+// the suggestions.
+async function pickSource(cover: HTMLElement, name: string) {
+  const shown = within(cover).queryByTestId(`source-${name}`);
+  if (shown) return app.user.click(shown);
+  await app.user.click(within(cover).getByRole('button', { name: /search \d+ more/i }));
+  const sheet = await screen.findByTestId('cover-search', {}, T);
+  await app.user.type(within(sheet).getByRole('textbox'), name);
+  await app.user.click(within(sheet).getAllByRole('button').find(b => b.classList.contains('s-option'))!);
+  await waitFor(() => expect(within(cover).getByTestId(`source-${name}`).getAttribute('aria-pressed')).toBe('true'));
+}
+
 async function tapInSheet(name: RegExp | string) {
   await app.user.click(await screen.findByRole('button', { name }, T));
 }
@@ -173,13 +185,12 @@ test('cover overspending from another category, then turn on rollover', async ()
   await noDialogs();
   await user.click(cell('Coffee', 'balance'));
   await tapInSheet(/cover overspending/i);
-  // Actual's cover sheet opens its category picker for "From" right away.
-  await screen.findByText(/cover this amount/i, {}, T);
-  const options = await screen.findAllByRole('option', {}, T);
-  await user.click(options.find(o => /^\s*Food\b/.test(o.textContent ?? ''))!);
-  const transfer = await screen.findAllByRole('button', { name: 'Transfer' }, T);
-  await user.click(transfer[transfer.length - 1]);
+  // The step-by-step cover screen, for just Coffee.
+  const coverScreen = await screen.findByTestId('cover-screen', {}, T);
+  await pickSource(coverScreen, 'Food');
+  await user.click(within(coverScreen).getByRole('button', { name: /^Cover$/ }));
 
+  await screen.findByTestId('category-Coffee', {}, T);
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
   await waitFor(() => expect(num(cell('Food', 'balance'))).toBeCloseTo(foodBefore - owed, 2), T);
 
@@ -194,4 +205,86 @@ test('cover overspending from another category, then turn on rollover', async ()
   await closeAll();
   await user.click(cell('Coffee', 'balance'));
   await screen.findByRole('button', { name: /^rollover overspending/i }, T);
+}, 240000);
+
+test('cover overspending one at a time, split across categories and found by search', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false }).select(['id', 'name']));
+  const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
+  const coffee = cats.find(c => c.name === 'Coffee')!;
+  const other = cats.find(c => !['Coffee', 'Food'].includes(c.name))!;
+
+  // Coffee is over by far more than any one category holds; the other is
+  // over by a little.
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee.id, amount: -5000000 }));
+  const otherBalance = num(cell(other.name, 'balance'));
+  const otherBudgeted = num(cell(other.name, 'budgeted'));
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: other.id, amount: Math.round((otherBudgeted - otherBalance - 7) * 100) }));
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(-1000), T);
+  await waitFor(() => expect(num(cell(other.name, 'balance'))).toBeLessThan(0), T);
+
+  const balancesBefore = new Map(cats.map(c => [c.name, num(cell(c.name, 'balance'))]));
+  await noDialogs();
+  const banner = (await screen.findByText(/categories are overspent/, {}, T)).closest('.s-row') as HTMLElement;
+  await user.click(within(banner).getByRole('button', { name: /^Cover$/ }));
+  const cover = await screen.findByTestId('cover-screen', {}, T);
+  const steps = Number((await within(cover).findByText(/^1 of \d+$/, {}, T)).textContent!.split(' of ')[1]);
+  expect(steps).toBeGreaterThanOrEqual(2);
+
+  const coveredSoFar = () => Number((within(cover).getByTestId('covered').textContent ?? '').split(' of ')[0].replace(/[^0-9.-]/g, ''));
+  const moved = new Map<string, number>();
+
+  for (let step = 0; step < steps; step++) {
+    await within(cover).findByText(`${step + 1} of ${steps}`, {}, T);
+    const need = num(await within(cover).findByTestId('cover-need', {}, T));
+    const title = (await within(cover).findByText(/ is over by$/, {}, T)).textContent!.replace(/ is over by$/, '');
+    const list = within(cover).getByRole('group', { name: /take it from/i });
+
+    if (title === 'Coffee') {
+      // Split it: tap two suggested categories, then add one from search.
+      const options = within(list).getAllByRole('button', { pressed: false }).filter(b => b.dataset.testid !== 'source-To budget');
+      await user.click(options[0]);
+      await user.click(options[1]);
+      await user.click(within(cover).getByRole('button', { name: /search \d+ more/i }));
+      const sheet = await screen.findByTestId('cover-search', {}, T);
+      const first = within(sheet).getAllByRole('button').find(b => b.classList.contains('s-option'))!;
+      const name = first.querySelector('span')!.textContent!;
+      await user.type(within(sheet).getByRole('textbox'), name);
+      await user.click(within(sheet).getAllByRole('button').find(b => b.classList.contains('s-option'))!);
+      await waitFor(() => expect(screen.queryByTestId('cover-search')).toBeNull());
+      const picked = within(list).getAllByRole('button', { pressed: true });
+      expect(picked).toHaveLength(3);
+      // Each gives all it has, since Coffee needs more than all three hold.
+      for (const b of picked) {
+        const n = b.dataset.testid!.replace('source-', '');
+        moved.set(n, num(within(b).getByTestId('take')));
+        expect(moved.get(n)).toBeCloseTo(num(within(b).getByText(/ left$/)), 2);
+      }
+      const total = [...moved.values()].reduce((a, b) => a + b, 0);
+      expect(coveredSoFar()).toBeCloseTo(total, 2);
+      expect(total).toBeLessThan(need);
+    } else {
+      // Tap suggestions until it is covered.
+      for (const b of within(list).getAllByRole('button', { pressed: false })) {
+        if (coveredSoFar() >= need) break;
+        await user.click(b);
+      }
+      if (title === other.name) expect(coveredSoFar()).toBeCloseTo(need, 2);
+    }
+    const action = step < steps - 1 ? /^Cover and go to / : /^Cover$/;
+    if (coveredSoFar() > 0) await user.click(within(cover).getByRole('button', { name: action }));
+    else await user.click(within(cover).getByRole('button', { name: /^(Skip|Leave it) for now$/ }));
+  }
+
+  // Back on the budget: the other category is covered, Coffee got the
+  // three categories' money, and each of them is at zero.
+  await screen.findByTestId('category-Coffee', {}, T);
+  await waitFor(() => expect(num(cell(other.name, 'balance'))).toBe(0), T);
+  const total = [...moved.values()].reduce((a, b) => a + b, 0);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(balancesBefore.get('Coffee')! + total, 2), T);
+  for (const n of moved.keys()) await waitFor(() => expect(num(cell(n, 'balance'))).toBe(0), T);
 }, 240000);

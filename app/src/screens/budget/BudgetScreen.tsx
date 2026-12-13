@@ -27,6 +27,7 @@ import { Icon } from '../../ui/icons';
 import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
 
 import { BudgetTable } from './BudgetTable';
+import type { CoverState } from './CoverScreen';
 import { useBudgetMenus } from './useBudgetMenus';
 import type { BudgetType } from './useBudgetMenus';
 
@@ -107,8 +108,9 @@ function UncategorizedBanner() {
 function OverBanners({ month, budgetType, menus }: { month: string; budgetType: BudgetType; menus: ReturnType<typeof useBudgetMenus> }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const toBudget = useSheetValue<'envelope-budget', 'to-budget'>(envelopeBudget.toBudget);
-  const { categories: overspent, amountsByCategory } = useOverspentCategories({ month });
+  const { categories: overspent } = useOverspentCategories({ month });
 
   return (
     <>
@@ -133,30 +135,26 @@ function OverBanners({ month, budgetType, menus }: { month: string; budgetType: 
                 variant="ghost"
                 style={{ height: 28, color: 'var(--flare)' }}
                 onClick={() =>
-                  dispatch(
-                    pushModal({
-                      modal: {
-                        name: 'category-autocomplete',
-                        options: {
-                          title: budgetType === 'envelope' ? t('Cover overspending') : t('Overspent categories'),
-                          month,
-                          categoryGroups: menus.groups
-                            .filter(g => overspent.some(c => c.group === g.id))
-                            .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
-                          showHiddenCategories: true,
-                          onSelect:
-                            budgetType === 'envelope'
-                              ? (id: string) => {
-                                  const category = menus.categories.find(c => c.id === id);
-                                  if (category) menus.openBalanceMenu(category, -(amountsByCategory.get(id) ?? 0));
-                                }
-                              : null,
-                          clearOnSelect: true,
-                          closeOnSelect: false,
-                        },
-                      },
-                    } as never),
-                  )
+                  budgetType === 'envelope'
+                    ? navigate('/budget/cover', { state: { month, ids: overspent.map(c => c.id) } satisfies CoverState })
+                    : dispatch(
+                        pushModal({
+                          modal: {
+                            name: 'category-autocomplete',
+                            options: {
+                              title: t('Overspent categories'),
+                              month,
+                              categoryGroups: menus.groups
+                                .filter(g => overspent.some(c => c.group === g.id))
+                                .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
+                              showHiddenCategories: true,
+                              onSelect: null,
+                              clearOnSelect: true,
+                              closeOnSelect: false,
+                            },
+                          },
+                        } as never),
+                      )
                 }
               >
                 {budgetType === 'envelope' ? t('Cover') : t('View')}

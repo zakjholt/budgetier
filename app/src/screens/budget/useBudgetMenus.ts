@@ -279,35 +279,11 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                     },
                   } as never),
                 ),
-              onCover: () =>
-                dispatch(
-                  pushModal({
-                    modal: {
-                      name: 'cover',
-                      options: {
-                        title: category.name,
-                        month,
-                        amount: balance,
-                        categoryId: category.id,
-                        onSubmit: (amount: number, from: string) => {
-                          budgetAction(month, 'cover-overspending', {
-                            to: category.id,
-                            from,
-                            amount,
-                            currencyCode: format.currency.code,
-                          });
-                          dispatch(collapseModals({ rootModalName: root }));
-                          showUndoNotification({
-                            message: t('Covered {{to}} from {{from}}.', {
-                              to: category.name,
-                              from: from === 'to-budget' ? t('To budget') : byId(from)?.name,
-                            }),
-                          });
-                        },
-                      },
-                    },
-                  } as never),
-                ),
+              onCover: () => {
+                // The step-by-step cover screen, for just this category.
+                dispatch(collapseModals({ rootModalName: root }));
+                navigate('/budget/cover', { state: { month, ids: [category.id] } });
+              },
               onFundGoal: (amount: number) => {
                 budgetAction(month, 'transfer-available', { amount, category: category.id });
                 dispatch(collapseModals({ rootModalName: root }));
