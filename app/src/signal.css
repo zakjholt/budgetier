@@ -79,6 +79,7 @@
 
 .s-banner { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.4; }
 .s-banner svg { flex-shrink: 0; margin-top: 1px; }
+.s-banner > div { flex: 1; min-width: 0; }
 .s-banner-wire { background: var(--wire-bg); color: var(--wire); }
 .s-banner-flare { background: var(--flare-bg); color: var(--flare); }
 .s-banner-volt { background: var(--volt-bg); color: var(--volt); }
@@ -95,6 +96,9 @@
 
 /* Onboarding */
 .s-onboard { flex: 1; display: flex; flex-direction: column; padding: calc(32px + var(--safe-top)) 24px calc(24px + var(--safe-bottom)); overflow-y: auto; gap: 20px; }
+/* A scrolling flex column shrinks its children when the content is taller
+   than the screen, which squashed the Connect button. Keep them full size. */
+.s-onboard > * { flex-shrink: 0; }
 .s-brand { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--volt); }
 .s-brand-mark { flex-shrink: 0; display: block; }
 .s-onboard h2 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; }

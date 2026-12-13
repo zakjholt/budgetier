@@ -73,7 +73,7 @@ The tests render the Signal UI in jsdom while Actual's real backend runs in the 
 
 ```sh
 cd vendor/actual/packages/sync-server && npx vite build
-ACTUAL_DATA_DIR=/tmp/ss ACTUAL_PORT=5006 node build/app.js &
+NODE_ENV=development ACTUAL_DATA_DIR=/tmp/ss ACTUAL_PORT=5006 node build/app.js &  # development: no 500-requests-a-minute limit, which the suite passes
 curl -X POST localhost:5006/account/bootstrap -H 'content-type: application/json' -d '{"password":"test-password"}'
 npm test
 ```

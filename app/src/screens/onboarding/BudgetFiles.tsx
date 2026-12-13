@@ -1,6 +1,6 @@
 // The budget file list (desktop Actual's BudgetFileSelection): open, download,
 // create, import, delete and duplicate budgets.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { File } from '@actual-app/core/types/file';
@@ -53,6 +53,36 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
   const [creating, setCreating] = useState(false);
   const [changingServer, setChangingServer] = useState(false);
   const [menuFile, setMenuFile] = useState<File | null>(null);
+  const remoteFiles = useSelector(state => state.budgetfiles.remoteFiles);
+
+  // Refresh the list when it shows and when the app comes back to the front,
+  // as desktop Actual does on its file list. If the server's list did not
+  // come back (the phone can still be bringing its network up just after
+  // the app starts), try again a few times.
+  useEffect(() => {
+    const refresh = () => {
+      void dispatch(getUserData());
+      void dispatch(loadAllFiles());
+    };
+    refresh();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [dispatch]);
+
+  const missingRemote = !!serverURL && remoteFiles == null;
+  const [retries, setRetries] = useState(0);
+  useEffect(() => {
+    if (!missingRemote || retries >= 4) return;
+    const timer = setTimeout(() => {
+      void dispatch(getUserData());
+      void dispatch(loadAllFiles());
+      setRetries(r => r + 1);
+    }, 1500 * (retries + 1));
+    return () => clearTimeout(timer);
+  }, [missingRemote, retries, dispatch]);
 
   if (changingServer) {
     return <ServerSetup onCancel={() => setChangingServer(false)} onDone={() => setChangingServer(false)} />;

@@ -1,9 +1,9 @@
 // Everything before a budget is open: choosing a server, signing in, and
 // picking, creating or importing a budget file. Same steps and engine calls as
 // desktop Actual's manager screens.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useNavigate } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as Platform from '@actual-app/core/shared/platform';
@@ -22,18 +22,24 @@ import { ServerSetup } from './ServerSetup';
 
 function OpenIdCallback() {
   const dispatch = useDispatch();
-  // Retried on every render until the token is stored and the user is in,
-  // as in desktop Actual's OpenIdCallback.
+  const navigate = useNavigate();
+  const handled = useRef<string | null>(null);
+  // The token comes back in the query: on the web as /openid-cb?token=…, and
+  // in the phone app as #/openid-cb?token=… from the actualbudget:// link.
+  // It is stored once, then the app leaves this page for the budget list.
   useEffect(() => {
     const token = new URLSearchParams(window.location.search).get('token') ??
       new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('token');
-    if (!token) return;
-    void send('subscribe-set-token', { token }).then(() => {
-      void dispatch(loggedIn());
+    if (!token || handled.current === token) return;
+    handled.current = token;
+    void (async () => {
+      await send('subscribe-set-token', { token });
+      await dispatch(loggedIn());
       if (window.location.search) {
         window.history.replaceState(null, '', window.location.pathname.replace(/\/openid-cb\/?$/, '/') + '#/');
       }
-    });
+      void navigate('/', { replace: true });
+    })();
   });
   return <Loading text="Signing in…" />;
 }

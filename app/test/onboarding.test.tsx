@@ -36,6 +36,28 @@ test('sign out, then sign in with the wrong and the right password', async () =>
   await screen.findByTestId('budget-files', {}, T);
 }, 240000);
 
+test('an OpenID return signs in and goes on to the budget list', async () => {
+  // The phone app gets the token back as #/openid-cb?token=… from the
+  // actualbudget:// link. A password sign-in token stands in for OpenID's.
+  const { user } = app;
+  await user.click(within(screen.getByTestId('budget-files')).getByRole('button', { name: 'Sign out' }));
+  await screen.findByTestId('login', {}, T);
+  const res = await fetch('http://localhost:5006/account/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ loginMethod: 'password', password: PASSWORD }),
+  });
+  const { data } = (await res.json()) as { data: { token: string } };
+
+  act(() => {
+    window.location.hash = `#/openid-cb?token=${data.token}`;
+  });
+  await screen.findByTestId('budget-files', {}, T);
+  expect(window.location.hash).toBe('#/');
+  // The server's budget list came back, not only this device's.
+  await waitFor(() => expect((app.signal.store.getState() as { budgetfiles: { remoteFiles: unknown } }).budgetfiles.remoteFiles).not.toBeNull(), T);
+}, 240000);
+
 const fileIds = () =>
   Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="file-"]'))
     .map(el => el.dataset.testid!.slice('file-'.length))
