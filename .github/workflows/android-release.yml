@@ -98,6 +98,16 @@ jobs:
             --out "out/Budgetier-$VERSION.apk" out/aligned.apk
           "$BUILD_TOOLS/apksigner" verify "out/Budgetier-$VERSION.apk"
           rm -f "$KEYSTORE" out/aligned.apk
+          # The signing certificate's fingerprints are public. Google's Android
+          # OAuth client (Gmail receipts) asks for the SHA-1.
+          CERTS="$("$BUILD_TOOLS/apksigner" verify --print-certs "out/Budgetier-$VERSION.apk")"
+          SHA1="$(echo "$CERTS" | sed -n 's/.*certificate SHA-1 digest: //p' | head -1 | sed 's/../&:/g; s/:$//' | tr a-f A-F)"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf 'Signed with your release key. Certificate SHA-1: `%s`\n' "$SHA1" > out/notes.md
+          else
+            printf 'Signed with a throwaway key (no signing secrets set), so it cannot update an earlier install.\n' > out/notes.md
+          fi
+          cat out/notes.md
         shell: bash
 
       - name: Publish the release
@@ -107,4 +117,5 @@ jobs:
           name: Budgetier ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
+          body_path: out/notes.md
           files: out/Budgetier-${{ env.VERSION }}.apk
