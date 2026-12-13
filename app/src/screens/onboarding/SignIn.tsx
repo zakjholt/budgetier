@@ -26,7 +26,7 @@ function errorText(t: TFunction, error: string) {
     case 'password-match':
       return t('The passwords do not match.');
     case 'network-failure':
-      return t("Signal couldn't reach the server.");
+      return t("Budgetier couldn't reach the server.");
     case 'invalid-header':
       return t('Automatic sign-in failed: no header was sent.');
     case 'proxy-not-trusted':

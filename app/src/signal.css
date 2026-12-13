@@ -96,8 +96,7 @@
 /* Onboarding */
 .s-onboard { flex: 1; display: flex; flex-direction: column; padding: calc(32px + var(--safe-top)) 24px calc(24px + var(--safe-bottom)); overflow-y: auto; gap: 20px; }
 .s-brand { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--volt); }
-.s-brand-mark { width: 22px; height: 22px; border-radius: 6px; background: var(--volt); position: relative; }
-.s-brand-mark::after { content: ''; position: absolute; left: 5px; right: 5px; top: 10px; height: 2px; background: var(--night); }
+.s-brand-mark { flex-shrink: 0; display: block; }
 .s-onboard h2 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; }
 .s-onboard p { margin: 0; color: var(--text-2); line-height: 1.5; font-size: 15px; }
 .s-stack { display: flex; flex-direction: column; gap: 12px; }

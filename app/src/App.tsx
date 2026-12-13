@@ -33,6 +33,7 @@ import { ExposeNavigate } from '@actual-app/web/src/util/router-tools';
 
 import { Finances } from './screens/Finances';
 import { Onboarding } from './screens/onboarding/Onboarding';
+import { Brand } from './screens/onboarding/ServerSetup';
 import { SignalThemeStyle } from './theme/SignalThemeStyle';
 import { Toasts } from './ui/Toasts';
 import { Button, Loading } from './ui/kit';
@@ -78,7 +79,7 @@ function AppInner() {
         console.error(error);
         dispatch(
           addNotification({
-            notification: { type: 'error', message: t('Signal could not start: {{message}}', { message: String(error?.message ?? error) }) },
+            notification: { type: 'error', message: t('Budgetier could not start: {{message}}', { message: String(error?.message ?? error) }) },
           }),
         );
       })
@@ -112,9 +113,7 @@ function AppInner() {
 function ErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
   return (
     <div className="s-onboard">
-      <div className="s-brand">
-        <span className="s-brand-mark" /> Signal
-      </div>
+      <Brand />
       <h2>Something went wrong</h2>
       <p>{String((error as Error)?.message ?? error)}</p>
       <div className="s-row">

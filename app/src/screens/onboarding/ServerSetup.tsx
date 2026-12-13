@@ -8,10 +8,32 @@ import { loggedIn, signOut } from '@actual-app/web/src/users/usersSlice';
 
 import { Button, Field, Input } from '../../ui/kit';
 
+// Budgetier's "Rising b": a lime b with an orange signal dot, on the
+// same 100-unit grid as the app icon.
+export function BrandMark({ size = 24 }: { size?: number }) {
+  return (
+    <svg className="s-brand-mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <rect width="100" height="100" rx="23" fill="var(--panel)" />
+      <g transform="translate(-5 1)">
+        <path d="M36 22V76" stroke="var(--volt)" strokeWidth="10" strokeLinecap="round" />
+        <path
+          d="M36 44h12a16 16 0 0 1 0 32H36"
+          fill="none"
+          stroke="var(--volt)"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="73" cy="27" r="6" fill="var(--flare)" />
+      </g>
+    </svg>
+  );
+}
+
 export function Brand() {
   return (
     <div className="s-brand">
-      <span className="s-brand-mark" /> Signal
+      <BrandMark /> Budgetier
     </div>
   );
 }
@@ -38,7 +60,7 @@ export function ServerSetup({ onDone, onCancel }: { onDone: () => void; onCancel
     if (error) {
       setError(
         error === 'network-failure'
-          ? t("Signal couldn't reach that address. Check it, and that the server is running with HTTPS.")
+          ? t("Budgetier couldn't reach that address. Check it, and that the server is running with HTTPS.")
           : t("That address doesn't look like an Actual server."),
       );
       return;
@@ -69,7 +91,7 @@ export function ServerSetup({ onDone, onCancel }: { onDone: () => void; onCancel
       <h2>{t('Connect to your Actual server')}</h2>
       <p>
         {t(
-          'Signal works with your own Actual Budget sync server, so your budget stays in sync with desktop Actual. Enter the address you use to open Actual.',
+          'Budgetier works with your own Actual Budget sync server, so your budget stays in sync with desktop Actual. Enter the address you use to open Actual.',
         )}
       </p>
       <Field label={t('Server address')} error={error}>

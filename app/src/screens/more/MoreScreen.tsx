@@ -119,7 +119,7 @@ export function MoreScreen() {
         {serverURL && <ListRow icon="logout" title={t('Sign out')} danger onClick={() => void dispatch(signOut())} testId="sign-out" />}
       </Section>
       <p className="s-hint" style={{ padding: '12px 16px 24px' }}>
-        {t('Signal for Actual Budget. Your data stays in your budget file and on your own server.')}
+        {t('Budgetier for Actual Budget. Your data stays in your budget file and on your own server.')}
       </p>
     </Screen>
   );
