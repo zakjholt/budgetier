@@ -4,7 +4,7 @@
 // desktop Actual computes, so the tests can compare it with Signal.
 //
 // Usage: node desktop-peer.cjs '<json>' where json is
-//   { serverURL, password, syncId, month, write?: { account, amount, payee, category, budget } }
+//   { serverURL, password, syncId, month, e2ePassword?, write?: { account, amount, payee, category, budget } }
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -16,7 +16,7 @@ async function main() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'actual-peer-'));
   await api.init({ dataDir, serverURL: args.serverURL, password: args.password });
   try {
-    await api.downloadBudget(args.syncId);
+    await api.downloadBudget(args.syncId, args.e2ePassword ? { password: args.e2ePassword } : undefined);
     // Pull every change made since the file's last upload.
     await api.sync();
 

@@ -97,7 +97,7 @@ export function MoreScreen() {
       <Section title={t('Settings')}>
         <ListRow icon="settings" title={t('Settings')} subtitle={t('Format, currency, budget type, encryption and more')} onClick={() => navigate('/settings')} chevron testId="nav-settings" />
         <ListRow icon="bell" title={t('Notifications')} onClick={() => navigate('/notifications')} chevron />
-        <ListRow icon="download" title={exporting ? t('Exporting…') : t('Export budget')} subtitle={t('A zip file you can import into any Actual')} onClick={() => void onExport()} />
+        <ListRow icon="download" title={exporting ? t('Exporting…') : t('Export budget')} subtitle={t('A zip file you can import into any Actual')} onClick={() => void onExport()} testId="export-budget" />
         {multiuser && (
           <>
             <ListRow icon="user" title={t('User directory')} onClick={() => navigate('/user-directory')} chevron />

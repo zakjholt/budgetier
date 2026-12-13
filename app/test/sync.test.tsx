@@ -2,42 +2,16 @@
 // running desktop Actual's engine (test/harness/desktop-peer.cjs). Changes
 // made in Signal must reach desktop Actual with the same numbers, and
 // changes made on desktop must reach Signal.
-import { execFile } from 'node:child_process';
-import * as path from 'node:path';
-import { promisify } from 'node:util';
-
-import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import { fireEvent } from '@testing-library/react';
 
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { SERVER_PASSWORD, SERVER_URL } from './harness/backend';
+import { desktop } from './harness/peer';
 import { act, renderApp, screen, waitFor, within } from './harness/render';
 
 const T = { timeout: 30000 };
-const run = promisify(execFile);
-const month = monthUtils.currentMonth();
-
-type Peer = {
-  accounts: Array<{ name: string; balance: number }>;
-  toBudget: number;
-  totalBudgeted: number;
-  categories: Array<{ name: string; budgeted: number; spent: number; balance: number }>;
-};
-
-async function desktop(syncId: string, write?: object): Promise<Peer> {
-  const script = path.join(__dirname, 'harness/desktop-peer.cjs');
-  const { stdout } = await run(
-    process.execPath,
-    [script, JSON.stringify({ serverURL: SERVER_URL, password: SERVER_PASSWORD, syncId, month, write })],
-    { timeout: 120000, maxBuffer: 1 << 24 },
-  );
-  const line = stdout.split('\n').find(l => l.startsWith('PEER_RESULT '));
-  if (!line) throw new Error('desktop peer printed no result:\n' + stdout.slice(-2000));
-  return JSON.parse(line.slice('PEER_RESULT '.length));
-}
 
 let app: Awaited<ReturnType<typeof renderApp>>;
 let syncId: string;
@@ -122,7 +96,9 @@ test('Signal changes reach desktop Actual with the same numbers', async () => {
 }, 300000);
 
 test('desktop Actual changes reach Signal', async () => {
-  const peer = await desktop(syncId, { account: 'Peer Checking', amount: -1000, payee: 'Peer Cafe', category: 'Food', budget: 35000 });
+  const peer = await desktop(syncId, {
+    write: { account: 'Peer Checking', amount: -1000, payee: 'Peer Cafe', category: 'Food', budget: 35000 },
+  });
   expect(peer.categories.find(c => c.name === 'Food')).toMatchObject({ budgeted: 35000, spent: -5250 });
 
   await syncNow();

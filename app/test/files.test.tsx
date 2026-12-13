@@ -1,0 +1,153 @@
+// Import and export, undo and redo, and privacy mode on the demo budget.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { q } from '@actual-app/core/shared/query';
+
+import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
+import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
+
+import { renderApp, screen, waitFor, within } from './harness/render';
+
+const T = { timeout: 30000 };
+
+let app: Awaited<ReturnType<typeof renderApp>>;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signal-files-'));
+
+beforeAll(async () => {
+  app = await renderApp('#/');
+  const files = await screen.findByTestId('budget-files', {}, T);
+  await app.user.click(within(files).getByRole('button', { name: /demo/i }));
+  await screen.findByTestId('to-budget', {}, { timeout: 60000 });
+}, 240000);
+
+afterAll(() => {
+  app?.unmount();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+afterEach(() => {
+  app?.signal.store.dispatch(closeModal());
+});
+
+async function go(hash: string) {
+  window.location.hash = hash;
+  await waitFor(() => expect(window.location.hash).toBe(hash));
+}
+
+async function accountId(name: string) {
+  const { data } = (await aqlQuery(q('accounts').filter({ name }).select('id'))) as { data: Array<{ id: string }> };
+  return data[0].id;
+}
+
+async function payeeTx(account: string, payee: string) {
+  const { data } = (await aqlQuery(
+    q('transactions').filter({ account, 'payee.name': payee }).select(['amount', 'date', 'imported_payee']),
+  )) as { data: Array<{ amount: number; date: string }> };
+  return data;
+}
+
+// Pick a file the way the phone's file picker would hand it to Actual.
+function pickFile(file: string) {
+  (window.Actual as { openFileDialog: unknown }).openFileDialog = async () => [file];
+}
+
+async function importFile(account: string, file: string, count: number) {
+  pickFile(file);
+  await go(`#/accounts/${account}`);
+  await screen.findByTestId('register', {}, T);
+  await app.user.click(screen.getByRole('button', { name: 'More options' }));
+  await app.user.click(await screen.findByRole('button', { name: 'Import transactions' }, T));
+  await app.user.click(await screen.findByRole('button', { name: `Import ${count} transactions` }, { timeout: 60000 }));
+}
+
+test('import a QIF file into an account', async () => {
+  const file = path.join(dir, 'bank.qif');
+  fs.writeFileSync(
+    file,
+    ['!Type:Bank', 'D12/01/2026', 'T-23.45', 'PQif Bakery', '^', 'D12/03/2026', 'T-7.00', 'PQif Parking', '^', ''].join('\n'),
+  );
+  const account = await accountId('Bank of America');
+  await importFile(account, file, 2);
+  await waitFor(async () => {
+    expect(await payeeTx(account, 'Qif Bakery')).toMatchObject([{ amount: -2345, date: '2026-12-01' }]);
+    expect(await payeeTx(account, 'Qif Parking')).toMatchObject([{ amount: -700, date: '2026-12-03' }]);
+  }, T);
+}, 240000);
+
+test('import an OFX file into an account', async () => {
+  const file = path.join(dir, 'bank.ofx');
+  fs.writeFileSync(
+    file,
+    `OFXHEADER:100
+DATA:OFXSGML
+VERSION:102
+SECURITY:NONE
+ENCODING:USASCII
+CHARSET:1252
+COMPRESSION:NONE
+OLDFILEUID:NONE
+NEWFILEUID:NONE
+
+<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD<BANKTRANLIST>
+<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261205<TRNAMT>-61.20<FITID>sig-ofx-1<NAME>Ofx Hardware</STMTTRN>
+<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261206<TRNAMT>150.00<FITID>sig-ofx-2<NAME>Ofx Refund</STMTTRN>
+</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+`,
+  );
+  const account = await accountId('Bank of America');
+  await importFile(account, file, 2);
+  await waitFor(async () => {
+    expect(await payeeTx(account, 'Ofx Hardware')).toMatchObject([{ amount: -6120, date: '2026-12-05' }]);
+    expect(await payeeTx(account, 'Ofx Refund')).toMatchObject([{ amount: 15000, date: '2026-12-06' }]);
+  }, T);
+}, 240000);
+
+test('export the budget as a zip', async () => {
+  let saved: { data: Uint8Array; name: string } | null = null;
+  (window.Actual as { saveFile: unknown }).saveFile = async (data: Uint8Array, name: string) => {
+    saved = { data, name };
+  };
+  await go('#/more');
+  await app.user.click(await screen.findByTestId('export-budget', {}, T));
+  await waitFor(() => expect(saved).not.toBeNull(), { timeout: 60000 });
+  const { data, name } = saved!;
+  expect(name).toMatch(/\.zip$/);
+  // A zip file starts with "PK".
+  expect(String.fromCharCode(data[0], data[1])).toBe('PK');
+}, 240000);
+
+test('undo and redo a new transaction', async () => {
+  const { user } = app;
+  const account = await accountId('Bank of America');
+  const count = async () => {
+    const { data } = (await aqlQuery(q('transactions').filter({ account, amount: -777 }).select('id'))) as { data: unknown[] };
+    return data.length;
+  };
+  const before = await count();
+
+  await go(`#/transactions/new?account=${account}`);
+  await screen.findByTestId('transaction-editor', {}, T);
+  await user.type(screen.getByTestId('amount'), '7.77');
+  await user.tab();
+  await user.click(screen.getByTestId('save-transaction'));
+  await waitFor(async () => expect(await count()).toBe(before + 1), T);
+
+  await go('#/more');
+  await user.click(await screen.findByTestId('undo', {}, T));
+  await waitFor(async () => expect(await count()).toBe(before), T);
+  await user.click(screen.getByTestId('redo'));
+  await waitFor(async () => expect(await count()).toBe(before + 1), T);
+}, 240000);
+
+test('privacy mode hides amounts and shows them again', async () => {
+  const { user } = app;
+  await go('#/more');
+  await user.click(await screen.findByTestId('privacy-mode', {}, T));
+  await go('#/accounts');
+  await waitFor(() => expect(screen.getByTestId('net-worth').className).toMatch(/s-private/), T);
+  await go('#/more');
+  await user.click(await screen.findByTestId('privacy-mode', {}, T));
+  await go('#/accounts');
+  await waitFor(() => expect(screen.getByTestId('net-worth').className).not.toMatch(/s-private/), T);
+}, 240000);
