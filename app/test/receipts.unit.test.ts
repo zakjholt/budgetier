@@ -3,6 +3,7 @@
 // Amazon's follow its July 2026 format, which names a category, not items.
 import { matchReceipts, nameScore } from '../src/receipts/match';
 import type { MatchTx } from '../src/receipts/match';
+import { gmailProblem } from '../src/receipts/gmail';
 import { htmlToText, orderLink, parseReceiptEmail } from '../src/receipts/parse';
 import type { ReceiptEmail } from '../src/receipts/parse';
 
@@ -126,4 +127,27 @@ test('matches each receipt to one transaction by amount, date and payee', () => 
   // Too far from the email's date: no match.
   const late = matchReceipts([receipts[2]], [{ id: 'x', date: '2027-01-30', amount: -1842, payeeName: 'Uber', importedPayee: null }]);
   expect(late).toEqual([]);
+});
+
+test('Gmail errors say what to fix', () => {
+  const disabled = gmailProblem(403, {
+    error: {
+      code: 403,
+      message: 'Gmail API has not been used in project 123 before or it is disabled.',
+      status: 'PERMISSION_DENIED',
+      details: [{ reason: 'SERVICE_DISABLED' }],
+    },
+  });
+  expect(disabled.kind).toBe('disabled');
+  expect(disabled.message).toMatch(/Enable it/);
+
+  const scope = gmailProblem(403, {
+    error: { message: 'Request had insufficient authentication scopes.', status: 'PERMISSION_DENIED', details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] },
+  });
+  expect(scope.kind).toBe('scope');
+  expect(scope.message).toMatch(/tick the box/);
+
+  expect(gmailProblem(403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }).kind).toBe('busy');
+  expect(gmailProblem(401, null).kind).toBe('expired');
+  expect(gmailProblem(500, { error: { message: 'Backend Error' } }).message).toBe('Gmail answered 500: Backend Error');
 });

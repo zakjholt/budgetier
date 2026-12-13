@@ -47,6 +47,45 @@ function provider() {
 
 export class NeedsSignIn extends Error {}
 
+type GoogleError = {
+  error?: {
+    message?: string;
+    status?: string;
+    errors?: Array<{ reason?: string }>;
+    details?: Array<{ reason?: string }>;
+  };
+};
+
+/** What a failed Gmail request means, in words that say what to do. */
+export function gmailProblem(status: number, body: unknown): { kind: 'expired' | 'scope' | 'busy' | 'disabled' | 'other'; message: string } {
+  const error = (body as GoogleError | null)?.error;
+  const reasons = [
+    error?.status,
+    ...(error?.errors ?? []).map(e => e.reason),
+    ...(error?.details ?? []).map(d => d.reason),
+  ].filter(Boolean) as string[];
+  const has = (...names: string[]) => names.some(n => reasons.includes(n));
+  if (status === 401) return { kind: 'expired', message: 'Gmail needs to be connected again.' };
+  if (has('SERVICE_DISABLED', 'accessNotConfigured') || /has not been used|is disabled/i.test(error?.message ?? '')) {
+    return {
+      kind: 'disabled',
+      message:
+        'The Gmail API is turned off in your Google Cloud project. Enable it under APIs & Services → Library → Gmail API, wait a few minutes, then check again.',
+    };
+  }
+  if (has('ACCESS_TOKEN_SCOPE_INSUFFICIENT', 'insufficientPermissions') || /insufficient authentication scopes/i.test(error?.message ?? '')) {
+    return {
+      kind: 'scope',
+      message: 'Google didn\'t give read access to Gmail. Connect Gmail again and tick the box to let Budgetier read your email.',
+    };
+  }
+  if (status === 429 || has('RATE_LIMIT_EXCEEDED', 'rateLimitExceeded', 'userRateLimitExceeded')) {
+    return { kind: 'busy', message: 'Gmail is limiting requests right now. Try again in a few minutes.' };
+  }
+  const detail = error?.message ? `: ${error.message}` : '';
+  return { kind: 'other', message: `Gmail answered ${status}${detail}` };
+}
+
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
 export class Gmail {
@@ -65,17 +104,25 @@ export class Gmail {
     return this.token;
   }
 
-  private async get<T>(path: string, retry = true): Promise<T> {
+  private async get<T>(path: string, attempt = 0): Promise<T> {
     const token = await this.authorized();
     const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (res.status === 401 && retry) {
-      // An expired or revoked token: drop it and ask Google for a new one once.
+    if (res.ok) return (await res.json()) as T;
+    const problem = gmailProblem(res.status, await res.json().catch(() => null));
+    if ((problem.kind === 'expired' || problem.kind === 'scope') && attempt === 0) {
+      // An expired token, or one without Gmail read access (the box on
+      // Google's consent screen left unticked): drop it and ask Google for a
+      // new one once.
       await provider().clear(token).catch(() => {});
       this.token = null;
-      return this.get(path, false);
+      return this.get(path, attempt + 1);
     }
-    if (!res.ok) throw new Error(`Gmail answered ${res.status}`);
-    return (await res.json()) as T;
+    if (problem.kind === 'busy' && attempt < 4) {
+      await new Promise(r => setTimeout(r, 1000 * 2 ** attempt));
+      return this.get(path, attempt + 1);
+    }
+    if (problem.kind === 'scope') throw new NeedsSignIn(problem.message);
+    throw new Error(problem.message);
   }
 
   async profile() {
