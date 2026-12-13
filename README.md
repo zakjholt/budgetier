@@ -49,6 +49,24 @@ base64 -i budgetier.jks | pbcopy   # on Linux: base64 -w0 budgetier.jks
 
 Then in the repository's Settings → Secrets and variables → Actions, add `ANDROID_KEYSTORE_BASE64` (paste), `ANDROID_KEYSTORE_PASSWORD` (the password you chose), `ANDROID_KEY_ALIAS` (`budgetier`) and `ANDROID_KEY_PASSWORD` (the same password; keytool's default keystore type keeps one password for both). Keep `budgetier.jks` and its password somewhere safe and out of the repository: every future update must be signed with it. The first build signed with your key can't update an install made with a throwaway key, so uninstall the old one once.
 
+#### iPhone releases (TestFlight)
+
+Every push to `main` also builds the iPhone app on a Mac runner (`.github/workflows/ios-testflight.yml`) and uploads it to TestFlight as version `0.1.<run>`, build `<run>`. It signs with Xcode's automatic signing and an App Store Connect API key, so no certificates or profiles live in the repository. Until the four secrets below are set, the workflow skips the build and says so in its summary.
+
+One-time setup (needs a paid Apple Developer Program membership):
+
+1. In App Store Connect → Apps, choose + → New App: platform iOS, any name that's free (for example "Budgetier"), bundle ID `app.budgetier` (if it isn't in the list, register it first under Certificates, Identifiers & Profiles → Identifiers), and any SKU.
+2. In Users and Access → Integrations → App Store Connect API, generate a team key with the **Admin** role (Xcode's cloud signing needs it to create the distribution certificate). Download the `AuthKey_<id>.p8` file (it can only be downloaded once) and note the Key ID and the Issuer ID shown above the list.
+3. Find your Team ID in the developer account under Membership details.
+4. Add these repository secrets in Settings → Secrets and variables → Actions:
+   - `APPLE_TEAM_ID`: the Team ID
+   - `ASC_KEY_ID`: the Key ID
+   - `ASC_ISSUER_ID`: the Issuer ID
+   - `ASC_KEY_P8_BASE64`: the key file, base64: `base64 -i AuthKey_<id>.p8 | pbcopy`
+5. Run the "iOS TestFlight" workflow from the Actions tab (or push to `main`). After Apple finishes processing the build, add yourself as an internal tester in TestFlight and install it with the TestFlight app.
+
+Builds are marked for internal testing only, so they skip Apple's beta review. Keep the `.p8` file safe and out of the repository; you can revoke the key in App Store Connect at any time.
+
 #### Receipts from Gmail (Android)
 
 More → Receipts connects Gmail, read-only, with Google's own sign-in on the phone. The app then reads order confirmations and receipts from any store (and refunds), matches each one to the transaction it paid for by amount, date and payee, and shows it on that transaction: the store, total, order number, Amazon's item category and links to the order and the email. It checks by itself when the app opens, at most every 30 minutes. Receipts it can't match are listed there to link by hand.
