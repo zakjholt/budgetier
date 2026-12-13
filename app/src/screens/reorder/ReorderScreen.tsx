@@ -3,15 +3,7 @@
 // readers and keyboards use the grip button. Moves go through Actual's own
 // mutations, so the new order syncs to every device.
 import { useMemo } from 'react';
-import {
-  Button as AriaButton,
-  DropIndicator,
-  GridList,
-  GridListItem,
-  isTextDropItem,
-  useDragAndDrop,
-  type ItemDropTarget,
-} from 'react-aria-components';
+import { GridList } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import type { AccountEntity, CategoryEntity, CategoryGroupEntity } from '@actual-app/core/types/models';
@@ -22,69 +14,14 @@ import { useAccountGroups } from '@actual-app/web/src/hooks/useAccountGroups';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 
-import { Icon } from '../../ui/icons';
 import { Empty, Header, Label, Loading, Screen, Section } from '../../ui/kit';
+import { ReorderRow as Row, beforeId, useListDnd } from '../../ui/Reorderable';
 
 const GROUP_TYPE = 'application/x-signal-category-group';
 const EXPENSE_TYPE = 'application/x-signal-expense-category';
 const INCOME_TYPE = 'application/x-signal-income-category';
 const ONBUDGET_TYPE = 'application/x-signal-onbudget-account';
 const OFFBUDGET_TYPE = 'application/x-signal-offbudget-account';
-
-// Actual's move handlers put the moved item *before* targetId (null = end).
-function beforeId<T extends { id: string }>(list: T[], target: ItemDropTarget) {
-  const key = String(target.key);
-  if (target.dropPosition === 'before') return key;
-  const idx = list.findIndex(item => item.id === key);
-  return idx >= 0 && idx + 1 < list.length ? list[idx + 1].id : null;
-}
-
-function Row({ id, name, testId }: { id: string; name: string; testId: string }) {
-  const { t } = useTranslation();
-  return (
-    <GridListItem id={id} textValue={name} className="s-reorder-row" data-testid={testId}>
-      <AriaButton slot="drag" className="s-reorder-grip" aria-label={t('Drag {{name}}', { name })}>
-        <Icon name="grip" size={18} />
-      </AriaButton>
-      <span className="s-reorder-name">{name}</span>
-    </GridListItem>
-  );
-}
-
-function useListDnd({
-  type,
-  getId,
-  onMove,
-}: {
-  type: string;
-  getId: (key: string) => string | undefined;
-  onMove: (id: string, target: ItemDropTarget) => void;
-}) {
-  return useDragAndDrop({
-    getItems: keys => [...keys].map(key => ({ [type]: String(key), 'text/plain': String(key) })),
-    acceptedDragTypes: [type],
-    // Rows can't be dropped onto each other, only between them.
-    getDropOperation: target => (target.type === 'item' && target.dropPosition === 'on' ? 'cancel' : 'move'),
-    renderDropIndicator: target => <DropIndicator target={target} className="s-reorder-drop" />,
-    onReorder: e => {
-      const [key] = e.keys;
-      if (e.target.dropPosition !== 'on' && getId(String(key))) onMove(String(key), e.target);
-    },
-    onInsert: async e => {
-      if (e.target.dropPosition === 'on') return;
-      const [item] = e.items;
-      if (!item || !isTextDropItem(item)) return;
-      const id = await item.getText(type);
-      onMove(id, e.target);
-    },
-    onRootDrop: async e => {
-      const [item] = e.items;
-      if (!item || !isTextDropItem(item)) return;
-      const id = await item.getText(type);
-      onMove(id, { type: 'item', key: '__end__', dropPosition: 'after' });
-    },
-  });
-}
 
 function CategoryList({ group, income }: { group: CategoryGroupEntity; income: boolean }) {
   const { t } = useTranslation();

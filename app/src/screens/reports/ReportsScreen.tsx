@@ -65,7 +65,14 @@ export function ReportsScreen() {
       {latest && <AgeOfMoneyCard start={start} end={end} onOpen={() => navigate('/reports/age-of-money')} />}
 
       {dashboards.length > 0 && (
-        <Section title={t('Dashboards')}>
+        <Section
+          title={t('Dashboards')}
+          right={
+            <button type="button" className="s-btn-ghost" style={{ background: 'none', border: 0, color: 'var(--volt)', fontSize: 13 }} onClick={() => navigate('/dashboards')} data-testid="edit-dashboards">
+              {t('Edit')}
+            </button>
+          }
+        >
           {dashboards.map(page => (
             <ListRow key={page.id} icon="dashboard" title={page.name} onClick={() => navigate(`/reports/${page.id}`)} chevron />
           ))}

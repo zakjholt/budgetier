@@ -5,7 +5,8 @@ import { q } from '@actual-app/core/shared/query';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { act, renderApp, screen, waitFor, within } from './harness/render';
+import { dropAt, keyboardDrag, pickUp } from './harness/dnd';
+import { renderApp, screen, waitFor, within } from './harness/render';
 
 const T = { timeout: 30000 };
 
@@ -34,40 +35,6 @@ async function categoryOrder(groupName: string) {
 
 function rowNames(list: HTMLElement) {
   return within(list).getAllByRole('row').map(r => r.textContent?.trim());
-}
-
-// Pick up a row by its grip, move the drop target with the arrow keys, drop.
-async function pickUp(name: string) {
-  const grip = screen.getByRole('button', { name: `Drag ${name}` });
-  await waitFor(() => {
-    act(() => grip.focus());
-    expect(document.activeElement).toBe(grip);
-  }, T);
-  await app.user.keyboard('{Enter}');
-  await waitFor(() => expect(document.querySelectorAll('[aria-roledescription="drop indicator"]').length).toBeGreaterThan(0), T);
-}
-
-// Move the drop target with the arrow keys until it is the named indicator.
-async function dropAt(label: string) {
-  for (let i = 0; i < 12 && document.activeElement?.getAttribute('aria-label') !== label; i++) {
-    await app.user.keyboard('{ArrowDown}');
-  }
-  expect(document.activeElement?.getAttribute('aria-label')).toBe(label);
-  await app.user.keyboard('{Enter}');
-  await dragEnded();
-}
-
-async function keyboardDrag(name: string, steps: number) {
-  await pickUp(name);
-  for (let i = 0; i < steps; i++) await app.user.keyboard('{ArrowDown}');
-  await app.user.keyboard('{Enter}');
-  await dragEnded();
-}
-
-// react-aria finishes a keyboard drag after the drop settles; a new drag
-// can't start before then.
-async function dragEnded() {
-  await waitFor(() => expect(document.querySelectorAll('[aria-roledescription="drop indicator"]')).toHaveLength(0), T);
 }
 
 async function groupOrder() {
@@ -116,7 +83,7 @@ test('move a category into another group', async () => {
   await app.user.keyboard('{ArrowDown}');
   expect(document.activeElement?.getAttribute('aria-label')).toBe(`Insert before ${bills[0]}`);
   await app.user.keyboard('{Enter}');
-  await dragEnded();
+  await waitFor(() => expect(document.querySelectorAll('[aria-roledescription="drop indicator"]')).toHaveLength(0), T);
   await waitFor(async () => expect(await categoryOrder('Bills')).toEqual([moving, ...bills]), T);
   expect(await categoryOrder('Usual Expenses')).toEqual(usual.slice(0, -1));
 }, 240000);
