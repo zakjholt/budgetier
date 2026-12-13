@@ -66,6 +66,7 @@ import * as queries from '@actual-app/web/src/queries';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
+import { useReceiptLinkIds } from '../../receipts/useReceiptLinks';
 import { Icon } from '../../ui/icons';
 import { Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
@@ -912,6 +913,7 @@ function TxList({
 }) {
   const today = monthUtils.currentDay();
   const year = today.slice(0, 4);
+  const withReceipt = useReceiptLinkIds();
   const sections: Array<{ date: string; preview: boolean; rows: TransactionEntity[] }> = [];
   for (const tx of transactions) {
     const preview = isPreviewId(tx.id);
@@ -935,6 +937,7 @@ function TxList({
               tx={tx}
               balance={showRunning ? balances.get(tx.id) : undefined}
               showAccount={showAccount}
+              hasReceipt={withReceipt.has(tx.id)}
               selected={selected.has(tx.id)}
               onOpen={onOpen}
               onLongPress={onLongPress}
@@ -951,6 +954,7 @@ function TxRow({
   tx,
   balance,
   showAccount,
+  hasReceipt,
   selected,
   onOpen,
   onLongPress,
@@ -959,6 +963,7 @@ function TxRow({
   tx: TransactionEntity;
   balance: number | undefined;
   showAccount: boolean;
+  hasReceipt: boolean;
   selected: boolean;
   onOpen: (tx: TransactionEntity) => void;
   onLongPress: (tx: TransactionEntity) => void;
@@ -1003,6 +1008,7 @@ function TxRow({
       role="listitem"
       className={cx('s-tx', preview && 's-tx-sched', selected && 's-tx-selected')}
       data-testid="transaction"
+      data-id={tx.id}
       aria-selected={selected || undefined}
     >
       <button
@@ -1025,7 +1031,12 @@ function TxRow({
       >
         <span className="s-tx-payee">
           {transferAccount && <Icon name="transfer" size={13} />}
-          <span>{payeeName || (transferAccount ? transferAccount.name : t('No payee'))}</span>
+          <span className="s-tx-name">{payeeName || (transferAccount ? transferAccount.name : t('No payee'))}</span>
+          {hasReceipt && (
+            <span className="s-tx-receipt" role="img" aria-label={t('Has receipt')} data-testid="tx-receipt">
+              <Icon name="receipt" size={13} />
+            </span>
+          )}
         </span>
         <span className="s-tx-meta">{meta}</span>
       </button>

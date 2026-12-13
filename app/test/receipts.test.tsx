@@ -172,6 +172,17 @@ test('connect Gmail from More, and receipts match their transactions', async () 
   expect(within(card).getByTestId('receipt-order').textContent).toBe('112-3456789-0123456');
   expect(within(card).getByTestId('receipt-items').textContent).toBe('2 items: Home and Kitchen');
   expect(within(card).getByRole('button', { name: 'Open order' })).toBeTruthy();
+
+  // In the account's list, only the Amazon charge carries the receipt icon.
+  await go(`#/accounts/${account}`);
+  await waitFor(() => {
+    const rows = screen.getAllByTestId('transaction');
+    const row = (id: string) => rows.find(r => r.dataset.id === id);
+    const amazon = row(ids.amazon);
+    const kroger = row(ids.kroger);
+    expect(amazon && within(amazon).queryByLabelText('Has receipt')).toBeTruthy();
+    expect(kroger && within(kroger).queryByLabelText('Has receipt')).toBeNull();
+  }, T);
 }, 240000);
 
 test('link a receipt by hand, then unlink one so it stays unlinked', async () => {
@@ -192,6 +203,17 @@ test('link a receipt by hand, then unlink one so it stays unlinked', async () =>
   const card = await screen.findByTestId('receipt-card', {}, T);
   await user.click(within(card).getByTestId('unlink-receipt'));
   await waitFor(() => expect(screen.queryByTestId('receipt-card')).toBeNull(), T);
+
+  // The cafe charge now shows the icon, and the Amazon charge no longer does.
+  await go(`#/accounts/${account}`);
+  await waitFor(() => {
+    const rows = screen.getAllByTestId('transaction');
+    const row = (id: string) => rows.find(r => r.dataset.id === id);
+    const cafe = row(ids.cafe);
+    const amazon = row(ids.amazon);
+    expect(cafe && within(cafe).queryByLabelText('Has receipt')).toBeTruthy();
+    expect(amazon && within(amazon).queryByLabelText('Has receipt')).toBeNull();
+  }, T);
 
   // Checking again doesn't link it back.
   await go('#/receipts');
