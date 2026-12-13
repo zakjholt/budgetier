@@ -40,6 +40,15 @@ Every push to `main` builds an Android APK in GitHub Actions (`.github/workflows
 
 Releases are signed with your own key when these repository secrets are set: `ANDROID_KEYSTORE_BASE64` (the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Without them each build gets a throwaway key, so Android will refuse to update over the previous install.
 
+To make the key and secrets (on a Mac; `keytool` comes with Java):
+
+```sh
+keytool -genkeypair -v -keystore budgetier.jks -alias budgetier -keyalg RSA -keysize 2048 -validity 10000
+base64 -i budgetier.jks | pbcopy   # on Linux: base64 -w0 budgetier.jks
+```
+
+Then in the repository's Settings → Secrets and variables → Actions, add `ANDROID_KEYSTORE_BASE64` (paste), `ANDROID_KEYSTORE_PASSWORD` (the password you chose), `ANDROID_KEY_ALIAS` (`budgetier`) and `ANDROID_KEY_PASSWORD` (the same password; keytool's default keystore type keeps one password for both). Keep `budgetier.jks` and its password somewhere safe and out of the repository: every future update must be signed with it. The first build signed with your key can't update an install made with a throwaway key, so uninstall the old one once.
+
 #### Receipts from Gmail (Android)
 
 More → Receipts connects Gmail, read-only, with Google's own sign-in on the phone. The app then reads order confirmations and receipts from any store (and refunds), matches each one to the transaction it paid for by amount, date and payee, and shows it on that transaction: the store, total, order number, Amazon's item category and links to the order and the email. It checks by itself when the app opens, at most every 30 minutes. Receipts it can't match are listed there to link by hand.
