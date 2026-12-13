@@ -43,17 +43,21 @@ public class GmailAuthPlugin extends Plugin {
                 if (call == null) {
                     return;
                 }
-                if (result.getResultCode() != Activity.RESULT_OK) {
-                    call.reject("Gmail access was not allowed", "CANCELLED");
-                    return;
-                }
+                // Google also closes its screen this way when it refuses the
+                // app, so ask it why before calling it a cancel.
                 try {
                     AuthorizationResult auth = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(
                         result.getData()
                     );
-                    resolve(call, auth);
+                    if (result.getResultCode() == Activity.RESULT_OK) {
+                        resolve(call, auth);
+                    } else {
+                        call.reject("Gmail access was not allowed", "CANCELLED");
+                    }
                 } catch (ApiException e) {
-                    call.reject(e.getMessage(), String.valueOf(e.getStatusCode()));
+                    call.reject(explain(e), String.valueOf(e.getStatusCode()));
+                } catch (RuntimeException e) {
+                    call.reject("Gmail access was not allowed", "CANCELLED");
                 }
             });
     }
@@ -81,7 +85,24 @@ public class GmailAuthPlugin extends Plugin {
                 pending = call;
                 consent.launch(new IntentSenderRequest.Builder(auth.getPendingIntent().getIntentSender()).build());
             })
-            .addOnFailureListener(e -> call.reject(e.getMessage(), "FAILED"));
+            .addOnFailureListener(e ->
+                call.reject(e instanceof ApiException ? explain((ApiException) e) : e.getMessage(), "FAILED")
+            );
+    }
+
+    // Turn Google's status codes into what to check in the setup.
+    private static String explain(ApiException e) {
+        switch (e.getStatusCode()) {
+            case 10: // DEVELOPER_ERROR
+                return "Google doesn't recognise this app. In Google Cloud, check the Android OAuth client has package app.budgetier and the SHA-1 from this release's notes.";
+            case 16: // CANCELED
+            case 12501: // SIGN_IN_CANCELLED
+                return "Gmail access was not allowed";
+            case 7: // NETWORK_ERROR
+                return "Couldn't reach Google. Check the connection and try again.";
+            default:
+                return "Google refused Gmail access (code " + e.getStatusCode() + "): " + e.getMessage();
+        }
     }
 
     @PluginMethod
