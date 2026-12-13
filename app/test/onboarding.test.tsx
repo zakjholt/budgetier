@@ -1,0 +1,81 @@
+// Sign-in and budget files against the real sync server: sign out, sign
+// back in with the server password, create a budget, close it, duplicate it
+// and delete the copy.
+import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
+
+import { act, renderApp, screen, waitFor, within } from './harness/render';
+
+const T = { timeout: 30000 };
+const PASSWORD = process.env.ACTUAL_TEST_PASSWORD ?? 'test-password';
+
+let app: Awaited<ReturnType<typeof renderApp>>;
+
+beforeAll(async () => {
+  app = await renderApp('#/');
+  await screen.findByTestId('budget-files', {}, { timeout: 60000 });
+}, 240000);
+
+afterAll(() => app?.unmount());
+afterEach(() => {
+  app?.signal.store.dispatch(closeModal());
+});
+
+test('sign out, then sign in with the wrong and the right password', async () => {
+  const { user } = app;
+  await user.click(within(screen.getByTestId('budget-files')).getByRole('button', { name: 'Sign out' }));
+  const form = await screen.findByTestId('login', {}, T);
+
+  await user.type(within(form).getByLabelText('Password'), 'not-the-password');
+  await user.click(within(form).getByRole('button', { name: 'Sign in' }));
+  await within(form).findByText(/password is not right/i, {}, T);
+
+  const field = within(form).getByLabelText('Password');
+  await user.clear(field);
+  await user.type(field, PASSWORD);
+  await user.click(within(form).getByRole('button', { name: 'Sign in' }));
+  await screen.findByTestId('budget-files', {}, T);
+}, 240000);
+
+const fileIds = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="file-"]'))
+    .map(el => el.dataset.testid!.slice('file-'.length))
+    .filter(id => id !== 'menu');
+const moreFor = (id: string) => within(screen.getByTestId(`file-${id}`)).getByRole('button', { name: /^More for / });
+
+test('create a budget, close it, duplicate it and delete the copy', async () => {
+  const { user } = app;
+  await user.click(screen.getByRole('button', { name: 'Create a budget' }));
+  await screen.findByTestId('budget-screen', {}, { timeout: 60000 });
+  const id = (app.signal.store.getState() as { prefs: { local: { id: string } } }).prefs.local.id;
+  expect(id).toBeTruthy();
+
+  // Close it from More.
+  window.location.hash = '#/more';
+  await user.click(await screen.findByTestId('switch-budget', {}, T));
+  await screen.findByTestId('budget-files', {}, T);
+  await waitFor(() => expect(fileIds()).toContain(id), T);
+  const before = fileIds();
+
+  // Duplicate it for all devices.
+  await user.click(moreFor(id));
+  await user.click(within(await screen.findByTestId('file-menu', {}, T)).getByRole('button', { name: 'Duplicate' }));
+  const name = (await screen.findByLabelText('New Budget Name', {}, T)) as HTMLInputElement;
+  expect(name.value).toMatch(/copy/i);
+  const dup = await screen.findAllByRole('button', { name: /^Duplicate/ }, T);
+  await user.click(dup.find(b => /all devices/i.test(b.textContent ?? '')) ?? dup[dup.length - 1]);
+  await waitFor(() => expect(fileIds().length).toBe(before.length + 1), T);
+  const copy = fileIds().find(f => !before.includes(f))!;
+  expect(screen.getByTestId(`file-${copy}`).textContent).toMatch(/copy/i);
+
+  // Delete the copy; the original stays.
+  act(() => {
+    app.signal.store.dispatch(closeModal());
+  });
+  await user.click(moreFor(copy));
+  await user.click(within(await screen.findByTestId('file-menu', {}, T)).getByRole('button', { name: 'Delete' }));
+  // A copy that has not reached the server yet offers a local delete only.
+  const del = await screen.findAllByRole('button', { name: /delete file (from all devices|locally)/i }, T);
+  await user.click(del[0]);
+  await waitFor(() => expect(fileIds()).not.toContain(copy), T);
+  expect(fileIds()).toContain(id);
+}, 240000);

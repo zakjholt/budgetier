@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import react from '@vitejs/plugin-react';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 import { forceNarrowLayout, sharedAliases, vendorDir } from './config/shared.mts';
@@ -13,8 +14,26 @@ import { forceNarrowLayout, sharedAliases, vendorDir } from './config/shared.mts
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(appDir, 'test/harness');
 
+// Actual's engine changes behaviour when NODE_ENV is "test": it turns
+// syncing off, skips saving prefs and the spreadsheet cache. Signal ships
+// with all of that on, so the engine's own code sees "development" here.
+// Everything else (React, react-aria's list rendering in jsdom) still sees
+// "test".
+function engineRunsAsShipped(): Plugin {
+  return {
+    name: 'signal-engine-runs-as-shipped',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.includes('/packages/loot-core/src/') && code.includes('process.env.NODE_ENV')) {
+        return { code: code.replaceAll('process.env.NODE_ENV', '"development"'), map: null };
+      }
+      return undefined;
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [forceNarrowLayout(), peggyLoader(), react()],
+  plugins: [engineRunsAsShipped(), forceNarrowLayout(), peggyLoader(), react()],
   resolve: {
     conditions: ['electron', 'module', 'node', 'development'],
     alias: [

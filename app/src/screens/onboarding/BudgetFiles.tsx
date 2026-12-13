@@ -18,6 +18,7 @@ import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
 
 import { Icon } from '../../ui/icons';
 import { Button, Empty, IconButton, Label } from '../../ui/kit';
+import { ActionSheet } from '../../ui/Sheet';
 
 import { Brand, ServerSetup } from './ServerSetup';
 
@@ -51,6 +52,7 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [changingServer, setChangingServer] = useState(false);
+  const [menuFile, setMenuFile] = useState<File | null>(null);
 
   if (changingServer) {
     return <ServerSetup onCancel={() => setChangingServer(false)} onDone={() => setChangingServer(false)} />;
@@ -79,8 +81,10 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
   }
 
   function onMenu(file: File) {
-    dispatch(pushModal({ modal: { name: 'delete-budget', options: { file } } }));
+    setMenuFile(file);
   }
+
+  const canDuplicate = (file: File) => file.state !== 'remote';
 
   return (
     <div className="s-onboard" data-testid="budget-files">
@@ -115,7 +119,7 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
         {visible.map(file => {
           const key = 'id' in file && file.id ? file.id : (file as { cloudFileId: string }).cloudFileId;
           return (
-            <div key={key} className="s-row">
+            <div key={key} className="s-row" data-testid={`file-${key}`}>
               <button type="button" className="s-filecard" onClick={() => onOpen(file)} disabled={opening != null}>
                 <Icon name={fileIcon(file)} size={20} className={file.state === 'broken' ? 't-flare' : 't-dim'} />
                 <span className="s-filecard-text">
@@ -154,6 +158,34 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
           </Button>
         )}
       </div>
+      {menuFile && (
+        <ActionSheet
+          title={menuFile.name}
+          testId="file-menu"
+          onClose={() => setMenuFile(null)}
+          actions={[
+            { key: 'open', label: t('Open'), icon: 'file', onSelect: () => void onOpen(menuFile) },
+            ...(canDuplicate(menuFile)
+              ? [
+                  {
+                    key: 'duplicate',
+                    label: t('Duplicate'),
+                    icon: 'copy' as const,
+                    onSelect: () =>
+                      dispatch(pushModal({ modal: { name: 'duplicate-budget', options: { file: menuFile, managePage: true, loadBudget: 'none' } } })),
+                  },
+                ]
+              : []),
+            {
+              key: 'delete',
+              label: t('Delete'),
+              icon: 'trash',
+              danger: true,
+              onSelect: () => dispatch(pushModal({ modal: { name: 'delete-budget', options: { file: menuFile } } })),
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }
