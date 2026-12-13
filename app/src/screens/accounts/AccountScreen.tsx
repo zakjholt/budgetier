@@ -724,8 +724,7 @@ function Register(props: RegisterProps) {
       </div>
 
       <div className="s-txhead">
-        <Label>{t('Payee')}</Label>
-        <Label>{t('Category')}</Label>
+        <Label>{t('Payee · Category')}</Label>
         <Label>{t('Amount')}</Label>
       </div>
 
@@ -922,6 +921,8 @@ function TxList({
     if (last && last.date === tx.date && last.preview === preview) last.rows.push(tx);
     else sections.push({ date: tx.date, preview, rows: [tx] });
   }
+  const dayTotal = (rows: TransactionEntity[]) => rows.reduce((sum, tx) => sum + (tx.amount ?? 0), 0);
+
   return (
     <div role="list" aria-label="Transactions">
       {sections.map((section, i) => (
@@ -933,7 +934,7 @@ function TxList({
             </Label>
             {!section.preview && (
               <Money
-                value={section.rows.reduce((sum, tx) => sum + (tx.amount ?? 0), 0)}
+                value={dayTotal(section.rows)}
                 tone="dim"
                 sign
                 className="s-daterow-total"
@@ -1056,11 +1057,11 @@ function TxRow({
               <Icon name="receipt" size={13} />
             </span>
           )}
-          {extra.length > 0 && <span className="s-tx-extra">{extra.join(' · ')}</span>}
         </span>
         <span className="s-tx-cat" data-testid="tx-category">
           {categoryCell && <span className="s-tx-dot" aria-hidden="true" style={{ background: dotColor }} />}
-          {categoryCell}
+          {categoryCell && <span className="s-tx-catname">{categoryCell}</span>}
+          {extra.length > 0 && <span className="s-tx-extra">{(categoryCell ? '· ' : '') + extra.join(' · ')}</span>}
         </span>
       </button>
       {preview ? (
