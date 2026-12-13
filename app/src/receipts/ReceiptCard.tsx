@@ -63,10 +63,10 @@ export function ReceiptCard({ transactionId }: { transactionId: string }) {
             {t('Open order')}
           </Button>
         )}
-        <Button icon="mail" onClick={() => open(gmailLink(link.messageId))}>
+        <Button icon="mail" className={order ? undefined : 's-receipt-wide'} onClick={() => open(gmailLink(link.messageId))}>
           {t('Open email')}
         </Button>
-        <Button variant="ghost" onClick={() => void removeLink(transactionId, link.messageId)} data-testid="unlink-receipt">
+        <Button variant="ghost" className="s-receipt-unlink" onClick={() => void removeLink(transactionId, link.messageId)} data-testid="unlink-receipt">
           {t('Unlink')}
         </Button>
       </div>
