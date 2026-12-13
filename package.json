@@ -1,20 +1,13 @@
 {
   "name": "budgetier",
   "private": true,
-  "version": "0.1.0",
-  "description": "A friendlier web client for Actual Budget, with receipt matching from Gmail.",
-  "workspaces": [
-    "server",
-    "web"
-  ],
+  "description": "Signal: a mobile client for Actual Budget (iOS and Android)",
   "scripts": {
-    "dev": "npm run dev --workspace server & npm run dev --workspace web",
-    "build": "npm run build --workspace web && npm run build --workspace server",
-    "typecheck": "npm run typecheck --workspace server && npm run typecheck --workspace web",
-    "test": "npm run test --workspace server",
-    "start": "npm run start --workspace server"
-  },
-  "engines": {
-    "node": ">=22"
+    "setup": "scripts/setup.sh",
+    "dev": "cd app && ../node_modules/.bin/vite",
+    "build": "cd app && ../node_modules/.bin/vite build",
+    "build:mobile": "cd app && ../node_modules/.bin/vite build --mode=mobile",
+    "test": "cd app && ../node_modules/.bin/vitest --run -c vitest.config.mts",
+    "typecheck": "cd app && ../node_modules/.bin/tsc --noEmit -p ."
   }
 }

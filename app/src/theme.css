@@ -1,0 +1,28 @@
+:root {
+  --night: #0d0f12;
+  --panel: #161a1f;
+  --panel-2: #1c2128;
+  --rule: #262b33;
+  --rule-strong: #333a43;
+  --text: #e9ecef;
+  --text-2: #c4cad1;
+  --dim: #98a1ac;
+  --volt: #c8f25a;
+  --volt-bg: rgba(200, 242, 90, 0.12);
+  --flare: #ff9548;
+  --flare-bg: rgba(255, 149, 72, 0.14);
+  --wire: #7cb8ff;
+  --wire-bg: rgba(124, 184, 255, 0.1);
+  --danger: #ff6b6b;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body, #root { margin: 0; height: 100%; background: var(--night); color: var(--text); font-family: var(--sans); }
+body { overscroll-behavior: none; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
