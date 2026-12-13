@@ -149,5 +149,8 @@ test('Gmail errors say what to fix', () => {
 
   expect(gmailProblem(403, { error: { errors: [{ reason: 'userRateLimitExceeded' }] } }).kind).toBe('busy');
   expect(gmailProblem(401, null).kind).toBe('expired');
+  expect(
+    gmailProblem(403, { error: { message: "Metadata scope does not support 'q' parameter", status: 'PERMISSION_DENIED' } }).message,
+  ).toMatch(/gmail.metadata/);
   expect(gmailProblem(500, { error: { message: 'Backend Error' } }).message).toBe('Gmail answered 500: Backend Error');
 });

@@ -47,6 +47,51 @@ function provider() {
 
 export class NeedsSignIn extends Error {}
 
+/**
+ * A short in-memory log of Gmail sign-in and request problems, shown on the
+ * Receipts screen to help find setup issues. It holds Google's answers and
+ * which access the token has, never the token or any email content, and it
+ * is gone when the app closes.
+ */
+export type GmailLogEntry = { at: number; text: string };
+const log: GmailLogEntry[] = [];
+const logListeners = new Set<() => void>();
+let logSnapshot: GmailLogEntry[] = [];
+
+export function gmailLog(text: string) {
+  log.push({ at: Date.now(), text });
+  if (log.length > 40) log.splice(0, log.length - 40);
+  logSnapshot = [...log];
+  logListeners.forEach(l => l());
+}
+
+export function gmailLogEntries() {
+  return logSnapshot;
+}
+
+export function subscribeGmailLog(listener: () => void) {
+  logListeners.add(listener);
+  return () => logListeners.delete(listener);
+}
+
+export function clearGmailLog() {
+  log.length = 0;
+  logSnapshot = [];
+  logListeners.forEach(l => l());
+}
+
+/** Which access a token has, from Google's token info (no token in the log). */
+async function describeToken(token: string) {
+  try {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`);
+    const info = (await res.json()) as { scope?: string; azp?: string; aud?: string; expires_in?: string; error_description?: string };
+    if (!res.ok) return `token info answered ${res.status}${info.error_description ? `: ${info.error_description}` : ''}`;
+    return `token scopes: ${info.scope ?? '(none)'}; client: ${info.azp ?? info.aud ?? '?'}; expires in ${info.expires_in ?? '?'}s`;
+  } catch (e) {
+    return `token info failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
 type GoogleError = {
   error?: {
     message?: string;
@@ -79,6 +124,13 @@ export function gmailProblem(status: number, body: unknown): { kind: 'expired' |
       message: 'Google didn\'t give read access to Gmail. Connect Gmail again and tick the box to let Budgetier read your email.',
     };
   }
+  if (/metadata scope/i.test(error?.message ?? '')) {
+    return {
+      kind: 'other',
+      message:
+        'Google gave this app only email metadata access, which can\'t search or read emails. Remove the gmail.metadata scope under Data Access in Google Cloud, remove Budgetier\'s access at myaccount.google.com → Security → Your connections to third-party apps, then connect Gmail again.',
+    };
+  }
   if (status === 429 || has('RATE_LIMIT_EXCEEDED', 'rateLimitExceeded', 'userRateLimitExceeded')) {
     return { kind: 'busy', message: 'Gmail is limiting requests right now. Try again in a few minutes.' };
   }
@@ -97,8 +149,12 @@ export class Gmail {
     if (!this.token) {
       try {
         this.token = await provider().get(this.interactive);
+        gmailLog(`signed in (${this.interactive ? 'with' : 'without'} asking)`);
       } catch (e) {
-        throw new NeedsSignIn(e instanceof Error ? e.message : String(e));
+        const code = (e as { code?: string } | null)?.code;
+        const message = e instanceof Error ? e.message : String(e);
+        gmailLog(`sign-in failed${code ? ` [${code}]` : ''}: ${message}`);
+        throw new NeedsSignIn(message);
       }
     }
     return this.token;
@@ -108,7 +164,12 @@ export class Gmail {
     const token = await this.authorized();
     const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
     if (res.ok) return (await res.json()) as T;
-    const problem = gmailProblem(res.status, await res.json().catch(() => null));
+    const body = await res.json().catch(() => null);
+    const problem = gmailProblem(res.status, body);
+    const endpoint = path.split('?')[0].replace(/\/messages\/[^/]+$/, '/messages/<id>');
+    const params = path.includes('?') ? ` (${[...new URLSearchParams(path.split('?')[1]).keys()].join(', ')})` : '';
+    gmailLog(`GET ${endpoint}${params} → ${res.status} ${problem.kind}: ${JSON.stringify((body as GoogleError | null)?.error ?? body)}`);
+    if (attempt === 0) gmailLog(await describeToken(token));
     if ((problem.kind === 'expired' || problem.kind === 'scope') && attempt === 0) {
       // An expired token, or one without Gmail read access (the box on
       // Google's consent screen left unticked): drop it and ask Google for a
@@ -139,6 +200,7 @@ export class Gmail {
       ids.push(...(res.messages ?? []).map(m => m.id));
       page = res.nextPageToken;
     } while (page && ids.length < limit);
+    gmailLog(`search found ${ids.length} emails`);
     return ids.slice(0, limit);
   }
 

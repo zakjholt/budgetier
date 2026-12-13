@@ -9,7 +9,7 @@ import { ActionSheet, Sheet } from '../ui/Sheet';
 
 import { checkReceipts, connectGmail, disconnectGmail, transactionsAround } from './check';
 import type { CheckResult } from './check';
-import { gmailAvailable } from './gmail';
+import { clearGmailLog, gmailAvailable, gmailLogEntries, subscribeGmailLog } from './gmail';
 import { candidatesFor } from './match';
 import type { MatchTx } from './match';
 import type { Receipt } from './parse';
@@ -125,6 +125,8 @@ export function ReceiptsScreen() {
         )}
       </Section>
 
+      <GmailDetails />
+
       {open.length > 0 && (
         <Section title={t('Not matched yet')}>
           {open.map(r => (
@@ -206,5 +208,36 @@ export function ReceiptsScreen() {
         </Sheet>
       )}
     </Screen>
+  );
+}
+
+// What Google answered when signing in or reading Gmail failed, to copy and
+// send when something in the setup is wrong. Nothing here is saved.
+function GmailDetails() {
+  const { t, i18n } = useTranslation();
+  const entries = useSyncExternalStore(subscribeGmailLog, gmailLogEntries);
+  const [copied, setCopied] = useState(false);
+  if (entries.length === 0) return null;
+  const text = [
+    'Budgetier Gmail details',
+    ...entries.map(e => `${new Date(e.at).toLocaleTimeString(i18n.language)}  ${e.text}`),
+  ].join('\n');
+  return (
+    <Section title={t('Details for troubleshooting')}>
+      <pre className="s-log" data-testid="gmail-log">{text}</pre>
+      <div className="s-row" style={{ padding: '8px 16px 0' }}>
+        <Button
+          icon="copy"
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(() => setCopied(true));
+          }}
+        >
+          {copied ? t('Copied') : t('Copy details')}
+        </Button>
+        <Button variant="ghost" onClick={clearGmailLog}>
+          {t('Clear')}
+        </Button>
+      </div>
+    </Section>
   );
 }

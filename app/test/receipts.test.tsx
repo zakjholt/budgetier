@@ -44,9 +44,24 @@ const inbox = [
   },
 ];
 
+// Set to make Gmail refuse searches the way it does for a metadata-only token.
+let refuseSearch = false;
+
 function gmailStandIn(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+  if (url.host === 'oauth2.googleapis.com' && url.pathname === '/tokeninfo') {
+    return Promise.resolve(
+      new Response(JSON.stringify({ azp: 'client-123', scope: 'https://www.googleapis.com/auth/gmail.metadata', expires_in: '3500' })),
+    );
+  }
   if (url.host !== 'gmail.googleapis.com') return realFetch(input, init);
+  if (refuseSearch && url.pathname.endsWith('/messages')) {
+    return Promise.resolve(
+      new Response(JSON.stringify({ error: { code: 403, message: "Metadata scope does not support 'q' parameter", status: 'PERMISSION_DENIED' } }), {
+        status: 403,
+      }),
+    );
+  }
   const auth = new Headers(init?.headers).get('authorization');
   if (auth !== `Bearer ${TOKEN}`) return Promise.resolve(new Response('{}', { status: 401 }));
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
@@ -165,4 +180,23 @@ test('link a receipt by hand, then unlink one so it stays unlinked', async () =>
   await user.click(await screen.findByTestId('check-receipts', {}, T));
   await screen.findByText(/Read 0 new emails, found 0 receipts and matched 0\./, {}, T);
   expect(await note(ids.amazon)).toMatchObject({ dismissed: true, messageId: 'g-amazon' });
+}, 240000);
+
+test('a refused Gmail search shows what Google said, ready to copy', async () => {
+  const { user } = app;
+  refuseSearch = true;
+  try {
+    window.location.hash = '#/receipts';
+    await user.click(await screen.findByTestId('check-receipts', {}, T));
+    await screen.findByText(/only email metadata access/, {}, T);
+    const log = await screen.findByTestId('gmail-log', {}, T);
+    expect(log.textContent).toMatch(/GET \/messages \(q, maxResults\) → 403/);
+    expect(log.textContent).toMatch(/Metadata scope does not support/);
+    expect(log.textContent).toMatch(/token scopes: https:\/\/www.googleapis.com\/auth\/gmail.metadata; client: client-123/);
+    expect(log.textContent).not.toMatch(new RegExp(TOKEN));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.queryByTestId('gmail-log')).toBeNull());
+  } finally {
+    refuseSearch = false;
+  }
 }, 240000);
