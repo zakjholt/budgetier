@@ -16,6 +16,9 @@ git -C "$VENDOR" fetch --depth 1 origin "$COMMIT" 2>/dev/null || true
 git -C "$VENDOR" checkout -q "$COMMIT"
 
 ln -sfn "../../../app" "$VENDOR/packages/signal"
+# Keep the link out of Actual's git status: lage hashes untracked files and
+# fails on a symlinked folder.
+grep -qx 'packages/signal' "$VENDOR/.git/info/exclude" 2>/dev/null || echo 'packages/signal' >> "$VENDOR/.git/info/exclude"
 ln -sfn "vendor/actual/node_modules" "$ROOT/node_modules"
 
 cd "$VENDOR"
