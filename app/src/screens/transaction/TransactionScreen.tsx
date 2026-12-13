@@ -52,6 +52,7 @@ import {
 } from '@actual-app/web/src/util/schedule-actions';
 
 import { ReceiptCard } from '../../receipts/ReceiptCard';
+import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Money, Screen, Segmented, TextArea, cx } from '../../ui/kit';
 
@@ -332,6 +333,7 @@ function Editor({
           });
         }
         if (isAdding) dispatch(setLastTransaction({ transaction: toSave[0] }));
+        haptic('confirm');
         navigate(-1);
       } finally {
         setSaving(false);

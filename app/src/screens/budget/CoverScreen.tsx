@@ -18,6 +18,7 @@ import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
 import { useUndo } from '@actual-app/web/src/hooks/useUndo';
 import { envelopeBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
+import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, IconButton, Input, Money, cx } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -137,6 +138,7 @@ export function CoverScreen() {
   }
 
   function toggle(id: string) {
+    haptic('tick');
     setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
   }
 
@@ -159,6 +161,7 @@ export function CoverScreen() {
     } finally {
       setBusy(false);
     }
+    haptic('confirm');
     const names = [...done, current.name];
     setDone(names);
     reset();
@@ -194,7 +197,7 @@ export function CoverScreen() {
         <span className="s-mono t-dim">{t('{{n}} of {{total}}', { n: index + 1, total })}</span>
       </div>
 
-      <main className="s-screen-body">
+      <main key={current?.id} className="s-screen-body s-step-in">
         {current && (
           <>
             <div className="s-cover-need">

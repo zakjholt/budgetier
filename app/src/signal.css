@@ -300,3 +300,45 @@
 .s-log { margin: 0 16px; padding: 10px 12px; max-height: 260px; overflow: auto; border-radius: 10px; background: var(--panel);
   border: 1px solid var(--rule); font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--text-2);
   white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+
+/* ---------------------------------------------------------------------------
+   Motion and touch. Screens slide in from the side they come from, sheets
+   rise, and anything tappable answers the finger straight away. All of it
+   stops when the phone asks for less motion. */
+* { -webkit-tap-highlight-color: transparent; }
+
+.s-motion { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.s-motion-forward { animation: s-in-right .26s cubic-bezier(.2, .8, .2, 1); }
+.s-motion-back { animation: s-in-left .26s cubic-bezier(.2, .8, .2, 1); }
+.s-motion-tab { animation: s-in-fade .18s ease-out; }
+.s-step-in { animation: s-in-right .24s cubic-bezier(.2, .8, .2, 1); }
+@keyframes s-in-right { from { opacity: .35; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes s-in-left { from { opacity: .35; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
+@keyframes s-in-fade { from { opacity: .4; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+.s-sheet-backdrop { animation: s-fade .2s ease-out; }
+.s-sheet { animation: s-sheet-up .28s cubic-bezier(.2, .9, .25, 1); }
+@keyframes s-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes s-sheet-up { from { transform: translateY(40%); opacity: .6; } to { transform: none; opacity: 1; } }
+.s-toast { animation: s-toast-in .24s cubic-bezier(.2, .9, .25, 1); }
+@keyframes s-toast-in { from { transform: translateY(-12px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Press feedback: buttons give a little, rows light up. */
+.s-btn, .s-chip, .s-iconbtn, .s-tab-add-icon, .s-cleared { transition: transform .12s ease, background-color .15s ease, border-color .15s ease; }
+.s-btn:not(:disabled):active, .s-chip:active { transform: scale(.96); }
+.s-btn-primary:not(:disabled):active { filter: brightness(.92); }
+.s-iconbtn:active { transform: scale(.9); background: var(--panel-2); }
+.s-cleared:active { transform: scale(.8); }
+.s-listrow, .s-option, .s-tx, .s-cat, .s-cover-source { transition: background-color .18s ease; }
+.s-listrow:active, .s-option:active, .s-tx:has(.s-tx-main:active), .s-cat:has(.s-cat-name:active) { background: var(--panel-2); transition-duration: 0s; }
+
+/* Tabs: the icon dips under the finger and pops when its tab opens. */
+.s-tab svg { transition: transform .15s ease; }
+.s-tab:active svg, .s-tab:active .s-tab-add-icon { transform: scale(.86); }
+.s-tab[aria-current='page'] svg { animation: s-pop .32s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes s-pop { 0% { transform: scale(.82); } 100% { transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .s-motion, .s-step-in, .s-sheet, .s-sheet-backdrop, .s-toast, .s-tab svg { animation: none !important; }
+  .s-btn, .s-chip, .s-iconbtn, .s-tab svg, .s-tab-add-icon, .s-cleared { transition: none; }
+}

@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
-import { Navigate, NavLink, Route, Routes, useHref, useLocation, useNavigate } from 'react-router';
+import { Navigate, NavLink, Route, Routes, useHref, useLocation, useNavigate, useNavigationType } from 'react-router';
 
 import * as undo from '@actual-app/core/platform/client/undo';
 
@@ -18,6 +18,7 @@ import { ScrollProvider } from '@actual-app/web/src/hooks/useScrollListener';
 import { useTemplateMigration } from '@actual-app/web/src/hooks/useTemplateMigration';
 import { useDispatch } from '@actual-app/web/src/redux';
 
+import { haptic } from '../ui/haptics';
 import { Icon } from '../ui/icons';
 import type { IconName } from '../ui/icons';
 
@@ -72,6 +73,7 @@ export function TabBar() {
               type="button"
               className="s-tab s-tab-add"
               onClick={() => {
+                haptic('tap');
                 const account = location.pathname.match(/^\/accounts\/([^/]+)/)?.[1];
                 const category = location.pathname.match(/^\/categories\/([^/]+)/)?.[1];
                 const params = new URLSearchParams();
@@ -88,7 +90,15 @@ export function TabBar() {
           );
         }
         return (
-          <NavLink key={tab.to} to={tab.to} className="s-tab" aria-current={active ? 'page' : undefined}>
+          <NavLink
+            key={tab.to}
+            to={tab.to}
+            className="s-tab"
+            aria-current={active ? 'page' : undefined}
+            onClick={() => {
+              if (!active) haptic('tick');
+            }}
+          >
             <Icon name={tab.icon} size={22} />
             {t(tab.label)}
           </NavLink>
@@ -96,6 +106,34 @@ export function TabBar() {
       })}
     </nav>
   );
+}
+
+const tabOf = (path: string) => tabs.findIndex(tab => tab.match.test(path));
+
+/**
+ * How the screen that just opened comes in: from the right when going
+ * forward, from the left when going back, and a quick fade when switching
+ * tabs. Same screen with new search terms, or a replaced address, doesn't
+ * move.
+ */
+function useScreenMotion() {
+  const location = useLocation();
+  const type = useNavigationType();
+  const last = useRef({ path: location.pathname, motion: 'none' });
+  if (last.current.path !== location.pathname) {
+    const from = tabOf(last.current.path);
+    const to = tabOf(location.pathname);
+    const motion =
+      type === 'REPLACE'
+        ? 'none'
+        : from !== to && tabs.some(tab => tab.to === location.pathname)
+          ? 'tab'
+          : type === 'POP'
+            ? 'back'
+            : 'forward';
+    last.current = { path: location.pathname, motion };
+  }
+  return { key: location.pathname, motion: last.current.motion };
 }
 
 function Guard({ children }: { children: ReactNode }) {
@@ -123,12 +161,14 @@ export function Finances() {
   }, [dispatch]);
 
   const hideTabs = /^\/transactions\//.test(location.pathname);
+  const motion = useScreenMotion();
 
   return (
     <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
       <MobilePageHeaderProvider>
         <UndoUrl />
         <div className="s-app-body" ref={scrollableRef}>
+          <div key={motion.key} className={`s-motion s-motion-${motion.motion}`}>
           <Routes>
             <Route path="/" element={<Navigate to="/budget" replace />} />
             <Route path="/budget" element={<Guard><BudgetScreen /></Guard>} />
@@ -146,6 +186,7 @@ export function Finances() {
             <Route path="/receipts" element={<Guard><ReceiptsScreen /></Guard>} />
             <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
           </Routes>
+          </div>
         </div>
         {!hideTabs && <TabBar />}
       </MobilePageHeaderProvider>

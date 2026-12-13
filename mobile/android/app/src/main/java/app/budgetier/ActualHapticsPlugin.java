@@ -24,6 +24,32 @@ public class ActualHapticsPlugin extends Plugin {
         performFeedback(call, HapticFeedbackConstantsCompat.GESTURE_THRESHOLD_DEACTIVATE);
     }
 
+    // Budgetier's own taps; see app/src/ui/haptics.ts.
+    @PluginMethod
+    public void tap(PluginCall call) {
+        performFeedback(call, HapticFeedbackConstantsCompat.VIRTUAL_KEY);
+    }
+
+    @PluginMethod
+    public void tick(PluginCall call) {
+        performFeedback(call, HapticFeedbackConstantsCompat.CLOCK_TICK);
+    }
+
+    @PluginMethod
+    public void confirm(PluginCall call) {
+        performFeedback(call, HapticFeedbackConstantsCompat.CONFIRM);
+    }
+
+    @PluginMethod
+    public void reject(PluginCall call) {
+        performFeedback(call, HapticFeedbackConstantsCompat.REJECT);
+    }
+
+    @PluginMethod
+    public void longPress(PluginCall call) {
+        performFeedback(call, HapticFeedbackConstantsCompat.LONG_PRESS);
+    }
+
     private void performFeedback(PluginCall call, int feedbackConstant) {
         getActivity().runOnUiThread(() -> {
             try {

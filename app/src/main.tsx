@@ -18,6 +18,10 @@ import { createSignal, Root } from './Root';
 
 const signal = createSignal();
 
+// iPhones only show :active styles (the press feedback) once the page
+// listens for touches.
+document.addEventListener('touchstart', () => undefined, { passive: true });
+
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <Root signal={signal} />

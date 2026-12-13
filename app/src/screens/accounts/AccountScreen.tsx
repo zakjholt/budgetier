@@ -67,6 +67,7 @@ import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
 import { useReceiptLinkIds } from '../../receipts/useReceiptLinks';
+import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
@@ -994,6 +995,7 @@ function TxRow({
     longPressed.current = false;
     timer.current = setTimeout(() => {
       longPressed.current = true;
+      haptic('longPress');
       onLongPress(tx);
     }, 450);
   };
@@ -1050,7 +1052,10 @@ function TxRow({
               className={cx('s-cleared', clearedClass)}
               aria-label={tx.reconciled ? t('Reconciled') : tx.cleared ? t('Cleared') : t('Not cleared')}
               aria-pressed={!!tx.cleared}
-              onClick={() => onToggleCleared(tx)}
+              onClick={() => {
+                haptic('tick');
+                onToggleCleared(tx);
+              }}
             >
               {(tx.cleared || tx.reconciled) && <Icon name={tx.reconciled ? 'lock' : 'check'} size={9} strokeWidth={3} />}
             </button>
