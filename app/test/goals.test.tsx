@@ -76,3 +76,64 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   const notes = await aqlQuery(q('notes').filter({ id: short.id }).select('note'));
   expect((notes.data as { note: string }[])[0].note).toBe('#template 4321');
 }, 240000);
+
+test('guided setup adds a goal line, and the editor changes only its own line', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth, addMonths } = await import('@actual-app/core/shared/months');
+  const month = currentMonth();
+  const noteOf = async (id: string) =>
+    ((await aqlQuery(q('notes').filter({ id }).select('note'))).data as { note: string }[])[0]?.note;
+
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(6), T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
+  const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
+  const cat = cats[5];
+  const original = 'Keep for trips\n#template-1 450\nother text';
+  await act(async () => {
+    await send('notes-save', { id: cat.id, note: original });
+    await send('budget/store-note-templates' as never);
+  });
+
+  // The category menu's goals entry opens the goals screen.
+  await user.click(within(row(cat.name)).getByRole('button', { name: cat.name }));
+  await user.click(await screen.findByRole('button', { name: 'Budget automations' }, T));
+  const goalsScreen = await screen.findByTestId('goals-screen', {}, T);
+  const rows = await within(goalsScreen).findAllByTestId('goal-row', {}, T);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toMatch(/Set aside 450\.00 every month/);
+  expect(rows[0].textContent).toMatch(/P1/);
+
+  // Guided setup: what the money is for, then the sentence.
+  await user.click(within(goalsScreen).getByRole('button', { name: 'Add a goal' }));
+  await user.click(await screen.findByRole('button', { name: /Saving up by a date/ }, T));
+  await user.type(screen.getByRole('textbox', { name: 'Amount' }), '600');
+  await user.click(screen.getByRole('radio', { name: '2' }));
+  const target = addMonths(month, 12);
+  expect(screen.getByTestId('goal-line').textContent).toBe(`#template-2 600 by ${target}`);
+  await user.click(screen.getByRole('button', { name: 'Add goal' }));
+  await waitFor(async () => expect(await noteOf(cat.id)).toBe(`${original}\n#template-2 600 by ${target}`), T);
+  await waitFor(() => expect(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')).toHaveLength(2), T);
+
+  // Editing the first goal rewrites that line alone.
+  await user.click(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')[0]);
+  const amount = await screen.findByRole('textbox', { name: 'Amount' }, T);
+  await user.clear(amount);
+  await user.type(amount, '500');
+  expect(screen.getByTestId('goal-line').textContent).toBe('#template-1 500');
+  await user.click(screen.getByRole('button', { name: 'Save goal' }));
+  await waitFor(async () =>
+    expect(await noteOf(cat.id)).toBe(`Keep for trips\n#template-1 500\nother text\n#template-2 600 by ${target}`),
+  T);
+
+  // Removing the new goal leaves the rest as it was.
+  await waitFor(() => expect(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')).toHaveLength(2), T);
+  await user.click(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')[1]);
+  await user.click(await screen.findByRole('button', { name: 'Remove goal' }, T));
+  await waitFor(async () => expect(await noteOf(cat.id)).toBe('Keep for trips\n#template-1 500\nother text'), T);
+
+  // The budget screen shows the edited goal.
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(within(row(cat.name)).getByTestId('goal').textContent).toMatch(/500\.00|goal/), T);
+}, 240000);

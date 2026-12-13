@@ -25,6 +25,7 @@ import { AccountScreen } from './accounts/AccountScreen';
 import { AccountsScreen } from './accounts/AccountsScreen';
 import { ActualRoutes } from './actual/ActualRoutes';
 import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
+import { GoalsScreen } from '../goals/GoalsScreen';
 import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
 
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
@@ -177,6 +178,7 @@ export function Finances() {
             <Route path="/accounts" element={<Guard><AccountsScreen /></Guard>} />
             <Route path="/accounts/:id" element={<Guard><AccountScreen /></Guard>} />
             <Route path="/categories/:id" element={<Guard><AccountScreen /></Guard>} />
+            <Route path="/categories/:id/goals" element={<Guard><GoalsScreen /></Guard>} />
             <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
             <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
             <Route path="/more" element={<Guard><MoreScreen /></Guard>} />

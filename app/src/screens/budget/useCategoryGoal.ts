@@ -56,7 +56,9 @@ export function useCategoryGoal(
   }, [templates]);
 
   const active = enabled && templates.length > 0 && !(category.is_income && budgetType === 'envelope');
-  const needsProjection = active && sheetGoal == null;
+  // The projection follows the templates as they are now, so an edited goal
+  // shows at once; the stored goal covers the moment before it arrives.
+  const needsProjection = active;
   const [projected, setProjected] = useState<{ key: string; goal: number | null; long: boolean } | null>(null);
   const key = `${month}|${category.id}|${goalDef}|${budgeted}`;
 
@@ -77,9 +79,9 @@ export function useCategoryGoal(
   }, [needsProjection, key, month, category.id, templates]);
 
   if (!active) return null;
-  if (sheetGoal != null) return { goal: sheetGoal, long: sheetLong === 1, priority };
-  if (projected && projected.key === key && projected.goal != null) {
-    return { goal: projected.goal, long: projected.long, priority };
+  if (projected && projected.key === key) {
+    return projected.goal != null ? { goal: projected.goal, long: projected.long, priority } : null;
   }
+  if (sheetGoal != null) return { goal: sheetGoal, long: sheetLong === 1, priority };
   return null;
 }

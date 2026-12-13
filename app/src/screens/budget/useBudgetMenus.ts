@@ -154,9 +154,11 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                 deleteCategory.mutate({ id: categoryId, transferId });
               },
               ...(canEditAutomations && {
+                // Opens Budgetier's goals screen, which keeps goals in the
+                // category's notes and links to automations when it uses them.
                 onEditAutomations: (categoryId: string) => {
                   dispatch(collapseModals({ rootModalName: 'category-menu' }));
-                  dispatch(pushModal({ modal: { name: 'category-automations-edit', options: { categoryId, month } } }));
+                  navigate(`/categories/${categoryId}/goals?month=${month}`);
                 },
               }),
             },
@@ -164,7 +166,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
         } as never),
       );
     },
-    [budgetType, deleteCategory, dispatch, goalTemplatesEnabled, month, openNotes, saveCategory],
+    [budgetType, deleteCategory, dispatch, goalTemplatesEnabled, month, navigate, openNotes, saveCategory],
   );
 
   const openBudgetMenu = useCallback(
