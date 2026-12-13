@@ -4,7 +4,7 @@ import { q } from '@actual-app/core/shared/query';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { Gmail, NeedsSignIn, receiptQuery } from './gmail';
+import { Gmail, gmailTiming, NeedsSignIn, receiptQuery } from './gmail';
 import { matchReceipts } from './match';
 import type { MatchTx } from './match';
 import { parseReceiptEmail } from './parse';
@@ -12,6 +12,14 @@ import type { Receipt } from './parse';
 import { loadLinks, loadState, saveLink, saveState } from './store';
 
 export type CheckResult = { read: number; found: number; linked: number };
+
+/** How far a check has got, for the Receipts screen. */
+export type CheckProgress = { read: number; total: number; waiting?: number };
+let progressListener: ((p: CheckProgress | null) => void) | null = null;
+
+export function onCheckProgress(listener: ((p: CheckProgress | null) => void) | null) {
+  progressListener = listener;
+}
 
 let running: Promise<CheckResult> | null = null;
 
@@ -53,21 +61,41 @@ async function run(interactive: boolean): Promise<CheckResult> {
   const seen = new Set(state.seen);
   const fresh = ids.filter(id => !seen.has(id)).reverse();
   const found: Receipt[] = [];
-  for (const id of fresh) {
-    const email = await gmail.message(id);
-    const receipt = parseReceiptEmail(email);
-    if (receipt) found.push(receipt);
-    seen.add(id);
+  const read: string[] = [];
+  let failure: unknown = null;
+  gmail.onWait = seconds => progressListener?.({ read: read.length, total: fresh.length, waiting: seconds });
+  progressListener?.({ read: 0, total: fresh.length });
+  try {
+    for (const id of fresh) {
+      const started = Date.now();
+      const email = await gmail.message(id);
+      const receipt = parseReceiptEmail(email);
+      if (receipt) found.push(receipt);
+      read.push(id);
+      progressListener?.({ read: read.length, total: fresh.length });
+      const rest = gmailTiming.pace - (Date.now() - started);
+      if (rest > 0) await new Promise(r => setTimeout(r, rest));
+    }
+  } catch (e) {
+    failure = e;
+  } finally {
+    progressListener?.(null);
   }
+  // Keep what was read, even if Gmail stopped part way. The check only
+  // counts as done (moving the start of the next search) once all is read.
   state = saveState({
     ...state,
-    seen: [...state.seen, ...fresh],
+    seen: [...state.seen, ...read],
     receipts: [...state.receipts.filter(r => !found.some(f => f.messageId === r.messageId)), ...found],
-    lastChecked: startedAt,
+    lastChecked: failure ? state.lastChecked : startedAt,
   });
+  if (failure) {
+    await linkReceipts(state.receipts);
+    throw failure;
+  }
 
   const linked = await linkReceipts(state.receipts);
-  return { read: fresh.length, found: found.length, linked };
+  return { read: read.length, found: found.length, linked };
 }
 
 export async function transactionsAround(receipts: Receipt[]): Promise<MatchTx[]> {

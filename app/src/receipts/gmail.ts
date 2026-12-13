@@ -132,7 +132,10 @@ export function gmailProblem(status: number, body: unknown): { kind: 'expired' |
     };
   }
   if (status === 429 || has('RATE_LIMIT_EXCEEDED', 'rateLimitExceeded', 'userRateLimitExceeded')) {
-    return { kind: 'busy', message: 'Gmail is limiting requests right now. Try again in a few minutes.' };
+    return {
+      kind: 'busy',
+      message: 'Gmail is still limiting how fast the app can read. What was read so far is kept; check again in a few minutes to read the rest.',
+    };
   }
   const detail = error?.message ? `: ${error.message}` : '';
   return { kind: 'other', message: `Gmail answered ${status}${detail}` };
@@ -140,8 +143,22 @@ export function gmailProblem(status: number, body: unknown): { kind: 'expired' |
 
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
+/**
+ * Gmail limits how much one person's app can ask for per minute (each email
+ * read costs part of it). Reads are spaced out, and when Gmail says the
+ * limit is reached, the check waits for the next minute and carries on.
+ * Tests shorten these.
+ */
+export const gmailTiming = { pace: 250, limitWait: 61000, limitWaits: 4 };
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
 export class Gmail {
   private token: string | null = null;
+  private limitWaits = 0;
+
+  /** Called while waiting out Gmail's per-minute limit. */
+  onWait: ((seconds: number) => void) | null = null;
 
   constructor(private interactive: boolean) {}
 
@@ -166,10 +183,11 @@ export class Gmail {
     if (res.ok) return (await res.json()) as T;
     const body = await res.json().catch(() => null);
     const problem = gmailProblem(res.status, body);
+    const firstProblem = attempt === 0 && this.limitWaits === 0;
     const endpoint = path.split('?')[0].replace(/\/messages\/[^/]+$/, '/messages/<id>');
     const params = path.includes('?') ? ` (${[...new URLSearchParams(path.split('?')[1]).keys()].join(', ')})` : '';
     gmailLog(`GET ${endpoint}${params} → ${res.status} ${problem.kind}: ${JSON.stringify((body as GoogleError | null)?.error ?? body)}`);
-    if (attempt === 0) gmailLog(await describeToken(token));
+    if (firstProblem) gmailLog(await describeToken(token));
     if ((problem.kind === 'expired' || problem.kind === 'scope') && attempt === 0) {
       // An expired token, or one without Gmail read access (the box on
       // Google's consent screen left unticked): drop it and ask Google for a
@@ -178,8 +196,11 @@ export class Gmail {
       this.token = null;
       return this.get(path, attempt + 1);
     }
-    if (problem.kind === 'busy' && attempt < 4) {
-      await new Promise(r => setTimeout(r, 1000 * 2 ** attempt));
+    if (problem.kind === 'busy' && this.limitWaits < gmailTiming.limitWaits) {
+      this.limitWaits++;
+      gmailLog(`waiting ${Math.round(gmailTiming.limitWait / 1000)}s for Gmail's per-minute limit`);
+      this.onWait?.(Math.round(gmailTiming.limitWait / 1000));
+      await sleep(gmailTiming.limitWait);
       return this.get(path, attempt + 1);
     }
     if (problem.kind === 'scope') throw new NeedsSignIn(problem.message);

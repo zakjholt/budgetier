@@ -7,8 +7,8 @@ import { useNavigate } from 'react-router';
 import { Banner, Button, Empty, Header, ListRow, Money, Screen, Section } from '../ui/kit';
 import { ActionSheet, Sheet } from '../ui/Sheet';
 
-import { checkReceipts, connectGmail, disconnectGmail, transactionsAround } from './check';
-import type { CheckResult } from './check';
+import { checkReceipts, connectGmail, disconnectGmail, onCheckProgress, transactionsAround } from './check';
+import type { CheckProgress, CheckResult } from './check';
 import { clearGmailLog, gmailAvailable, gmailLogEntries, subscribeGmailLog } from './gmail';
 import { candidatesFor } from './match';
 import type { MatchTx } from './match';
@@ -45,6 +45,12 @@ export function ReceiptsScreen() {
   const [result, setResult] = useState<CheckResult | null>(null);
   const [picking, setPicking] = useState<{ receipt: Receipt; txs: MatchTx[] } | null>(null);
   const [menu, setMenu] = useState<Receipt | null>(null);
+  const [progress, setProgress] = useState<CheckProgress | null>(null);
+
+  useEffect(() => {
+    onCheckProgress(setProgress);
+    return () => onCheckProgress(null);
+  }, []);
 
   const reload = useCallback(async () => {
     const loaded = await loadLinks();
@@ -102,7 +108,18 @@ export function ReceiptsScreen() {
               }
               testId="gmail-account"
             />
-            <ListRow icon="sync" title={busy === 'check' ? t('Checking…') : t('Check now')} onClick={() => void run('check')} testId="check-receipts" />
+            <ListRow icon="sync" title={busy === 'check' ? t('Checking…') : t('Check now')}
+              subtitle={
+                progress
+                  ? progress.waiting
+                    ? t('Read {{read}} of {{total}}. Gmail limits reads per minute, so waiting {{seconds}} seconds…', {
+                        read: progress.read,
+                        total: progress.total,
+                        seconds: progress.waiting,
+                      })
+                    : t('Read {{read}} of {{total}} emails', progress)
+                  : undefined
+              } onClick={() => void run('check')} testId="check-receipts" />
             <ListRow icon="logout" title={t('Disconnect Gmail')} danger onClick={disconnectGmail} testId="disconnect-gmail" />
           </>
         ) : (

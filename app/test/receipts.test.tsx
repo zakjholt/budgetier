@@ -8,7 +8,7 @@ import { q } from '@actual-app/core/shared/query';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { setTokenProvider } from '../src/receipts/gmail';
+import { gmailTiming, setTokenProvider } from '../src/receipts/gmail';
 import { localDay } from '../src/receipts/parse';
 import { loadState } from '../src/receipts/store';
 
@@ -46,6 +46,8 @@ const inbox = [
 
 // Set to make Gmail refuse searches the way it does for a metadata-only token.
 let refuseSearch = false;
+// Set to make Gmail answer this many email reads with its per-minute limit.
+let limitReads = 0;
 
 function gmailStandIn(input: RequestInfo | URL, init?: RequestInit) {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -67,6 +69,22 @@ function gmailStandIn(input: RequestInfo | URL, init?: RequestInit) {
   const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
   if (url.pathname.endsWith('/profile')) return json({ emailAddress: 'someone@example.com' });
   if (url.pathname.endsWith('/messages')) return json({ messages: inbox.map(m => ({ id: m.id })) });
+  if (limitReads > 0) {
+    limitReads--;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 403,
+            message: "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'",
+            errors: [{ reason: 'rateLimitExceeded' }],
+            status: 'PERMISSION_DENIED',
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+  }
   const id = decodeURIComponent(url.pathname.split('/').pop()!);
   const m = inbox.find(x => x.id === id)!;
   return json({
@@ -180,6 +198,38 @@ test('link a receipt by hand, then unlink one so it stays unlinked', async () =>
   await user.click(await screen.findByTestId('check-receipts', {}, T));
   await screen.findByText(/Read 0 new emails, found 0 receipts and matched 0\./, {}, T);
   expect(await note(ids.amazon)).toMatchObject({ dismissed: true, messageId: 'g-amazon' });
+}, 240000);
+
+test('waits out Gmail\'s per-minute limit and carries on, keeping what it read', async () => {
+  const { user } = app;
+  const timing = { ...gmailTiming };
+  Object.assign(gmailTiming, { pace: 0, limitWait: 50, limitWaits: 4 });
+  inbox.push(
+    { id: 'g-limit-1', internalDate: String(daysAgo(1)), headers: { Subject: 'Your receipt', From: 'Shop <r@shop.example>' }, html: '<p>Total $3.00</p>' },
+    { id: 'g-limit-2', internalDate: String(daysAgo(1)), headers: { Subject: 'Your receipt', From: 'Shop <r@shop.example>' }, html: '<p>Total $4.00</p>' },
+  );
+  try {
+    window.location.hash = '#/receipts';
+    // Once: it waits and reads both.
+    limitReads = 1;
+    await user.click(await screen.findByTestId('check-receipts', {}, T));
+    await screen.findByText(/Read 2 new emails/, {}, T);
+    expect((await screen.findByTestId('gmail-log', {}, T)).textContent).toMatch(/waiting 0s for Gmail's per-minute limit/);
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+    // Every time: it gives up after a few waits, and says so.
+    inbox.push({ id: 'g-limit-3', internalDate: String(daysAgo(1)), headers: { Subject: 'Your receipt', From: 'Shop <r@shop.example>' }, html: '<p>Total $5.00</p>' });
+    limitReads = 100;
+    await user.click(screen.getByTestId('check-receipts'));
+    await screen.findByText(/still limiting how fast the app can read/, {}, T);
+    // Next time it's fine, and it reads only the email it didn't get to.
+    limitReads = 0;
+    await user.click(screen.getByTestId('check-receipts'));
+    await screen.findByText(/Read 1 new emails/, {}, T);
+  } finally {
+    limitReads = 0;
+    Object.assign(gmailTiming, timing);
+  }
 }, 240000);
 
 test('a refused Gmail search shows what Google said, ready to copy', async () => {
