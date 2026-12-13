@@ -1,4 +1,5 @@
-# Builds the Android app on every push to main and publishes the APK as a
+# Builds the Android app (and an unsigned iPhone .ipa) on every push to main
+# and publishes them as a
 # GitHub release (v0.1.<build number>), so Obtainium can install and update it.
 #
 # Signing: add these repository secrets so every build is signed with the same
@@ -119,3 +120,76 @@ jobs:
           generate_release_notes: true
           body_path: out/notes.md
           files: out/Budgetier-${{ env.VERSION }}.apk
+
+  # An unsigned iPhone build (.ipa) on the same release, for sideloading with
+  # SideStore or AltStore, which sign it on the phone with a free Apple ID.
+  ipa:
+    needs: apk
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache Actual checkout and packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/actual
+            ~/.yarn/berry/cache
+          key: actual-macos-${{ hashFiles('ACTUAL_COMMIT') }}-v1
+
+      - name: Fetch and build Actual's engine
+        run: npm run setup
+
+      - name: Build the phone web app
+        run: npm run build:mobile
+
+      - name: Copy it into the iOS project
+        working-directory: mobile
+        run: |
+          node bin/stage-www.mjs
+          ../node_modules/.bin/cap sync ios
+
+      - name: Build the app without signing
+        working-directory: mobile/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            | tail -n 40
+
+      - name: Package the .ipa
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" out
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Budgetier-$VERSION.ipa" Payload)
+          ls -l out
+
+      - name: Add it to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          files: out/Budgetier-${{ env.VERSION }}.ipa

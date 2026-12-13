@@ -1,4 +1,5 @@
-# Builds the iPhone app on every push to main and uploads it to TestFlight.
+# Builds the iPhone app and uploads it to TestFlight. It only runs when started
+# from the Actions tab, since it needs a paid Apple Developer membership.
 # The build number is the workflow run number and the version is
 # 0.1.<run number>, so each upload is newer than the last.
 #
@@ -13,9 +14,6 @@
 name: iOS TestFlight
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 concurrency:
