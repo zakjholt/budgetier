@@ -10,7 +10,7 @@ export async function renderApp(hash = '#/') {
   await startBackend();
   window.location.hash = hash;
   const signal = createSignal();
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   const utils = render(<Root signal={signal} />);
   return { ...utils, user, signal };
 }

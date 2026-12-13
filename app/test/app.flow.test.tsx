@@ -3,7 +3,7 @@
 import { renderApp, screen, waitFor, within } from './harness/render';
 
 test('demo budget: budget, accounts, register and a new transaction', async () => {
-  const { user } = await renderApp();
+  const { user, unmount } = await renderApp();
 
   // Signed in to the test server already, so the file list shows.
   const files = await screen.findByTestId('budget-files', {}, { timeout: 30000 });
@@ -36,4 +36,5 @@ test('demo budget: budget, accounts, register and a new transaction', async () =
 
   await screen.findByTestId('register');
   await waitFor(() => expect(screen.getByTestId('register-balance').textContent).not.toBe(balanceBefore), { timeout: 30000 });
+  unmount();
 }, 240000);

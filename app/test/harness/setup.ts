@@ -1,4 +1,7 @@
 import '@testing-library/jest-dom/vitest';
+
+// Tests share one rendered app per file and clean up themselves.
+process.env.RTL_SKIP_AUTO_CLEANUP = 'true';
 import type { ReactNode } from 'react';
 
 type Size = { height: number; width: number };

@@ -570,18 +570,24 @@ function Editor({
                   onClick={() => pickCategory(child)}
                 />
                 <AmountField compact value={child.amount} sign={sign} onChange={amount => update(child, 'amount', amount)} testId={`split-amount-${i}`} />
-                <IconButton icon="trash" label={t('Remove split line')} onClick={() => removeSplitLine(child.id)} />
+                {child.amount === 0 && remaining !== 0 ? (
+                  <IconButton icon="arrowDown" label={t('Fill remaining amount')} onClick={() => update(child, 'amount', remaining)} data-testid={`split-fill-${i}`} />
+                ) : (
+                  <IconButton icon="trash" label={t('Remove split line')} onClick={() => removeSplitLine(child.id)} />
+                )}
               </div>
             ))}
             <Button
               variant="ghost"
               icon="plus"
               onClick={() =>
-                setTransactions(prev =>
-                  children.length === 0
-                    ? splitTransaction(prev, parent.id, makeEmptySplitSubtransactions).data
-                    : addSplitTransaction(prev, parent.id).data,
-                )
+                setTransactions(prev => {
+                  if (children.length === 0) return splitTransaction(prev, parent.id, makeEmptySplitSubtransactions).data;
+                  // A new line starts with whatever is left to assign.
+                  const next = addSplitTransaction(prev, parent.id).data;
+                  const added = next.find(x => x.is_child && x.parent_id === parent.id && !prev.some(p => p.id === x.id));
+                  return added && remaining !== 0 ? updateTransaction(next, { ...added, amount: remaining }).data : next;
+                })
               }
               data-testid="add-split"
             >
