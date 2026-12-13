@@ -39,6 +39,15 @@ async function noDialogs() {
   await waitFor(() => expect((app.signal.store.getState() as { modals: { modalStack: unknown[] } }).modals.modalStack).toHaveLength(0), T);
 }
 
+// Actual's balance sheets stay open after some actions; close them all.
+async function closeAll() {
+  const stack = () => (app.signal.store.getState() as { modals: { modalStack: unknown[] } }).modals.modalStack;
+  await act(async () => {
+    while (stack().length) app.signal.store.dispatch(closeModal());
+  });
+  await noDialogs();
+}
+
 async function tapInSheet(name: RegExp | string) {
   await app.user.click(await screen.findByRole('button', { name }, T));
 }
@@ -144,4 +153,45 @@ test('switch to tracking budget and back', async () => {
   await screen.findByRole('button', { name: /switch to tracking budgeting/i }, { timeout: 60000 });
   await go('#/budget');
   await screen.findByTestId('to-budget', {}, T);
+}, 240000);
+
+test('cover overspending from another category, then turn on rollover', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  const { data } = await aqlQuery(q('categories').filter({ name: 'Coffee' }).select('id'));
+  const coffee = (data as { id: string }[])[0].id;
+
+  // Overspend Coffee by budgeting it below zero: its balance goes to -20.
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -3000 }));
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(0), T);
+  const owed = -num(cell('Coffee', 'balance'));
+  const foodBefore = num(cell('Food', 'balance'));
+
+  await noDialogs();
+  await user.click(cell('Coffee', 'balance'));
+  await tapInSheet(/cover overspending/i);
+  // Actual's cover sheet opens its category picker for "From" right away.
+  await screen.findByText(/cover this amount/i, {}, T);
+  const options = await screen.findAllByRole('option', {}, T);
+  await user.click(options.find(o => /^\s*Food\b/.test(o.textContent ?? ''))!);
+  const transfer = await screen.findAllByRole('button', { name: 'Transfer' }, T);
+  await user.click(transfer[transfer.length - 1]);
+
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
+  await waitFor(() => expect(num(cell('Food', 'balance'))).toBeCloseTo(foodBefore - owed, 2), T);
+
+  // Rollover overspending flips to its "remove" form once it is on.
+  await closeAll();
+  await user.click(cell('Coffee', 'balance'));
+  await tapInSheet(/^rollover overspending/i);
+  await closeAll();
+  await user.click(cell('Coffee', 'balance'));
+  await screen.findByRole('button', { name: /remove overspending rollover/i }, T);
+  await tapInSheet(/remove overspending rollover/i);
+  await closeAll();
+  await user.click(cell('Coffee', 'balance'));
+  await screen.findByRole('button', { name: /^rollover overspending/i }, T);
 }, 240000);

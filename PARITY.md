@@ -27,18 +27,18 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Edit budgeted amount (`features.test`, `budget.test`). Typed digits fill from the cents, as in Actual's own phone app
 - [x] Month menu: set to zero, 3-month average (`budget.test`). Copy last month, 6 and 12-month average and budget automations are in the same menu, not each tested
 - [x] Move money between categories (`budget.test`)
-- [~] Cover overspending, rollover, hold for next month, reset hold: in the balance and To budget sheets; not tested
+- [~] Cover overspending, rollover, hold for next month, reset hold: in the balance and To budget sheets; cover and rollover tested (`budget.test`), hold not tested
 - [x] Category transactions for the month (`features.test`)
 - [~] Budget automations (goal templates): opens Actual's editor when the feature is on; not tested
 - [~] Notes on months, groups and categories: opens Actual's notes editor; not tested
 - [x] Categories: add, hide, show hidden (`budget.test`)
 - [~] Rename and delete categories and groups, add a group: Actual's sheets; not tested
-- [ ] Drag to reorder categories, groups and accounts
+- [x] Drag to reorder categories (within and across groups), groups and accounts, from More (`reorder.test`)
 
 ## Accounts and transactions
 - [x] Accounts list: on budget, off budget, closed, net worth (`app.flow.test`, `accounts.test`)
 - [x] Add a local account with a starting balance (`accounts.test`, `sync.test`)
-- [~] Rename, notes, close (moving the balance), reopen, delete an account: Actual's sheets; not tested
+- [~] Rename, notes, close (moving the balance), reopen, delete an account: Actual's sheets; close and reopen tested (`accounts.test`), the rest not tested
 - [x] Register: running balance, cleared and reconciled, upcoming scheduled transactions, all / on budget / off budget (`features.test`, `accounts.test`, `automation.test`)
 - [x] Add, edit, duplicate, delete a transaction (`app.flow.test`, `files.test`, `accounts.test`)
 - [x] Category picker and transfers between accounts (`features.test`)
@@ -52,9 +52,9 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 
 ## Automation
 - [x] Rules fill in a new transaction as it is entered (`automation.test`)
-- [~] Rules list and editor: Actual's pages; open from More (`features.test`)
+- [x] Rules list and editor: Actual's pages; a payee rule is made and saved (`actual-pages.test`)
 - [x] Upcoming schedules show in the register and can be posted from there (`automation.test`). Skip and complete are in the same menu
-- [~] Schedules list and editor: Actual's pages; open from More (`features.test`)
+- [x] Schedules list and editor: Actual's pages; a monthly schedule is made and saved (`actual-pages.test`)
 - [~] Payees (rename, merge, delete, payee rules), tags: Actual's pages; the payee list opens (`features.test`)
 
 ## Bank sync
@@ -63,18 +63,18 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 ## Reports
 - [x] Overview: net worth, cash flow, spending and income averages, age of money, over 3, 6 or 12 months (`features.test`)
 - [~] Dashboards and full reports (net worth, cash flow, spending, summary, calendar, custom): Actual's pages; linked, not tested
-- [ ] Edit dashboards on the phone (Actual's own dashboard editing is desktop-only)
+- [x] Edit dashboards on the phone: add, rename, delete and reorder pages; add, remove and reorder cards. Cards keep their size and are packed left to right, so the desktop grid layout is rearranged (`dashboards.test`)
 
 ## Import and export
 - [x] Import transactions from QIF and OFX (`files.test`)
 - [~] Import from CSV (column mapping) and CAMT.053: same import screen; not tested
 - [~] Import a YNAB4, nYNAB or Actual budget: Actual's import screens; not tested
 - [x] Export budget as a zip (`files.test`)
-- [ ] Export transactions as CSV
+- [x] Export an account's transactions as CSV, as filtered or searched (`files.test`)
 
 ## Settings and phone
 - [x] Privacy mode (hide amounts) (`files.test`)
-- [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; not tested
+- [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; number and date format tested (`actual-pages.test`), the rest not tested. Signal's own register shows dates in fixed friendly forms
 - [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. Web build copies in with `cap sync`; not compiled here (no Xcode or Android SDK)
 
 ## Known issues

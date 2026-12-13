@@ -34,6 +34,12 @@ cd mobile && npm run sync:android    # or sync:ios; copies it into the native pr
 npm run open:android                 # Android Studio (or open:ios for Xcode, after `pod install` in mobile/ios/App)
 ```
 
+#### Android releases
+
+Every push to `main` builds an Android APK in GitHub Actions (`.github/workflows/android-release.yml`) and publishes it as a release tagged `v0.1.<run>`. To install and update it with Obtainium, add this repository's URL as an app source.
+
+Releases are signed with your own key when these repository secrets are set: `ANDROID_KEYSTORE_BASE64` (the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. Without them each build gets a throwaway key, so Android will refuse to update over the previous install.
+
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `npm run setup` again.
 
 ### Tests

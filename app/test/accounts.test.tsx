@@ -167,3 +167,35 @@ test('select several transactions and delete them', async () => {
   await waitFor(async () => expect((await txs(id)).length).toBe(countBefore - 2), T);
   await waitFor(() => expect(screen.queryByTestId('bulk-bar')).toBeNull(), T);
 }, 240000);
+
+test('close an empty account from its menu, then reopen it', async () => {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const id = (await send('account-create', { name: 'Signal Old Savings', balance: 0 })) as unknown as string;
+  // Actual deletes an account with no transactions instead of closing it, so
+  // give it two that cancel out: the balance stays 0 and no transfer is needed.
+  await send('transactions-batch-update', {
+    added: [1000, -1000].map(amount => ({ id: crypto.randomUUID(), account: id, amount, date: '2026-12-01' })),
+  } as never);
+  const closed = async () =>
+    ((await aqlQuery(q('accounts').filter({ id }).select('closed'))) as { data: Array<{ closed: boolean | number }> }).data[0]?.closed;
+  const menu = async (item: string) => {
+    // Tapping the account's name opens Actual's account menu.
+    await app.user.click(await screen.findByTestId('account-title', {}, T));
+    await app.user.click(await screen.findByRole('button', { name: item }, T));
+  };
+
+  await go(`#/accounts/${id}`);
+  await screen.findByTestId('register', {}, T);
+  await waitFor(() => expect(screen.getByTestId('account-title').textContent).toMatch(/Signal Old Savings/), T);
+  await menu('Close account');
+  const confirm = await screen.findAllByRole('button', { name: 'Close Account' }, T);
+  await app.user.click(confirm[confirm.length - 1]);
+  await waitFor(async () => expect(!!(await closed())).toBe(true), T);
+  app.signal.store.dispatch(closeModal());
+
+  await go('#/accounts');
+  await go(`#/accounts/${id}`);
+  await screen.findByText(/Closed: Signal Old Savings/, {}, T);
+  await menu('Reopen account');
+  await waitFor(async () => expect(!!(await closed())).toBe(false), T);
+}, 240000);
