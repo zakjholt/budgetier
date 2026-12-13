@@ -7,6 +7,8 @@ import react from '@vitejs/plugin-react';
 import { build, defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 
+import { forceNarrowLayout, sharedAliases } from './config/shared.mts';
+
 // The app lives in this repo's app/ folder and is linked into a pinned
 // checkout of Actual (vendor/actual/packages/signal), so it can use Actual's
 // own engine (loot-core) and data layer, built the same way as desktop Actual.
@@ -120,8 +122,9 @@ export default defineConfig(async ({ command, mode }) => {
           ? ['mobile', 'module', 'browser', 'default']
           : ['module', 'browser', 'default'],
       tsconfigPaths: true,
+      alias: sharedAliases,
     },
-    plugins: [injectShims(), react()],
+    plugins: [forceNarrowLayout(), injectShims(), react()],
     test: {
       include: ['src/**/*.test.{ts,tsx}'],
       environment: 'node',

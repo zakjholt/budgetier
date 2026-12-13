@@ -15,6 +15,7 @@ export async function startBackend() {
   if (started) return lib;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'signal-test-'));
   process.env.ACTUAL_DATA_DIR = dataDir;
+  process.env.ACTUAL_DOCUMENT_DIR = dataDir;
   await init({ dataDir, serverURL: SERVER_URL, password: SERVER_PASSWORD } as never);
   started = true;
   return lib;

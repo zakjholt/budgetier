@@ -26,3 +26,5 @@ body { overscroll-behavior: none; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: inherit; text-decoration: none; }
+/* Actual's components use their own font stack; give them Signal's. */
+:root { --font-family: var(--sans); --font-mono: var(--mono); }

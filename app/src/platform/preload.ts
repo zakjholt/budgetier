@@ -57,7 +57,7 @@ function openFileDialog({
       const filename = file.name.replace(/.*(\.[^.]*)/, 'file$1');
       const reader = new FileReader();
       reader.onload = async ev => {
-        await window.__actionsForMenu.uploadFile(
+        await (window as unknown as { __actionsForMenu: { uploadFile: (name: string, data: ArrayBuffer) => Promise<void> } }).__actionsForMenu.uploadFile(
           filename,
           ev.target!.result as ArrayBuffer,
         );

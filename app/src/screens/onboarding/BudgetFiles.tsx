@@ -1,0 +1,159 @@
+// The budget file list (desktop Actual's BudgetFileSelection): open, download,
+// create, import, delete and duplicate budgets.
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { File } from '@actual-app/core/types/file';
+
+import {
+  createBudget,
+  downloadBudget,
+  loadAllFiles,
+  loadBudget,
+} from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
+import { useServerURL } from '@actual-app/web/src/components/ServerContext';
+import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
+import { useDispatch, useSelector } from '@actual-app/web/src/redux';
+import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
+
+import { Icon } from '../../ui/icons';
+import { Button, Empty, IconButton, Label } from '../../ui/kit';
+
+import { Brand, ServerSetup } from './ServerSetup';
+
+function describe(file: File, t: (s: string) => string) {
+  switch (file.state) {
+    case 'remote':
+      return t('On the server, not on this device yet');
+    case 'synced':
+      return t('Synced');
+    case 'detached':
+      return t('Local copy, no longer linked to the server');
+    case 'broken':
+      return t('Sync problem: this file is out of step with the server');
+    case 'unknown':
+      return t('On the server, state unknown while offline');
+    default:
+      return t('On this device only');
+  }
+}
+
+function fileIcon(file: File) {
+  return file.state === 'local' || file.state === 'detached' ? 'device' : 'cloud';
+}
+
+export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
+  const { t } = useTranslation();
+  const dispatch = useDispatch();
+  const files = useSelector(state => state.budgetfiles.allFiles) ?? [];
+  const userData = useSelector(state => state.user.data);
+  const serverURL = useServerURL();
+  const [opening, setOpening] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [changingServer, setChangingServer] = useState(false);
+
+  if (changingServer) {
+    return <ServerSetup onCancel={() => setChangingServer(false)} onDone={() => setChangingServer(false)} />;
+  }
+
+  const visible = files.filter(f => !('deleted' in f && (f as { deleted?: boolean }).deleted));
+
+  async function onOpen(file: File) {
+    const key = 'id' in file && file.id ? file.id : (file as { cloudFileId: string }).cloudFileId;
+    setOpening(key);
+    try {
+      if (file.state === 'remote') {
+        await dispatch(downloadBudget({ cloudFileId: file.cloudFileId }));
+      } else {
+        await dispatch(loadBudget({ id: file.id }));
+      }
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  async function onCreate() {
+    setCreating(true);
+    await dispatch(createBudget({}));
+    setCreating(false);
+  }
+
+  function onMenu(file: File) {
+    dispatch(pushModal({ modal: { name: 'delete-budget', options: { file } } }));
+  }
+
+  return (
+    <div className="s-onboard" data-testid="budget-files">
+      <div className="s-row">
+        <Brand />
+        <div className="s-spacer" />
+        <IconButton
+          icon="sync"
+          label={t('Refresh')}
+          onClick={() => {
+            void dispatch(getUserData());
+            void dispatch(loadAllFiles());
+          }}
+        />
+        <IconButton icon="settings" label={t('File settings')} onClick={() => dispatch(pushModal({ modal: { name: 'files-settings' } }))} />
+      </div>
+      <h2>{t('Your budgets')}</h2>
+      {serverURL ? (
+        <p className="s-hint">
+          {t('Synced with')} {serverURL}
+          {userData && 'displayName' in userData && userData.displayName ? ` · ${userData.displayName}` : ''}
+        </p>
+      ) : (
+        <p className="s-hint">{t('No server: budgets stay on this device.')}</p>
+      )}
+      <div className="s-stack">
+        {visible.length === 0 && (
+          <Empty icon="file" title={t('No budgets yet')}>
+            <span>{t('Create a budget, import one from another app, or try the demo.')}</span>
+          </Empty>
+        )}
+        {visible.map(file => {
+          const key = 'id' in file && file.id ? file.id : (file as { cloudFileId: string }).cloudFileId;
+          return (
+            <div key={key} className="s-row">
+              <button type="button" className="s-filecard" onClick={() => onOpen(file)} disabled={opening != null}>
+                <Icon name={fileIcon(file)} size={20} className={file.state === 'broken' ? 't-flare' : 't-dim'} />
+                <span className="s-filecard-text">
+                  <span className="s-filecard-name">{file.name}</span>
+                  <Label>
+                    {describe(file, t)}
+                    {file.encryptKeyId ? ` · ${file.hasKey ? t('Encrypted') : t('Encrypted, key needed')}` : ''}
+                  </Label>
+                </span>
+                {opening === key ? <span className="s-spinner" style={{ width: 16, height: 16 }} /> : <Icon name="chevronRight" size={16} className="t-dim" />}
+              </button>
+              <IconButton icon="more" label={t('More for {{name}}', { name: file.name })} onClick={() => onMenu(file)} />
+            </div>
+          );
+        })}
+      </div>
+      <div className="s-stack">
+        <Button variant="primary" icon="plus" block onClick={onCreate} busy={creating}>
+          {t('Create a budget')}
+        </Button>
+        <Button icon="download" block onClick={() => dispatch(pushModal({ modal: { name: 'import' } }))}>
+          {t('Import a budget')}
+        </Button>
+        <Button variant="ghost" block onClick={onDemo}>
+          {t('Try the demo budget')}
+        </Button>
+      </div>
+      <div className="s-spacer" />
+      <div className="s-stack">
+        <Button variant="ghost" block onClick={() => setChangingServer(true)}>
+          {serverURL ? t('Change server') : t('Connect to a server')}
+        </Button>
+        {serverURL && (
+          <Button variant="ghost" block onClick={() => void dispatch(signOut())}>
+            {t('Sign out')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

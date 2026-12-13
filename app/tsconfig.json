@@ -8,11 +8,25 @@
     "allowJs": true,
     "checkJs": false,
     "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "experimentalDecorators": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": false,
+    "strictFunctionTypes": true,
+    "noFallthroughCasesInSwitch": true,
     "noEmit": true,
-    "types": ["vite/client", "vitest/globals"]
+    "types": ["vite/client", "vitest/globals"],
+    "paths": {
+      "#actual-theme-source/*": ["../vendor/actual/packages/component-library/src/themes/source/*"],
+      "hyperformula/typings/*": ["../vendor/actual/node_modules/hyperformula/typings/*"]
+    }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "test/**/*.ts",
+    "test/**/*.tsx",
+    "../vendor/actual/packages/loot-core/typings/*.ts"
+  ]
 }

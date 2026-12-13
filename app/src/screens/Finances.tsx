@@ -1,0 +1,141 @@
+// The open budget: five tabs (Budget, Accounts, Add, Reports, More) built in
+// Signal's design, plus Actual's own phone screens for the long tail of
+// features (rules, schedules, payees, tags, bank sync, settings, report
+// editors), shown in Signal's colours.
+import { useEffect, useRef } from 'react';
+import type { ReactNode } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
+import { useTranslation } from 'react-i18next';
+import { Navigate, NavLink, Route, Routes, useHref, useLocation, useNavigate } from 'react-router';
+
+import * as undo from '@actual-app/core/platform/client/undo';
+
+import { sync } from '@actual-app/web/src/app/appSlice';
+import { FeatureErrorFallback } from '@actual-app/web/src/components/FeatureErrorFallback';
+import { MobilePageHeaderProvider, MobilePageHeaderSlot } from '@actual-app/web/src/components/Page';
+import { useAutomaticBankSync } from '@actual-app/web/src/hooks/useAutomaticBankSync';
+import { ScrollProvider } from '@actual-app/web/src/hooks/useScrollListener';
+import { useTemplateMigration } from '@actual-app/web/src/hooks/useTemplateMigration';
+import { useDispatch } from '@actual-app/web/src/redux';
+
+import { Icon } from '../ui/icons';
+import type { IconName } from '../ui/icons';
+
+import { AccountScreen } from './accounts/AccountScreen';
+import { AccountsScreen } from './accounts/AccountsScreen';
+import { ActualRoutes } from './actual/ActualRoutes';
+import { BudgetScreen } from './budget/BudgetScreen';
+import { MoreScreen } from './more/MoreScreen';
+import { ReportsScreen } from './reports/ReportsScreen';
+import { TransactionScreen } from './transaction/TransactionScreen';
+
+function UndoUrl() {
+  const location = useLocation();
+  const href = useHref(location);
+  useEffect(() => {
+    undo.setUndoState('url', href);
+  }, [href]);
+  return null;
+}
+
+const tabs: Array<{ to: string; label: string; icon: IconName; match: RegExp }> = [
+  { to: '/budget', label: 'Budget', icon: 'budget', match: /^\/(budget|categories)/ },
+  { to: '/accounts', label: 'Accounts', icon: 'accounts', match: /^\/accounts/ },
+  { to: '/transactions/new', label: 'Add', icon: 'plus', match: /^\/transactions\/new/ },
+  { to: '/reports', label: 'Reports', icon: 'reports', match: /^\/reports/ },
+  {
+    to: '/more',
+    label: 'More',
+    icon: 'more',
+    match: /^\/(more|settings|rules|schedules|payees|tags|bank-sync|notifications|user-)/,
+  },
+];
+
+export function TabBar() {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <nav className="s-tabbar" aria-label={t('Main')}>
+      {tabs.map(tab => {
+        const active = tab.match.test(location.pathname);
+        if (tab.icon === 'plus') {
+          return (
+            <button
+              key={tab.to}
+              type="button"
+              className="s-tab s-tab-add"
+              onClick={() => {
+                const account = location.pathname.match(/^\/accounts\/([^/]+)/)?.[1];
+                const category = location.pathname.match(/^\/categories\/([^/]+)/)?.[1];
+                const params = new URLSearchParams();
+                if (account && !['onbudget', 'offbudget', 'uncategorized', 'closed'].includes(account)) params.set('account', account);
+                if (category && category !== 'uncategorized') params.set('category', category);
+                navigate(`/transactions/new${params.size ? `?${params}` : ''}`);
+              }}
+            >
+              <span className="s-tab-add-icon">
+                <Icon name="plus" size={20} />
+              </span>
+              {t(tab.label)}
+            </button>
+          );
+        }
+        return (
+          <NavLink key={tab.to} to={tab.to} className="s-tab" aria-current={active ? 'page' : undefined}>
+            <Icon name={tab.icon} size={22} />
+            {t(tab.label)}
+          </NavLink>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Guard({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  return (
+    <ErrorBoundary FallbackComponent={FeatureErrorFallback} resetKeys={[location.pathname]}>
+      {children}
+    </ErrorBoundary>
+  );
+}
+
+export function Finances() {
+  const dispatch = useDispatch();
+  const location = useLocation();
+  const scrollableRef = useRef<HTMLDivElement>(null);
+
+  useAutomaticBankSync();
+  useTemplateMigration();
+
+  useEffect(() => {
+    // Sync once the budget is open, as desktop Actual does.
+    const timer = setTimeout(() => void dispatch(sync()), 100);
+    return () => clearTimeout(timer);
+  }, [dispatch]);
+
+  const hideTabs = /^\/transactions\//.test(location.pathname);
+
+  return (
+    <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
+      <MobilePageHeaderProvider>
+        <UndoUrl />
+        <div className="s-app-body" ref={scrollableRef}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/budget" replace />} />
+            <Route path="/budget" element={<Guard><BudgetScreen /></Guard>} />
+            <Route path="/accounts" element={<Guard><AccountsScreen /></Guard>} />
+            <Route path="/accounts/:id" element={<Guard><AccountScreen /></Guard>} />
+            <Route path="/categories/:id" element={<Guard><AccountScreen /></Guard>} />
+            <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
+            <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
+            <Route path="/more" element={<Guard><MoreScreen /></Guard>} />
+            <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
+          </Routes>
+        </div>
+        {!hideTabs && <TabBar />}
+      </MobilePageHeaderProvider>
+    </ScrollProvider>
+  );
+}

@@ -1,0 +1,37 @@
+// Settings shared by the app build (vite.config.mts) and the tests
+// (vitest.config.mts).
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import type { Alias, Plugin } from 'vite';
+
+export const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const vendorDir = path.resolve(appDir, '../vendor/actual');
+export const packagesDir = path.join(vendorDir, 'packages');
+
+export const sharedAliases: Alias[] = [
+  {
+    find: /^#actual-theme-source\/(.*)$/,
+    replacement: path.join(packagesDir, 'component-library/src/themes/source/$1'),
+  },
+];
+
+// Signal is a phone app. Actual's components pick their narrow (phone)
+// layout from the window width; this makes them always use it, so a tablet
+// or a desktop preview still shows the phone screens.
+export function forceNarrowLayout(): Plugin {
+  const target = path.join(packagesDir, 'component-library/src/hooks/useResponsive.ts');
+  const replacement = path.join(appDir, 'src/platform/useResponsive.ts');
+  return {
+    name: 'signal-force-narrow-layout',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (!/useResponsive$/.test(source)) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved && path.resolve(resolved.id.split('?')[0]) === target) {
+        return replacement;
+      }
+      return null;
+    },
+  };
+}

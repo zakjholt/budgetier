@@ -1,4 +1,18 @@
 import '@testing-library/jest-dom/vitest';
+import type { ReactNode } from 'react';
+
+type Size = { height: number; width: number };
+vi.mock('react-virtualized-auto-sizer', () => {
+  const AutoSizer = (props: { renderProp?: (s: Size) => ReactNode; children?: (s: Size) => ReactNode }) => {
+    const render = props.renderProp ?? props.children;
+    return render ? render({ height: 1000, width: 400 }) : null;
+  };
+  return { AutoSizer, default: AutoSizer };
+});
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+}
 
 (globalThis as any).IS_TESTING = false;
 (globalThis as any).Actual = {
@@ -44,7 +58,7 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const buf = ArrayBuffer.isView(view)
       ? Buffer.from(view.buffer, view.byteOffset, view.byteLength)
       : Buffer.from(new Uint8Array(view as ArrayBuffer));
-    init = { ...init, body: buf };
+    init = { ...init, body: buf as unknown as BodyInit };
   }
   if (init?.headers && !(init.headers instanceof Headers) && !Array.isArray(init.headers)) {
     // Node's fetch computes Content-Length itself and rejects a wrong one.

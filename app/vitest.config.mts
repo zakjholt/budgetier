@@ -8,14 +8,17 @@ import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
+import { forceNarrowLayout, sharedAliases, vendorDir } from './config/shared.mts';
+
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const harness = path.join(appDir, 'test/harness');
 
 export default defineConfig({
-  plugins: [peggyLoader(), react()],
+  plugins: [forceNarrowLayout(), peggyLoader(), react()],
   resolve: {
     conditions: ['electron', 'module', 'node', 'development'],
     alias: [
+      ...sharedAliases,
       { find: /^#platform\/server\/connection$/, replacement: path.join(harness, 'server-connection.ts') },
       { find: /^#platform\/client\/connection$/, replacement: path.join(harness, 'client-connection.ts') },
       {
@@ -24,6 +27,7 @@ export default defineConfig({
       },
     ],
   },
+  server: { fs: { strict: false, allow: [appDir, vendorDir] } },
   ssr: {
     resolve: { conditions: ['electron', 'module', 'node', 'development'] },
   },
