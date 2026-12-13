@@ -103,6 +103,32 @@ NEWFILEUID:NONE
   }, T);
 }, 240000);
 
+test('export the transactions the register shows as CSV', async () => {
+  let saved: { data: string; name: string } | null = null;
+  (window.Actual as { saveFile: unknown }).saveFile = async (data: string, name: string) => {
+    saved = { data, name };
+  };
+  const account = await accountId('Bank of America');
+  await go(`#/accounts/${account}`);
+  await screen.findByTestId('register', {}, T);
+  // Search first: the export holds what the register shows, as on desktop.
+  await app.user.click(screen.getByRole('button', { name: 'Search' }));
+  await app.user.type(screen.getByRole('searchbox', { name: 'Search transactions' }), 'Ofx');
+  await waitFor(() => expect(screen.getAllByText('Ofx Hardware').length).toBeGreaterThan(0), T);
+  await app.user.click(screen.getByRole('button', { name: 'More options' }));
+  await app.user.click(await screen.findByRole('button', { name: 'Export transactions' }, T));
+  await waitFor(() => expect(saved).not.toBeNull(), { timeout: 60000 });
+  const { data, name } = saved!;
+  expect(name).toBe('Bank-of-America.csv');
+  const lines = String(data).trim().split(/\r?\n/);
+  expect(lines[0]).toMatch(/Account.*Date.*Payee.*Amount/);
+  expect(lines).toHaveLength(3);
+  expect(String(data)).toContain('Ofx Hardware');
+  expect(String(data)).toMatch(/,-61\.2(0)?(,|\r?\n|$)/);
+  expect(String(data)).toContain('Ofx Refund');
+  expect(String(data)).not.toContain('Qif Bakery');
+}, 240000);
+
 test('export the budget as a zip', async () => {
   let saved: { data: Uint8Array; name: string } | null = null;
   (window.Actual as { saveFile: unknown }).saveFile = async (data: Uint8Array, name: string) => {

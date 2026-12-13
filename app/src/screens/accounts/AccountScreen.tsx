@@ -61,6 +61,7 @@ import {
   openAccountCloseModal,
   pushModal,
 } from '@actual-app/web/src/modals/modalsSlice';
+import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import * as queries from '@actual-app/web/src/queries';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
@@ -552,6 +553,18 @@ function Register(props: RegisterProps) {
     );
   }, [account, dispatch, reopenAccount, startReconcile, updateAccount]);
 
+  // Exports what the register shows (search and filters included), like
+  // desktop Actual's account menu.
+  const exportTransactions = useCallback(async () => {
+    const csv = await send('transactions-export-query', { query: query.serialize() });
+    const name = (account?.name ?? title).replace(/[()]/g, '').replace(/\s+/g, '-');
+    try {
+      await window.Actual.saveFile(csv, `${name || 'transactions'}.csv`, t('Export transactions'));
+    } catch {
+      dispatch(addNotification({ notification: { type: 'error', message: t('Could not export the transactions.') } }));
+    }
+  }, [account?.name, dispatch, query, t, title]);
+
   const viewActions: SheetAction[] = [];
   if (account) {
     viewActions.push(
@@ -588,6 +601,12 @@ function Register(props: RegisterProps) {
           );
         }
       },
+    });
+    viewActions.push({
+      key: 'export',
+      label: t('Export transactions'),
+      icon: 'download',
+      onSelect: () => void exportTransactions(),
     });
     if (account.bank) {
       viewActions.push({

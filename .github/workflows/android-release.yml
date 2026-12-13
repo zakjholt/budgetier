@@ -1,0 +1,110 @@
+# Builds the Android app on every push to main and publishes the APK as a
+# GitHub release (v0.1.<build number>), so Obtainium can install and update it.
+#
+# Signing: add these repository secrets so every build is signed with the same
+# key and Obtainium can update the app in place:
+#   ANDROID_KEYSTORE_BASE64   base64 of a .jks keystore
+#   ANDROID_KEYSTORE_PASSWORD keystore password
+#   ANDROID_KEY_ALIAS         key alias
+#   ANDROID_KEY_PASSWORD      key password
+# Without them each build is signed with a new throwaway key, so installing a
+# newer build means uninstalling the old one first.
+name: Android release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+      # Actual's lockfile does not know this repo's workspace link.
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Cache Actual checkout and packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/actual
+            ~/.yarn/berry/cache
+          key: actual-${{ hashFiles('ACTUAL_COMMIT') }}-v1
+
+      - name: Fetch and build Actual's engine
+        run: npm run setup
+
+      - name: Build the phone web app
+        run: npm run build:mobile
+
+      - name: Copy it into the Android project
+        working-directory: mobile
+        run: |
+          node bin/stage-www.mjs
+          ../node_modules/.bin/cap sync android
+
+      - name: Build the APK
+        working-directory: mobile/android
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ env.VERSION }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          else
+            echo "::warning::No signing secrets set. Signing with a throwaway key; this build cannot update an earlier one in place."
+            KEYSTORE_PASSWORD=throwaway KEY_PASSWORD=throwaway KEY_ALIAS=budgetier
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Budgetier"
+          fi
+          UNSIGNED=mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir -p out
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED" out/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD \
+            --out "out/Budgetier-$VERSION.apk" out/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify "out/Budgetier-$VERSION.apk"
+          rm -f "$KEYSTORE" out/aligned.apk
+        shell: bash
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Budgetier ${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: out/Budgetier-${{ env.VERSION }}.apk
