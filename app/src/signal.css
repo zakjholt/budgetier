@@ -129,11 +129,19 @@
   background: var(--panel); border-bottom: 1px solid var(--rule); width: 100%; border-left: 0; border-right: 0; border-top: 0; color: var(--text-2); text-align: left; }
 .s-group-name { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
 .s-group .s-money { font-size: 12px; text-align: right; color: var(--text-2); }
-.s-cat { display: grid; grid-template-columns: 1fr 76px 76px 84px; gap: 4px; align-items: center; height: 44px; padding: 0 16px; border-bottom: 1px solid var(--rule); }
+.s-cat { display: grid; grid-template-columns: 1fr 76px 76px 84px; gap: 4px; align-items: center; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--rule); }
 .s-cat-hidden { opacity: .5; }
 .s-cat-name { background: none; border: 0; padding: 0; text-align: left; color: var(--text); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 100%; }
 .s-cell { background: none; border: 0; padding: 0; height: 100%; display: flex; align-items: center; justify-content: flex-end; color: var(--text-2); font-size: 13px; }
 .s-cell .s-money { font-size: 13px; }
+/* A category with a goal: the budgeted amount, with the goal on a small line under it. */
+.s-cell-goal { flex-direction: column; align-items: flex-end; justify-content: center; gap: 1px; padding: 6px 0; }
+.s-cell-amt { display: flex; justify-content: flex-end; width: 100%; color: inherit; }
+.s-goal { display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px; font-family: var(--mono); font-size: 10px; line-height: 14px; white-space: nowrap; max-width: 100%; overflow: hidden; }
+.s-goal .s-money { font-size: 10px; color: inherit; }
+.s-goal-fill { min-height: 22px; margin: -4px 0; }
+.s-goal-fill:active { opacity: .6; }
+.s-goal-prio { margin-left: 2px; padding: 0 3px; border-radius: 3px; background: var(--panel-2); color: var(--dim); font-size: 9px; }
 .s-cell-input { width: 100%; height: 32px; text-align: right; font-family: var(--mono); font-size: 13px; background: var(--panel-2); border: 1px solid var(--volt);
   border-radius: 6px; color: var(--text); padding: 0 6px; outline: none; }
 .s-balance { display: inline-flex; justify-content: flex-end; padding: 3px 7px; border-radius: 6px; font-size: 13px; max-width: 100%; }

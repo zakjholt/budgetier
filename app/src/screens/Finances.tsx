@@ -15,7 +15,6 @@ import { FeatureErrorFallback } from '@actual-app/web/src/components/FeatureErro
 import { MobilePageHeaderProvider, MobilePageHeaderSlot } from '@actual-app/web/src/components/Page';
 import { useAutomaticBankSync } from '@actual-app/web/src/hooks/useAutomaticBankSync';
 import { ScrollProvider } from '@actual-app/web/src/hooks/useScrollListener';
-import { useTemplateMigration } from '@actual-app/web/src/hooks/useTemplateMigration';
 import { useDispatch } from '@actual-app/web/src/redux';
 
 import { haptic } from '../ui/haptics';
@@ -151,7 +150,9 @@ export function Finances() {
   const scrollableRef = useRef<HTMLDivElement>(null);
 
   useAutomaticBankSync();
-  useTemplateMigration();
+  // Templates stay where Zak keeps them. Desktop Actual moves note templates
+  // into budget automations when goals are turned on; Budgetier leaves that
+  // to desktop, so an older desktop or web app never loses sight of them.
   useReceiptAutoCheck();
 
   useEffect(() => {

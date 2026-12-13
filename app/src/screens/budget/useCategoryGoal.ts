@@ -1,0 +1,85 @@
+import { useEffect, useMemo, useState } from 'react';
+
+import { send } from '@actual-app/core/platform/client/connection';
+import type { CategoryEntity } from '@actual-app/core/types/models';
+
+import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
+import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
+
+import type { BudgetType } from './useBudgetMenus';
+
+export type CategoryGoal = {
+  /** The amount the category's templates aim for this month. */
+  goal: number;
+  /** A long-term goal is measured against the balance, not this month's budget. */
+  long: boolean;
+  /** The lowest template priority above 0, or null when none is set. */
+  priority: number | null;
+};
+
+type Template = { directive?: string; priority?: number | null };
+
+function parseTemplates(goalDef: string | undefined | null): Template[] {
+  if (!goalDef) return [];
+  try {
+    const parsed = JSON.parse(goalDef);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * A category's goal for the month, read the way desktop Actual reads it: the
+ * goal the templates last stored for that month, or, when they haven't run for
+ * it yet, a read-only projection by Actual's own template engine. Nothing here
+ * writes to the budget or touches the templates themselves.
+ */
+export function useCategoryGoal(
+  category: CategoryEntity,
+  month: string,
+  budgetType: BudgetType,
+  enabled: boolean,
+  budgeted: number,
+): CategoryGoal | null {
+  const b = budgetType === 'envelope' ? envelopeBudget : trackingBudget;
+  const sheetGoal = useSheetValue(b.catGoal(category.id) as never) as number | null;
+  const sheetLong = useSheetValue(b.catLongGoal(category.id) as never) as number | null;
+
+  const goalDef = (category as { goal_def?: string | null }).goal_def ?? null;
+  const templates = useMemo(() => parseTemplates(goalDef), [goalDef]);
+  const priority = useMemo(() => {
+    const levels = templates
+      .filter(tpl => tpl.directive === 'template' && typeof tpl.priority === 'number' && tpl.priority > 0)
+      .map(tpl => tpl.priority as number);
+    return levels.length ? Math.min(...levels) : null;
+  }, [templates]);
+
+  const active = enabled && templates.length > 0 && !(category.is_income && budgetType === 'envelope');
+  const needsProjection = active && sheetGoal == null;
+  const [projected, setProjected] = useState<{ key: string; goal: number | null; long: boolean } | null>(null);
+  const key = `${month}|${category.id}|${goalDef}|${budgeted}`;
+
+  useEffect(() => {
+    if (!needsProjection) return;
+    let cancelled = false;
+    send('budget/dry-run-category-template' as never, { month, categoryId: category.id, templates } as never)
+      .then((result: unknown) => {
+        const r = result as { goal: number | null; longGoal: boolean } | null;
+        if (!cancelled) setProjected({ key, goal: r?.goal ?? null, long: !!r?.longGoal });
+      })
+      .catch(() => {
+        if (!cancelled) setProjected({ key, goal: null, long: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsProjection, key, month, category.id, templates]);
+
+  if (!active) return null;
+  if (sheetGoal != null) return { goal: sheetGoal, long: sheetLong === 1, priority };
+  if (projected && projected.key === key && projected.goal != null) {
+    return { goal: projected.goal, long: projected.long, priority };
+  }
+  return null;
+}

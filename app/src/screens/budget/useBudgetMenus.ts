@@ -360,10 +360,22 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     [budgetAction, byId, dispatch, format.currency.code, month, showUndoNotification, t],
   );
 
+  // Fills one category with Actual's own template engine, the same call as
+  // desktop's "Apply budget template", so priorities and limits behave alike.
+  const fillGoal = useCallback(
+    (category: CategoryEntity) => {
+      budgetAction(month, 'apply-single-category-template', { category: category.id });
+      showUndoNotification({ message: t('Filled {{name}} from its goal.', { name: category.name }) });
+    },
+    [budgetAction, month, showUndoNotification, t],
+  );
+
   return {
     groups,
     categories,
     showHidden: !!showHidden,
+    goalsEnabled: !!goalTemplatesEnabled,
+    fillGoal,
     budgetAction,
     openGroupMenu,
     openCategoryMenu,
