@@ -3,73 +3,87 @@
 Target: everything desktop Actual (26.12) does, on a phone, in the Signal style.
 
 Legend: `[x]` built and tested · `[~]` built, partly tested or with known gaps · `[ ]` not built yet.
-"Tested" means an automated test drives the Signal UI against Actual's real engine and a real sync server (see README), and checks the result against what desktop Actual's engine computes for the same budget.
+
+"Tested" means an automated test in `app/test` drives the Signal screens against Actual's real engine and a real Actual sync server. Signal runs desktop Actual's own engine (loot-core), so budget maths, rules and schedules are Actual's code, not a copy. `sync.test.tsx` and `encryption.test.tsx` also start a second device that runs desktop Actual's engine through Actual's Node API, and check that both devices show the same numbers after syncing.
+
+Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal with Signal's colours. Signal opens them; Actual's own tests cover what they do.
 
 ## Sync, files and sign-in
-- [ ] Connect to a self-hosted sync server (URL), sign in with password
-- [ ] Sign in with OpenID
-- [ ] List budgets on the server and on the device; open, download
-- [ ] Create a budget (empty), create a demo budget
-- [ ] Close, rename, delete (device / server) a budget
-- [ ] End-to-end encryption: unlock with password, enable, change key
-- [ ] Sync status, sync now, offline use, reset sync
-- [ ] Multi-user servers: budget owner and shared users (read)
+- [x] Connect to a self-hosted sync server, sign in with password; a wrong password is refused (`onboarding.test`)
+- [~] Sign in with OpenID: offered when the server has it; not tested (needs an OpenID provider)
+- [x] List budgets on the server and on the device; open, download (`onboarding.test`, `sync.test`)
+- [x] Create an empty budget or a demo budget (`onboarding.test`, `app.flow.test`)
+- [x] Close, duplicate and delete a budget from the file list (`onboarding.test`)
+- [x] End-to-end encryption: turn on in settings; desktop Actual then needs the password, and opens it with the password (`encryption.test`)
+- [~] Open an encrypted budget on a new phone: Actual's password screen; not tested from Signal
+- [x] Sync now; changes made in Signal reach desktop Actual and changes made on desktop reach Signal, with the same balances, budgets and To budget (`sync.test`)
+- [~] Offline use, reset sync: handled by Actual's engine; not tested here
+- [~] Multi-user servers: user and access pages are Actual's pages; not tested
 
 ## Budget
-- [ ] Envelope budget month view: To budget, Budgeted, Spent, Balance per category and group
-- [ ] Tracking budget month view (expected vs actual)
-- [ ] Switch budget type
-- [ ] Edit budgeted amount (keypad, math expressions)
-- [ ] Month menu: copy last month, set to zero, set to 3/6/12-month average, apply budget automations, overwrite with automations, end-of-month cleanup
-- [ ] Category menu: transfer to another category, cover overspending, carryover (rollover) toggle
-- [ ] To budget menu: hold for next month, reset hold, move to a category
-- [ ] Category transactions for the month
-- [ ] Budget automations (goal templates): show goal status, edit templates, apply
-- [ ] Notes on months, groups and categories (markdown)
-- [ ] Categories and groups: add, rename, hide, delete (with reassignment), reorder, show hidden
+- [x] Envelope month view: To budget, Budgeted, Spent, Balance per category and group (`features.test`, `budget.test`)
+- [x] Tracking month view (`budget.test`)
+- [x] Switch budget type, both ways (`budget.test`)
+- [x] Edit budgeted amount (`features.test`, `budget.test`). Typed digits fill from the cents, as in Actual's own phone app
+- [x] Month menu: set to zero, 3-month average (`budget.test`). Copy last month, 6 and 12-month average and budget automations are in the same menu, not each tested
+- [x] Move money between categories (`budget.test`)
+- [~] Cover overspending, rollover, hold for next month, reset hold: in the balance and To budget sheets; not tested
+- [x] Category transactions for the month (`features.test`)
+- [~] Budget automations (goal templates): opens Actual's editor when the feature is on; not tested
+- [~] Notes on months, groups and categories: opens Actual's notes editor; not tested
+- [x] Categories: add, hide, show hidden (`budget.test`)
+- [~] Rename and delete categories and groups, add a group: Actual's sheets; not tested
+- [ ] Drag to reorder categories, groups and accounts
 
 ## Accounts and transactions
-- [ ] Accounts list: on budget, off budget, closed, balances, net worth
-- [ ] Add account (on/off budget, starting balance); rename; notes; close (with balance transfer); reopen; delete; reorder
-- [ ] Register: running balance, cleared/uncleared/reconciled, scheduled previews, all / on-budget / off-budget views
-- [ ] Add / edit / delete / duplicate a transaction
-- [ ] Payee picker (create payee), category picker, transfers between accounts
-- [ ] Split transactions
-- [ ] Cleared toggle, notes, tags in notes
-- [ ] Search and filters
-- [ ] Select many: delete, duplicate, set category / payee / account / date / notes, mark cleared, link schedule
-- [ ] Reconcile
-- [ ] Undo and redo
+- [x] Accounts list: on budget, off budget, closed, net worth (`app.flow.test`, `accounts.test`)
+- [x] Add a local account with a starting balance (`accounts.test`, `sync.test`)
+- [~] Rename, notes, close (moving the balance), reopen, delete an account: Actual's sheets; not tested
+- [x] Register: running balance, cleared and reconciled, upcoming scheduled transactions, all / on budget / off budget (`features.test`, `accounts.test`, `automation.test`)
+- [x] Add, edit, duplicate, delete a transaction (`app.flow.test`, `files.test`, `accounts.test`)
+- [x] Category picker and transfers between accounts (`features.test`)
+- [~] Payee picker with a new payee: Actual's picker; tests use existing payees
+- [x] Split transactions (`features.test`)
+- [x] Cleared toggle (`accounts.test`), notes, tags in notes
+- [x] Search and filters (`features.test`)
+- [x] Select many and delete (`accounts.test`). Set category, payee, account, date, notes and cleared use Actual's batch editors, not each tested
+- [x] Reconcile, including an adjustment for a difference (`accounts.test`)
+- [x] Undo and redo (`files.test`)
 
 ## Automation
-- [ ] Rules: list, create, edit (all condition and action types, splits), stages, run on existing transactions, delete
-- [ ] Schedules: list, create, edit (recurrence, amounts, end), post now, skip, complete, delete, upcoming
-- [ ] Payees: list, rename, merge, delete, favourite, learn categories, payee rules
-- [ ] Tags: list, create, color and description, delete
+- [x] Rules fill in a new transaction as it is entered (`automation.test`)
+- [~] Rules list and editor: Actual's pages; open from More (`features.test`)
+- [x] Upcoming schedules show in the register and can be posted from there (`automation.test`). Skip and complete are in the same menu
+- [~] Schedules list and editor: Actual's pages; open from More (`features.test`)
+- [~] Payees (rename, merge, delete, payee rules), tags: Actual's pages; the payee list opens (`features.test`)
 
 ## Bank sync
-- [ ] Providers: GoCardless, SimpleFIN, Enable Banking, Pluggy, Akahu (set up through the server)
-- [ ] Link / unlink account, sync now, sync all, per-account sync settings
+- [~] GoCardless, SimpleFIN, Enable Banking, Pluggy, Akahu; link, unlink, sync: Actual's pages and Signal's sync buttons. Not tested: needs real bank accounts and provider keys
 
 ## Reports
-- [ ] Dashboard with widgets; several dashboards
-- [ ] Net worth, cash flow, spending, summary, calendar, markdown cards
-- [ ] Custom reports (builder, saved reports)
-- [ ] Add, remove, reorder widgets
+- [x] Overview: net worth, cash flow, spending and income averages, age of money, over 3, 6 or 12 months (`features.test`)
+- [~] Dashboards and full reports (net worth, cash flow, spending, summary, calendar, custom): Actual's pages; linked, not tested
+- [ ] Edit dashboards on the phone (Actual's own dashboard editing is desktop-only)
 
 ## Import and export
-- [ ] Import transactions: QIF, OFX/QFX, CAMT.053, CSV (column mapping)
-- [ ] Import a budget: YNAB4, nYNAB, Actual export
-- [ ] Export budget (zip), export transactions (CSV)
+- [x] Import transactions from QIF and OFX (`files.test`)
+- [~] Import from CSV (column mapping) and CAMT.053: same import screen; not tested
+- [~] Import a YNAB4, nYNAB or Actual budget: Actual's import screens; not tested
+- [x] Export budget as a zip (`files.test`)
+- [ ] Export transactions as CSV
 
-## Settings
-- [ ] Currency, number format, hide decimals, date format, first day of week
-- [ ] Privacy mode (hide amounts)
-- [ ] Language
-- [ ] Upcoming length for schedules
-- [ ] Repair tools (fix splits, reset cache)
-- [ ] App lock (biometric) on the phone
+## Settings and phone
+- [x] Privacy mode (hide amounts) (`files.test`)
+- [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; not tested
+- [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. Web build copies in with `cap sync`; not compiled here (no Xcode or Android SDK)
+
+## Known issues
+- Switching budget type: Actual 26.12's engine starts the switch while a sync is still writing, and one internal step reports an error (`sync/index.ts` calls `setBudgetType` without waiting). The switch still completes; the test setup ignores that one error.
+- A tap on a sheet while Actual's previous sheet is still closing (about 0.2 s) is lost, as in Actual's own phone app.
+- Budgetier and Actual's own app both claim the `actualbudget://` link, which the sync server uses to return from OpenID and bank sign-ins. With both on one phone, the phone may ask which app to open.
 
 ## Not verifiable in this sandbox
+- How the screens look: no browser could run here, so there are no screenshots.
 - Real bank connections (needs bank accounts and provider keys).
-- Running on a physical iPhone or Android device (no simulator here); the native shells are built and checked for configuration only.
+- Building and running on an iPhone or Android phone (no Xcode, Android SDK or simulator here).
+- The phone's own file picker: tests hand the file to Actual's import screen directly.

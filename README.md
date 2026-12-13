@@ -14,7 +14,7 @@ It connects to your own Actual sync server and works offline. Under the hood it 
                    your Actual sync server
 ```
 
-The phone apps are built with [Capacitor](https://capacitorjs.com), the same way Actual's own mobile apps are.
+The phone apps are built with [Capacitor](https://capacitorjs.com). The native projects in `mobile/` are adapted from Actual's own iPhone and Android apps (MIT), so app lock, the share sheet, opening OFX/QIF files and server certificates work the same way. They keep Actual's `actualbudget://` link scheme, because the sync server sends OpenID and bank-link sign-ins back to that address. The app is called Budgetier on the phone (`app.budgetier`).
 
 ## Develop
 
@@ -26,11 +26,19 @@ npm run dev       # http://localhost:5180
 npm test          # integration tests (needs a local Actual sync server, see below)
 ```
 
+### Phone apps
+
+```sh
+npm run build:mobile                 # web build for the phones, into app/dist-mobile
+cd mobile && npm run sync:android    # or sync:ios; copies it into the native projects
+npm run open:android                 # Android Studio (or open:ios for Xcode, after `pod install` in mobile/ios/App)
+```
+
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `npm run setup` again.
 
 ### Tests
 
-The tests render the Signal UI in jsdom while Actual's real backend runs in the same process (Node + SQLite) and syncs with a real Actual sync server. Start one locally first:
+The tests render the Signal UI in jsdom while Actual's real backend runs in the same process (Node + SQLite) and syncs with a real Actual sync server. Some tests also start a second device: a Node process running desktop Actual's engine through Actual's own API (`test/harness/desktop-peer.cjs`), and check that both devices agree on balances and budgets after syncing. Start a sync server locally first:
 
 ```sh
 cd vendor/actual/packages/sync-server && npx vite build

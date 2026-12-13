@@ -1,6 +1,7 @@
 node_modules
 vendor/
 app/dist/
+app/dist-mobile/
 app/public/kcab/
 app/public/data/
 app/public/sql-wasm.wasm

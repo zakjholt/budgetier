@@ -22,4 +22,7 @@ cd "$VENDOR"
 node .yarn/releases/yarn-*.cjs install
 # Build Actual's shared packages once (crdt, core types, plugins service).
 PATH="$VENDOR/node_modules/.bin:$PATH" lage build --to=@actual-app/core --to=plugins-service
+# Actual's Node API: the tests use it as a second device running desktop
+# Actual's engine.
+(cd "$VENDOR/packages/api" && PATH="$VENDOR/node_modules/.bin:$PATH" vite build)
 echo "Ready. Run: npm run dev   (from the repo root)"

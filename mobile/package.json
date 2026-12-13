@@ -1,0 +1,27 @@
+{
+  "name": "@budgetier/mobile",
+  "private": true,
+  "description": "iPhone and Android shells for Signal (Capacitor), adapted from Actual's own mobile apps",
+  "scripts": {
+    "stage:www": "node bin/stage-www.mjs",
+    "sync:ios": "npm run stage:www && cap sync ios",
+    "sync:android": "npm run stage:www && cap sync android",
+    "build:android": "npm run sync:android && cd android && ./gradlew assembleDebug",
+    "open:ios": "cap open ios",
+    "open:android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.4.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.4.2",
+    "@capacitor/filesystem": "^8.1.5",
+    "@capacitor/geolocation": "^8.2.5",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/ios": "^8.5.3",
+    "@capacitor/share": "^8.0.3",
+    "@capacitor/splash-screen": "^8.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.4.2"
+  }
+}
