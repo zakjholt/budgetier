@@ -106,7 +106,17 @@ function UncategorizedBanner() {
           <span style={{ flex: 1 }}>
             {t('{{count}} transactions need a category', { count: transactions.length })} (<Money value={total} />)
           </span>
-          <Button variant="ghost" onClick={() => navigate('/categories/uncategorized')} style={{ height: 28, color: 'var(--flare)' }}>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              // Go straight into the first one; Save moves on to the next.
+              const ids = [...new Set(transactions.map(tx => tx.parent_id ?? tx.id))];
+              if (ids.length) navigate(`/transactions/${ids[0]}`, { state: { queue: { ids } } });
+              else navigate('/categories/uncategorized');
+            }}
+            style={{ height: 28, color: 'var(--flare)' }}
+            data-testid="categorize"
+          >
             {t('Categorize')}
           </Button>
         </div>

@@ -35,6 +35,7 @@ import {
   trackClearedField,
 } from '@actual-app/web/src/components/transactions/table/utils';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
+import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
 import { usePayees } from '@actual-app/web/src/hooks/usePayees';
@@ -54,7 +55,10 @@ import {
 import { ReceiptCard } from '../../receipts/ReceiptCard';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
+import type { IconName } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Money, Screen, Segmented, TextArea, cx } from '../../ui/kit';
+
+import { CategoryPicker } from './CategoryPicker';
 
 type Kind = 'expense' | 'income' | 'transfer';
 
@@ -62,6 +66,7 @@ const isTemporary = (t: TransactionEntity) => t.id.indexOf('temp') === 0;
 
 export function TransactionScreen() {
   const { t } = useTranslation();
+  const { transactionId = 'new' } = useParams();
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { data: accounts = [], isPending: accountsPending } = useAccounts();
@@ -93,7 +98,7 @@ export function TransactionScreen() {
       </Screen>
     );
   }
-  return <Editor accounts={accounts} categories={categories} payees={payees} />;
+  return <Editor key={transactionId} accounts={accounts} categories={categories} payees={payees} />;
 }
 
 function Editor({
@@ -110,7 +115,14 @@ function Editor({
   const dispatch = useDispatch();
   const { transactionId = 'new' } = useParams();
   const [searchParams] = useSearchParams();
-  const { state: locationState } = useLocation() as { state: { accountId?: string; categoryId?: string } | null };
+  const { state: locationState } = useLocation() as {
+    state: { accountId?: string; categoryId?: string; queue?: { ids: string[] } } | null;
+  };
+  const queue = locationState?.queue?.ids?.length ? locationState.queue.ids : null;
+  const queueIndex = queue ? queue.indexOf(transactionId) : -1;
+  const nextInQueue = queue && queueIndex >= 0 ? queue[queueIndex + 1] : undefined;
+  const [picking, setPicking] = useState<TransactionEntity | null>(null);
+  const format = useFormat();
   const lastTransaction = useSelector(state => state.transactions.lastTransaction);
   const [learnCategories = 'true'] = useSyncedPref('learn-categories');
   const [upcomingLength = DEFAULT_UPCOMING_SCHEDULE_DAYS] = useSyncedPref('upcomingScheduledTransactionLength');
@@ -284,21 +296,13 @@ function Editor({
   const pickAccount = (onSelect: (id: string) => void) =>
     dispatch(pushModal({ modal: { name: 'account-autocomplete', options: { onSelect } } }));
 
-  const pickCategory = (tx: TransactionEntity) =>
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'category-autocomplete',
-          options: {
-            categoryGroups,
-            showHiddenCategories,
-            showNoneOption: true,
-            month: monthUtils.monthFromDate(tx.date),
-            onSelect: (id: string | null) => update(tx, 'category', id as TransactionEntity['category']),
-          },
-        },
-      }),
-    );
+  const pickCategory = (tx: TransactionEntity) => setPicking(tx);
+
+  // In the categorize queue, move on to the next one that needs a category.
+  const goNext = () => {
+    if (nextInQueue) navigate(`/transactions/${nextInQueue}`, { replace: true, state: { queue: { ids: queue } } });
+    else navigate(-1);
+  };
 
   const pickPayee = (tx: TransactionEntity) =>
     dispatch(
@@ -334,7 +338,7 @@ function Editor({
         }
         if (isAdding) dispatch(setLastTransaction({ transaction: toSave[0] }));
         haptic('confirm');
-        navigate(-1);
+        goNext();
       } finally {
         setSaving(false);
       }
@@ -390,6 +394,15 @@ function Editor({
       } else confirmDelete();
     } else confirmDelete();
   };
+
+  const addSplit = () =>
+    setTransactions(prev => {
+      if (children.length === 0) return splitTransaction(prev, parent.id, makeEmptySplitSubtransactions).data;
+      // A new line starts with whatever is left to assign.
+      const next = addSplitTransaction(prev, parent.id).data;
+      const added = next.find(x => x.is_child && x.parent_id === parent.id && !prev.some(p => p.id === x.id));
+      return added && remaining !== 0 ? updateTransaction(next, { ...added, amount: remaining }).data : next;
+    });
 
   const removeSplitLine = (id: string) => setTransactions(prev => deleteTransaction(prev, id).data);
 
@@ -468,6 +481,22 @@ function Editor({
         />
       }
     >
+      {queue && queueIndex >= 0 && (
+        <div className="s-queue" data-testid="categorize-queue">
+          <Icon name="alert" size={15} />
+          <span className="s-queue-text">
+            {t('{{index}} of {{count}} need a category', { index: queueIndex + 1, count: queue.length })}
+          </span>
+          <span className="s-queue-bar" aria-hidden>
+            <span style={{ width: `${((queueIndex + 1) / queue.length) * 100}%` }} />
+          </span>
+          {nextInQueue && (
+            <button type="button" className="s-queue-skip" onClick={goNext} data-testid="queue-skip">
+              {t('Skip')}
+            </button>
+          )}
+        </div>
+      )}
       <div className="s-form">
         <Segmented<Kind>
           label={t('Transaction type')}
@@ -480,27 +509,29 @@ function Editor({
           ]}
         />
 
-        <AmountField
-          value={parent.amount}
-          sign={sign}
-          disabled={locked}
-          tone={currentKind === 'income' ? 'volt' : currentKind === 'transfer' ? 'wire' : 'text'}
-          onChange={amount => update(parent, 'amount', amount)}
-          testId="amount"
-          autoFocus={isAdding}
-        />
+        <div className="s-amount-row">
+          <Label>{t('Amount')}</Label>
+          <div className={cx('s-amount-line', `t-${currentKind === 'income' ? 'volt' : currentKind === 'transfer' ? 'wire' : 'text'}`)}>
+            <span className="s-amount-sign" aria-hidden>
+              {sign < 0 ? '\u2212' : '+'}
+              {format.currency?.symbol ?? ''}
+            </span>
+            <AmountField
+              value={parent.amount}
+              sign={sign}
+              disabled={locked}
+              tone={currentKind === 'income' ? 'volt' : currentKind === 'transfer' ? 'wire' : 'text'}
+              onChange={amount => update(parent, 'amount', amount)}
+              testId="amount"
+              autoFocus={isAdding}
+            />
+          </div>
+        </div>
 
-        <div className="s-grid2">
-          <PickButton
-            label={currentKind === 'transfer' ? t('From') : t('Account')}
-            value={account?.name}
-            placeholder={t('Choose account')}
-            disabled={locked}
-            onClick={() => pickAccount(id => update(parent, 'account', id))}
-            testId="account-field"
-          />
+        <div className="s-fields">
           {currentKind === 'transfer' ? (
-            <PickButton
+            <FieldRow
+              icon="transfer"
               label={t('To')}
               value={transferAccount?.name}
               placeholder={t('Choose account')}
@@ -514,11 +545,34 @@ function Editor({
               testId="transfer-field"
             />
           ) : (
-            <PickButton label={t('Payee')} value={payeeName} placeholder={t('Choose payee')} disabled={locked} onClick={() => pickPayee(parent)} testId="payee-field" />
+            <FieldRow icon="payee" label={t('Payee')} value={payeeName} placeholder={t('Choose payee')} disabled={locked} onClick={() => pickPayee(parent)} testId="payee-field" />
           )}
-          <Field label={t('Date')}>
+          {children.length === 0 && (
+            <FieldRow
+              icon="tag"
+              label={t('Category')}
+              value={categoryLabel}
+              placeholder={isOffBudget || isBudgetTransfer ? t('None') : t('Needs a category')}
+              warn={!categoryLabel && !isOffBudget && !isBudgetTransfer}
+              disabled={isOffBudget || isBudgetTransfer}
+              onClick={() => pickCategory(parent)}
+              testId="category-field"
+            />
+          )}
+          <FieldRow
+            icon="bank"
+            label={currentKind === 'transfer' ? t('From') : t('Account')}
+            value={account?.name}
+            placeholder={t('Choose account')}
+            disabled={locked}
+            onClick={() => pickAccount(id => update(parent, 'account', id))}
+            testId="account-field"
+          />
+          <label className="s-fieldrow">
+            <span className="s-fieldrow-icon"><Icon name="calendar" size={17} /></span>
+            <span className="s-fieldrow-label">{t('Date')}</span>
             <input
-              className="s-input"
+              className="s-fieldrow-date"
               type="date"
               aria-label={t('Date')}
               value={parent.date}
@@ -526,27 +580,23 @@ function Editor({
               onChange={e => e.target.value && update(parent, 'date', e.target.value)}
               data-testid="date-field"
             />
-          </Field>
-          <PickButton
-            label={t('Status')}
-            value={parent.reconciled ? t('Reconciled') : parent.cleared ? t('Cleared') : t('Uncleared')}
-            icon={parent.reconciled ? 'lock' : parent.cleared ? 'check' : undefined}
-            tone={parent.cleared || parent.reconciled ? 'volt' : undefined}
+          </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!(parent.cleared || parent.reconciled)}
+            className="s-fieldrow"
             onClick={toggleCleared}
-            testId="cleared-field"
-          />
+            data-testid="cleared-field"
+            aria-label={`${t('Status')}: ${parent.reconciled ? t('Reconciled') : parent.cleared ? t('Cleared') : t('Uncleared')}`}
+          >
+            <span className="s-fieldrow-icon"><Icon name={parent.reconciled ? 'lock' : 'check'} size={17} /></span>
+            <span className="s-fieldrow-label">{parent.reconciled ? t('Reconciled') : t('Cleared')}</span>
+            <span className={cx('s-switch', (parent.cleared || parent.reconciled) && 's-switch-on')} aria-hidden>
+              <span />
+            </span>
+          </button>
         </div>
-
-        {children.length === 0 && (
-          <PickButton
-            label={t('Category')}
-            value={categoryLabel}
-            placeholder={t('Choose category')}
-            disabled={isOffBudget || isBudgetTransfer}
-            onClick={() => pickCategory(parent)}
-            testId="category-field"
-          />
-        )}
 
         {ruleApplied && (
           <Banner tone="wire" icon="rules">
@@ -555,7 +605,7 @@ function Editor({
         )}
         {isFuture && <Banner tone="wire" icon="calendar">{t('This date is in the future. You can save it as a schedule instead.')}</Banner>}
 
-        {(children.length > 0 || (parent.amount !== 0 && !isOffBudget && !isBudgetTransfer)) && (
+        {children.length > 0 && (
           <section className="s-split" data-testid="splits">
             <div className="s-split-head">
               <Label>{t('Split')}</Label>
@@ -583,18 +633,10 @@ function Editor({
             <Button
               variant="ghost"
               icon="plus"
-              onClick={() =>
-                setTransactions(prev => {
-                  if (children.length === 0) return splitTransaction(prev, parent.id, makeEmptySplitSubtransactions).data;
-                  // A new line starts with whatever is left to assign.
-                  const next = addSplitTransaction(prev, parent.id).data;
-                  const added = next.find(x => x.is_child && x.parent_id === parent.id && !prev.some(p => p.id === x.id));
-                  return added && remaining !== 0 ? updateTransaction(next, { ...added, amount: remaining }).data : next;
-                })
-              }
+              onClick={addSplit}
               data-testid="add-split"
             >
-              {children.length === 0 ? t('Split this transaction') : t('Add split line')}
+              {t('Add split line')}
             </Button>
           </section>
         )}
@@ -618,25 +660,83 @@ function Editor({
 
         {!isAdding && <ReceiptCard transactionId={parent.id} />}
 
-        <div className="s-stack" style={{ gap: 8, marginTop: 8 }}>
-          {isFuture && !parent.schedule && (
-            <Button block icon="repeat" onClick={() => void schedule()}>
-              {t('Save as a schedule')}
-            </Button>
+        {isFuture && !parent.schedule && (
+          <Button block icon="repeat" onClick={() => void schedule()}>
+            {t('Save as a schedule')}
+          </Button>
+        )}
+
+        <div className="s-quiet-actions">
+          {children.length === 0 && parent.amount !== 0 && !isOffBudget && !isBudgetTransfer && (
+            <button type="button" className="s-quiet" onClick={addSplit} data-testid="add-split">
+              <Icon name="split" size={15} />
+              {t('Split')}
+            </button>
           )}
           {!isAdding && (
-            <Button block icon="copy" onClick={duplicate}>
+            <button type="button" className="s-quiet" onClick={duplicate}>
+              <Icon name="copy" size={15} />
               {t('Duplicate')}
-            </Button>
+            </button>
           )}
           {!isAdding && (
-            <Button block variant="danger" icon="trash" onClick={() => void remove(parent.id)} data-testid="delete-transaction">
-              {t('Delete transaction')}
-            </Button>
+            <button type="button" className="s-quiet t-danger" onClick={() => void remove(parent.id)} data-testid="delete-transaction">
+              <Icon name="trash" size={15} />
+              {t('Delete')}
+            </button>
           )}
         </div>
       </div>
+      {picking && (
+        <CategoryPicker
+          groups={categoryGroups}
+          showHidden={String(showHiddenCategories) === 'true'}
+          month={monthUtils.monthFromDate(picking.date)}
+          payeeId={parent.payee}
+          payeeName={payeeName}
+          amount={picking.amount}
+          selected={transactions.find(x => x.id === picking.id)?.category ?? null}
+          onSelect={id => update(transactions.find(x => x.id === picking.id) ?? picking, 'category', id as TransactionEntity['category'])}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </Screen>
+  );
+}
+
+function FieldRow({
+  icon,
+  label,
+  value,
+  placeholder,
+  onClick,
+  disabled,
+  warn,
+  testId,
+}: {
+  icon: IconName;
+  label: string;
+  value?: string | null;
+  placeholder?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  warn?: boolean;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={cx('s-fieldrow', warn && 's-fieldrow-warn')}
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testId}
+      aria-label={`${label}: ${value || placeholder || ''}`}
+    >
+      <span className="s-fieldrow-icon"><Icon name={warn ? 'alert' : icon} size={17} /></span>
+      <span className="s-fieldrow-label">{label}</span>
+      <span className={cx('s-fieldrow-value', !value && 's-fieldrow-empty')}>{value || placeholder}</span>
+      {!disabled && <Icon name="chevronRight" size={16} className="s-fieldrow-chevron" />}
+    </button>
   );
 }
 

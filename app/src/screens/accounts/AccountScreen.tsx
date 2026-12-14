@@ -266,6 +266,7 @@ function UncategorizedRegister() {
       previews={EMPTY}
       showAccount
       addQuery=""
+      categorize
     />
   );
 }
@@ -291,6 +292,8 @@ type RegisterProps = {
   showAccount?: boolean;
   allowFilterConditions?: boolean;
   addQuery: string;
+  // Opening a transaction starts the categorize queue over this list.
+  categorize?: boolean;
 };
 
 function applyChip(query: Query, filter: Filter) {
@@ -321,6 +324,7 @@ function Register(props: RegisterProps) {
     showAccount,
     allowFilterConditions,
     addQuery,
+    categorize,
   } = props;
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -449,7 +453,11 @@ function Register(props: RegisterProps) {
         return;
       }
       if (!isPreviewId(transaction.id)) {
-        navigate(`/transactions/${transaction.parent_id ?? transaction.id}`);
+        const id = transaction.parent_id ?? transaction.id;
+        if (categorize) {
+          const ids = [...new Set(transactions.filter(x => !isPreviewId(x.id)).map(x => x.parent_id ?? x.id))];
+          navigate(`/transactions/${id}`, { state: { queue: { ids } } });
+        } else navigate(`/transactions/${id}`);
         return;
       }
       const done = () => dispatch(collapseModals({ rootModalName: 'scheduled-transaction-menu' }));
@@ -476,7 +484,7 @@ function Register(props: RegisterProps) {
         }),
       );
     },
-    [dispatch, navigate, selecting, toggleSelected],
+    [dispatch, navigate, selecting, toggleSelected, categorize, transactions],
   );
 
   // Account actions.
