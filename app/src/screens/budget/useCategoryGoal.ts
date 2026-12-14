@@ -4,6 +4,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import type { CategoryEntity } from '@actual-app/core/types/models';
 
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
+import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
 import type { BudgetType } from './useBudgetMenus';
@@ -11,6 +12,8 @@ import type { BudgetType } from './useBudgetMenus';
 export type CategoryGoal = {
   /** The amount the category's templates aim for this month. */
   goal: number;
+  /** Decimal places are hidden, so amounts under one whole unit don't count. */
+  whole?: boolean;
   /** A long-term goal is measured against the balance, not this month's budget. */
   long: boolean;
   /** The lowest template priority above 0, or null when none is set. */
@@ -46,6 +49,17 @@ export function useCategoryGoal(
   const sheetGoal = useSheetValue(b.catGoal(category.id) as never) as number | null;
   const sheetLong = useSheetValue(b.catLongGoal(category.id) as never) as number | null;
 
+  // With decimal places hidden, Actual's template engine budgets the goal
+  // rounded to a whole amount, so the goal it can reach is that rounded one.
+  const [hideFraction] = useSyncedPref('hideFraction');
+  const whole = String(hideFraction) === 'true';
+  const shape = (goal: number, long: boolean): CategoryGoal => ({
+    goal: whole && !long ? Math.round(goal / 100) * 100 : goal,
+    long,
+    priority,
+    whole,
+  });
+
   const goalDef = (category as { goal_def?: string | null }).goal_def ?? null;
   const templates = useMemo(() => parseTemplates(goalDef), [goalDef]);
   const priority = useMemo(() => {
@@ -80,8 +94,19 @@ export function useCategoryGoal(
 
   if (!active) return null;
   if (projected && projected.key === key) {
-    return projected.goal != null ? { goal: projected.goal, long: projected.long, priority } : null;
+    return projected.goal != null ? shape(projected.goal, projected.long) : null;
   }
-  if (sheetGoal != null) return { goal: sheetGoal, long: sheetLong === 1, priority };
+  if (sheetGoal != null) return shape(sheetGoal, sheetLong === 1);
   return null;
+}
+
+/**
+ * What a short goal still needs on top of what's budgeted. With decimal places
+ * hidden, Actual's template engine budgets whole amounts, so a gap of less than
+ * one whole unit (which would read as 0) counts as met.
+ */
+export function goalNeed(goal: CategoryGoal, budgeted: number): number {
+  const need = goal.goal - budgeted;
+  const shown = goal.whole ? Math.round(need / 100) * 100 : need;
+  return Math.max(0, shown);
 }

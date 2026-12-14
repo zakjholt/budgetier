@@ -15,7 +15,7 @@ import { Sheet } from '../../ui/Sheet';
 
 import { goalPercent } from './BudgetTable';
 import type { CoverState } from './CoverScreen';
-import { useCategoryGoal } from './useCategoryGoal';
+import { goalNeed, useCategoryGoal } from './useCategoryGoal';
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 
 type Menus = ReturnType<typeof useBudgetMenus>;
@@ -64,7 +64,7 @@ export function CategorySheet({
     fn();
   };
 
-  const need = goal && !goal.long ? Math.max(0, goal.goal - budgeted) : 0;
+  const need = goal && !goal.long ? goalNeed(goal, budgeted) : 0;
 
   return (
     <Sheet title={category.name} onClose={onClose} testId="category-sheet">

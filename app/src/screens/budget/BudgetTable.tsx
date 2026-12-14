@@ -10,7 +10,7 @@ import { Icon } from '../../ui/icons';
 import { IconButton, Label, Money, cx, toneFor } from '../../ui/kit';
 
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
-import { useCategoryGoal } from './useCategoryGoal';
+import { goalNeed, useCategoryGoal } from './useCategoryGoal';
 import type { CategoryGoal } from './useCategoryGoal';
 
 type Menus = ReturnType<typeof useBudgetMenus>;
@@ -54,7 +54,8 @@ function GoalNote({ goal, budgeted, balance }: { goal: CategoryGoal; budgeted: n
       </span>
     );
   }
-  if (budgeted >= goal.goal) {
+  const need = goalNeed(goal, budgeted);
+  if (need <= 0) {
     return (
       <span className="s-cat-goal t-volt" data-testid="goal">
         {t('goal met')}
@@ -63,7 +64,7 @@ function GoalNote({ goal, budgeted, balance }: { goal: CategoryGoal; budgeted: n
   }
   return (
     <span className="s-cat-goal t-flare" data-testid="goal">
-      {t('needs')}&nbsp;<Money value={goal.goal - budgeted} />
+      {t('needs')}&nbsp;<Money value={need} />
     </span>
   );
 }

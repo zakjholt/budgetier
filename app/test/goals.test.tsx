@@ -86,6 +86,46 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   expect((notes.data as { note: string }[])[0].note).toBe('#template 4321');
 }, 240000);
 
+test('with decimals hidden, a gap of less than one whole unit reads as met', async () => {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  const month = currentMonth();
+
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(4), T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
+  const cat = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`))[4];
+
+  // A budget set while decimals showed, then decimals hidden: 495.60 reads
+  // as 496, the same as its goal, so the goal must read as met too.
+  await act(async () => {
+    await send('notes-save', { id: cat.id, note: '#template 496' });
+    await send('budget/store-note-templates' as never);
+    await send('budget/budget-amount', { month, category: cat.id, amount: 49560 });
+    await app.signal.store.dispatch(
+      saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true', hideFraction: 'true' } }) as never,
+    );
+  });
+
+  await waitFor(() => expect(within(row(cat.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
+  await app.user.click(row(cat.name));
+  const sheet = await screen.findByTestId('category-sheet', {}, T);
+  expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/is met this month/);
+  expect(within(sheet).queryByRole('button', { name: /for this goal/ })).toBeNull();
+  await app.user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+
+  // A real shortfall still shows, in whole amounts.
+  await act(async () => {
+    await send('budget/budget-amount', { month, category: cat.id, amount: 40000 });
+  });
+  await waitFor(() => expect(within(row(cat.name)).getByTestId('goal').textContent).toMatch(/needs\s*\$?96\b/), T);
+
+  await act(async () => {
+    await app.signal.store.dispatch(saveSyncedPrefs({ prefs: { hideFraction: 'false' } }) as never);
+  });
+}, 240000);
+
 test('guided setup adds a goal line, and the editor changes only its own line', async () => {
   const { user } = app;
   const { send } = await import('@actual-app/core/platform/client/connection');
