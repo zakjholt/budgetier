@@ -26,6 +26,7 @@ import { Icon } from '../../ui/icons';
 import { Button, Empty, Header, IconButton, ListRow, Loading, Screen, Section } from '../../ui/kit';
 import { ReorderRow, beforeId, useListDnd } from '../../ui/Reorderable';
 import { ActionSheet, Sheet, type SheetAction } from '../../ui/Sheet';
+import { useSyncNow } from '../../ui/useSyncNow';
 
 type Widget = DashboardWidgetEntity;
 const PAGE_TYPE = 'application/x-signal-dashboard-page';
@@ -115,6 +116,7 @@ function NameSheet({
 
 export function DashboardsScreen() {
   const { t } = useTranslation();
+  const syncNow = useSyncNow();
   const navigate = useNavigate();
   const { data: pages = [], isPending } = useDashboardPages();
   const createPage = useCreateDashboardPageMutation();
@@ -129,7 +131,7 @@ export function DashboardsScreen() {
   const header = <Header back backLabel={t('Reports')} title={t('Dashboards')} right={<IconButton icon="plus" label={t('New dashboard')} onClick={() => setNaming(true)} />} />;
   if (isPending) return <Screen header={header}><Loading /></Screen>;
   return (
-    <Screen header={header} testId="dashboards">
+    <Screen onRefresh={syncNow} header={header} testId="dashboards">
       <p className="s-hint" style={{ padding: '12px 16px 0' }}>{t('Tap a dashboard to edit it. Press and hold to change the order.')}</p>
       <Section>
         <GridList

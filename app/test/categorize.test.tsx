@@ -9,12 +9,14 @@ import { q } from '@actual-app/core/shared/query';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { fireEvent } from '@testing-library/react';
+
 import { act, renderApp, screen, waitFor, within } from './harness/render';
 
 const T = { timeout: 30000 };
 
 let app: Awaited<ReturnType<typeof renderApp>>;
-const fresh = [crypto.randomUUID(), crypto.randomUUID()];
+const fresh: string[] = [crypto.randomUUID(), crypto.randomUUID()];
 let food: string;
 
 beforeAll(async () => {
@@ -116,4 +118,22 @@ test('the tidy form: a cleared switch, search in the picker, and quiet actions',
   expect(screen.getByTestId('add-split')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Duplicate/ })).toBeInTheDocument();
   expect(screen.getByTestId('delete-transaction').textContent).toMatch(/Delete/);
+}, 240000);
+
+test('pulling down from the top of a list screen syncs', async () => {
+  window.location.hash = '#/budget';
+  const budget = await screen.findByTestId('budget-screen', {}, T);
+  const body = budget.querySelector('.s-screen-body') as HTMLElement;
+  fireEvent.touchStart(body, { touches: [{ clientY: 10 }] });
+  fireEvent.touchMove(body, { touches: [{ clientY: 120 }] });
+  fireEvent.touchMove(body, { touches: [{ clientY: 220 }] });
+  fireEvent.touchEnd(body, { touches: [] });
+  await screen.findByTestId('pull-syncing', {}, T);
+  await waitFor(() => expect(screen.queryByTestId('pull-syncing')).toBeNull(), T);
+
+  // A short pull does nothing.
+  fireEvent.touchStart(body, { touches: [{ clientY: 10 }] });
+  fireEvent.touchMove(body, { touches: [{ clientY: 50 }] });
+  fireEvent.touchEnd(body, { touches: [] });
+  expect(screen.queryByTestId('pull-syncing')).toBeNull();
 }, 240000);

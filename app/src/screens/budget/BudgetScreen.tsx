@@ -26,6 +26,7 @@ import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/
 
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
+import { useSyncNow } from '../../ui/useSyncNow';
 
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
@@ -189,6 +190,7 @@ function OverBanners({ month, budgetType, menus }: { month: string; budgetType: 
 
 export function BudgetScreen() {
   const { t } = useTranslation();
+  const syncNow = useSyncNow();
   const locale = useLocale();
   const spreadsheet = useSpreadsheet();
   const [budgetTypePref] = useSyncedPref('budgetType');
@@ -250,7 +252,7 @@ export function BudgetScreen() {
   }
 
   return (
-    <Screen header={header} testId="budget-screen">
+    <Screen onRefresh={syncNow} header={header} testId="budget-screen">
       <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
         {budgetType === 'envelope' ? <EnvelopeStats onSummary={menus.openSummary} /> : <TrackingStats onSummary={menus.openSummary} />}
         <UncategorizedBanner />

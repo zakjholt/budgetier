@@ -19,6 +19,7 @@ import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Header, IconButton, Label, Money, Screen, cx, toneFor } from '../../ui/kit';
+import { useSyncNow } from '../../ui/useSyncNow';
 
 function useBalance(binding: unknown) {
   return (useSheetValue(binding as never) as number | null) ?? 0;
@@ -112,6 +113,7 @@ function Side({ accounts, groups, offbudget }: { accounts: AccountEntity[]; grou
 
 export function AccountsScreen() {
   const { t } = useTranslation();
+  const syncNow = useSyncNow();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { data: accounts = [] } = useAccounts();
@@ -140,7 +142,7 @@ export function AccountsScreen() {
 
   if (accounts.length === 0) {
     return (
-      <Screen header={header} testId="accounts-screen">
+      <Screen onRefresh={syncNow} header={header} testId="accounts-screen">
         <Empty icon="accounts" title={t('No accounts yet')}>
           <span>{t('Add a checking, savings or credit card account to start tracking transactions.')}</span>
           <Button variant="primary" icon="plus" onClick={() => dispatch(replaceModal({ modal: { name: 'add-account', options: {} } }))}>
@@ -152,7 +154,7 @@ export function AccountsScreen() {
   }
 
   return (
-    <Screen header={header} testId="accounts-screen">
+    <Screen onRefresh={syncNow} header={header} testId="accounts-screen">
       <button type="button" className="s-networth" style={{ background: 'none', border: 0, width: '100%', textAlign: 'left', color: 'inherit' }} onClick={() => navigate('/accounts/all')}>
         <Label>{t('Net worth')}</Label>
         <Money value={total} tone={toneFor(total, { zero: 'text' })} className="s-big" testId="net-worth" />

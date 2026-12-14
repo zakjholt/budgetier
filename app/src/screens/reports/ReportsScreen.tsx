@@ -19,11 +19,13 @@ import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 
 import { signal } from '../../theme/tokens';
 import { Header, Label, ListRow, Loading, Money, Screen, Section, Segmented } from '../../ui/kit';
+import { useSyncNow } from '../../ui/useSyncNow';
 
 type Range = '3' | '6' | '12';
 
 export function ReportsScreen() {
   const { t } = useTranslation();
+  const syncNow = useSyncNow();
   const navigate = useNavigate();
   const [range, setRange] = useState<Range>('6');
   const [latest, setLatest] = useState<string | null>(null);
@@ -47,7 +49,7 @@ export function ReportsScreen() {
   ];
 
   return (
-    <Screen testId="reports" header={<Header title={t('Reports')} />}>
+    <Screen onRefresh={syncNow} testId="reports" header={<Header title={t('Reports')} />}>
       <div style={{ padding: '8px 16px 0' }}>
         <Segmented<Range>
           label={t('Range')}

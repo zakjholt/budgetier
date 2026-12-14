@@ -71,6 +71,7 @@ import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
+import { useSyncNow } from '../../ui/useSyncNow';
 
 // Sheet bindings, both named cells and query-backed ones.
 type Binding = { name: string; query?: unknown } | Parameters<typeof useSheetValue>[0];
@@ -327,6 +328,7 @@ function Register(props: RegisterProps) {
     categorize,
   } = props;
   const { t } = useTranslation();
+  const syncNow = useSyncNow();
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const location = useLocation();
@@ -671,7 +673,7 @@ function Register(props: RegisterProps) {
   );
 
   return (
-    <Screen header={header} testId="register">
+    <Screen onRefresh={syncNow} header={header} testId="register">
       <div className="s-acct-top">
         {subtitle && <Label>{subtitle}</Label>}
         {!subtitle && <Label>{balanceLabel ?? t('Balance')}</Label>}

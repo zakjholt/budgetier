@@ -1,6 +1,6 @@
 // Signal's building blocks. Layout and colour live in signal.css; these
 // components only add structure and accessibility.
-import { forwardRef } from 'react';
+import { forwardRef, useRef } from 'react';
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router';
 
 import { Icon } from './icons';
 import type { IconName } from './icons';
+import { PullIndicator, usePullToRefresh } from './pullToRefresh';
 
 export function cx(...names: Array<string | false | null | undefined>) {
   return names.filter(Boolean).join(' ');
@@ -26,17 +27,25 @@ export function Screen({
   footer,
   className,
   testId,
+  onRefresh,
 }: {
   header?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
   testId?: string;
+  /** Pull down from the top to run this, with a spinner while it runs. */
+  onRefresh?: () => Promise<unknown>;
 }) {
+  const bodyRef = useRef<HTMLElement>(null);
+  const pull = usePullToRefresh(bodyRef, onRefresh);
   return (
     <div className={cx('s-screen', className)} data-testid={testId}>
       {header}
-      <main className="s-screen-body">{children}</main>
+      <main className="s-screen-body" ref={bodyRef}>
+        {pull.enabled && <PullIndicator pull={pull.pull} busy={pull.busy} dragging={pull.dragging} />}
+        {children}
+      </main>
       {footer}
     </div>
   );
