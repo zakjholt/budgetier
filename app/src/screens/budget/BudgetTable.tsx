@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CategoryEntity, CategoryGroupEntity } from '@actual-app/core/types/models';
@@ -38,34 +39,37 @@ export function goalPercent(have: number, goal: number) {
   return Math.min(99, Math.floor(Math.max(0, have / goal) * 100));
 }
 
-// What a category's goal still needs this month, for display only. Filling
+// What a category's goal still needs this month, for display only. A goal
+// that's met shows nothing: the green balance already says so. Filling
 // happens in the category sheet, never from the list.
 function GoalNote({ goal, budgeted, balance }: { goal: CategoryGoal; budgeted: number; balance: number }) {
   const { t } = useTranslation();
+  let note: ReactNode = null;
   if (goal.long) {
     const pct = goalPercent(balance, goal.goal);
-    return pct >= 100 ? (
-      <span className="s-cat-goal t-volt" data-testid="goal">
-        {t('goal met')}
-      </span>
-    ) : (
-      <span className="s-cat-goal t-wire" data-testid="goal">
-        {t('{{pct}}% saved', { pct })}
-      </span>
-    );
+    if (pct < 100) {
+      note = (
+        <span className="s-cat-goal t-wire" data-testid="goal">
+          {t('{{pct}}% saved', { pct })}
+        </span>
+      );
+    }
+  } else {
+    const need = goalNeed(goal, budgeted);
+    if (need > 0) {
+      note = (
+        <span className="s-cat-goal t-flare" data-testid="goal">
+          {t('needs')}&nbsp;<Money value={need} />
+        </span>
+      );
+    }
   }
-  const need = goalNeed(goal, budgeted);
-  if (need <= 0) {
-    return (
-      <span className="s-cat-goal t-volt" data-testid="goal">
-        {t('goal met')}
-      </span>
-    );
-  }
+  if (!note) return null;
   return (
-    <span className="s-cat-goal t-flare" data-testid="goal">
-      {t('needs')}&nbsp;<Money value={need} />
-    </span>
+    <>
+      <span aria-hidden="true">·</span>
+      {note}
+    </>
   );
 }
 
@@ -113,12 +117,7 @@ function CategoryRow({
               <Money value={category.is_income ? spent : -spent} testId="spent" />{' '}
               {category.is_income ? t('received') : t('spent')}
             </span>
-            {goal && (
-              <>
-                <span aria-hidden="true">·</span>
-                <GoalNote goal={goal} budgeted={budgeted} balance={balance} />
-              </>
-            )}
+            {goal && <GoalNote goal={goal} budgeted={budgeted} balance={balance} />}
           </span>
         )}
       </span>

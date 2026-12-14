@@ -62,7 +62,8 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   const shortGoal = await within(row(short.name)).findByTestId('goal', {}, T);
   await waitFor(() => expect(within(row(short.name)).getByTestId('goal').textContent).toMatch(/needs\s*4,321\.00/), T);
   expect(shortGoal.closest('button')).toBe(row(short.name));
-  await waitFor(() => expect(within(row(met.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
+  // A met goal adds nothing to the row; the green balance already says so.
+  await waitFor(() => expect(within(row(met.name)).queryByTestId('goal')).toBeNull(), T);
   await waitFor(() => expect(within(row(ranked.name)).getByTestId('goal').textContent).toMatch(/needs\s*50\.00/), T);
   expect(within(row(plain.name)).queryByTestId('goal')).toBeNull();
 
@@ -79,7 +80,7 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/needs\s*4,321\.00\s*more/);
   await app.user.click(within(sheet).getByRole('button', { name: /Budget\s*4,321\.00\s*for this goal/ }));
   await waitFor(() => expect(num(within(row(short.name)).getByTestId('budgeted'))).toBe(4321), T);
-  await waitFor(() => expect(within(row(short.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
+  await waitFor(() => expect(within(row(short.name)).queryByTestId('goal')).toBeNull(), T);
 
   // The note templates themselves are left exactly as written.
   const notes = await aqlQuery(q('notes').filter({ id: short.id }).select('note'));
@@ -107,7 +108,7 @@ test('with decimals hidden, a gap of less than one whole unit reads as met', asy
     );
   });
 
-  await waitFor(() => expect(within(row(cat.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
+  await waitFor(() => expect(within(row(cat.name)).queryByTestId('goal')).toBeNull(), T);
   await app.user.click(row(cat.name));
   const sheet = await screen.findByTestId('category-sheet', {}, T);
   expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/is met this month/);
@@ -186,8 +187,7 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
   window.location.hash = '#/budget';
   await waitFor(() => {
     const budgeted = num(within(row(cat.name)).getByTestId('budgeted'));
-    const text = within(row(cat.name)).getByTestId('goal').textContent ?? '';
-    if (budgeted >= 500) expect(text).toMatch(/goal met/);
+    if (budgeted >= 500) expect(within(row(cat.name)).queryByTestId('goal')).toBeNull();
     else expect(num(within(row(cat.name)).getByTestId('goal'))).toBeCloseTo(500 - budgeted, 2);
   }, T);
 }, 240000);
