@@ -125,7 +125,6 @@
 .s-budget-head { display: grid; grid-template-columns: 1fr 76px 76px 84px; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--rule);
   position: sticky; top: 0; background: var(--night); z-index: 1; }
 .s-budget-head > :not(:first-child) { text-align: right; }
-  background: var(--panel); border-bottom: 1px solid var(--rule); width: 100%; border-left: 0; border-right: 0; border-top: 0; color: var(--text-2); text-align: left; }
 .s-cat-hidden { opacity: .5; }
 .s-group { display: flex; align-items: center; min-height: 40px; padding: 0 4px 0 16px; background: var(--panel); border-bottom: 1px solid var(--rule); }
 .s-group-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0; border: 0; background: none; color: var(--dim); text-align: left; }
