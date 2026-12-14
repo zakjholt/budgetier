@@ -44,7 +44,8 @@ test('budget: change a category budget and see the totals move', async () => {
   const toBudget = await screen.findByTestId('to-budget');
   const before = amountText(toBudget);
 
-  await user.click(within(food).getByTestId('budgeted'));
+  await user.click(food);
+  await user.click(within(await screen.findByTestId('category-sheet', {}, T)).getByRole('button', { name: 'Change budgeted amount' }));
   const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
   act(() => input.focus());
   fireEvent.change(input, { target: { value: '987.65' } });

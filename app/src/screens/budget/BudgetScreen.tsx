@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import * as monthUtils from '@actual-app/core/shared/months';
+import type { CategoryEntity } from '@actual-app/core/types/models';
 import { useQuery } from '@tanstack/react-query';
 
 import { budgetBoundsQueries } from '@actual-app/web/src/budget';
@@ -27,9 +28,44 @@ import { Icon } from '../../ui/icons';
 import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
 
 import { BudgetTable } from './BudgetTable';
+import { CategorySheet } from './CategorySheet';
 import type { CoverState } from './CoverScreen';
 import { useBudgetMenus } from './useBudgetMenus';
 import type { BudgetType } from './useBudgetMenus';
+
+function Totals({
+  label,
+  value,
+  testId,
+  budgeted,
+  spent,
+  onSummary,
+}: {
+  label: string;
+  value: number;
+  testId: string;
+  budgeted: number;
+  spent: number;
+  onSummary: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="s-totals">
+      <button type="button" className="s-totals-main" onClick={onSummary} data-testid={testId}>
+        <Label>{label}</Label>
+        <Money value={value} tone={value < 0 ? 'flare' : 'volt'} />
+      </button>
+      <div className="s-totals-side">
+        <span>
+          {t('Budgeted')} <Money value={budgeted} testId="total-budgeted" />
+        </span>
+        <span>
+          {t('Spent')} <Money value={spent} testId="total-spent" />
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function EnvelopeStats({ onSummary }: { onSummary: () => void }) {
   const { t } = useTranslation();
@@ -37,25 +73,14 @@ function EnvelopeStats({ onSummary }: { onSummary: () => void }) {
   const budgeted = useSheetValue<'envelope-budget', 'total-budgeted'>(envelopeBudget.totalBudgeted) ?? 0;
   const spent = useSheetValue<'envelope-budget', 'total-spent'>(envelopeBudget.totalSpent) ?? 0;
   return (
-    <div className="s-stats">
-      <button
-        type="button"
-        className={cx('s-stat', 's-stat-accent', toBudget < 0 && 's-stat-neg')}
-        onClick={onSummary}
-        data-testid="to-budget"
-      >
-        <Label>{toBudget < 0 ? t('Overbudgeted') : t('To budget')}</Label>
-        <Money value={toBudget} tone={toBudget < 0 ? 'flare' : 'volt'} />
-      </button>
-      <div className="s-stat" data-testid="total-budgeted">
-        <Label>{t('Budgeted')}</Label>
-        <Money value={-budgeted} />
-      </div>
-      <div className="s-stat" data-testid="total-spent">
-        <Label>{t('Spent')}</Label>
-        <Money value={-spent} />
-      </div>
-    </div>
+    <Totals
+      label={toBudget < 0 ? t('Overbudgeted') : t('To budget')}
+      value={toBudget}
+      testId="to-budget"
+      budgeted={-budgeted}
+      spent={-spent}
+      onSummary={onSummary}
+    />
   );
 }
 
@@ -64,22 +89,7 @@ function TrackingStats({ onSummary }: { onSummary: () => void }) {
   const saved = useSheetValue<'tracking-budget', 'real-saved'>(trackingBudget.totalSaved) ?? 0;
   const budgeted = useSheetValue<'tracking-budget', 'total-budgeted'>(trackingBudget.totalBudgetedExpense) ?? 0;
   const spent = useSheetValue<'tracking-budget', 'total-spent'>(trackingBudget.totalSpent) ?? 0;
-  return (
-    <div className="s-stats">
-      <button type="button" className={cx('s-stat', 's-stat-accent', saved < 0 && 's-stat-neg')} onClick={onSummary} data-testid="saved">
-        <Label>{t('Saved')}</Label>
-        <Money value={saved} tone={saved < 0 ? 'flare' : 'volt'} />
-      </button>
-      <div className="s-stat" data-testid="total-budgeted">
-        <Label>{t('Budgeted')}</Label>
-        <Money value={budgeted} />
-      </div>
-      <div className="s-stat" data-testid="total-spent">
-        <Label>{t('Spent')}</Label>
-        <Money value={-spent} />
-      </div>
-    </div>
-  );
+  return <Totals label={t('Saved')} value={saved} testId="saved" budgeted={budgeted} spent={-spent} onSummary={onSummary} />;
 }
 
 function UncategorizedBanner() {
@@ -178,6 +188,8 @@ export function BudgetScreen() {
   const { data: bounds } = useQuery(budgetBoundsQueries.bounds());
   const [readyMonth, setReadyMonth] = useState<string | null>(null);
   const menus = useBudgetMenus({ month, budgetType });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openCategory = openId ? menus.categories.find(c => c.id === openId) : undefined;
 
   useEffect(() => {
     if (!bounds) return;
@@ -233,7 +245,17 @@ export function BudgetScreen() {
         {budgetType === 'envelope' ? <EnvelopeStats onSummary={menus.openSummary} /> : <TrackingStats onSummary={menus.openSummary} />}
         <UncategorizedBanner />
         <OverBanners month={month} budgetType={budgetType} menus={menus} />
-        <BudgetTable month={month} budgetType={budgetType} menus={menus} />
+        <BudgetTable month={month} budgetType={budgetType} menus={menus} onOpen={(c: CategoryEntity) => setOpenId(c.id)} />
+        {openCategory && (
+          <CategorySheet
+            key={openCategory.id}
+            category={openCategory}
+            month={month}
+            budgetType={budgetType}
+            menus={menus}
+            onClose={() => setOpenId(null)}
+          />
+        )}
         <div style={{ padding: 16 }}>
           <Button variant="ghost" icon="plus" block onClick={menus.openPageMenu}>
             {t('Add a category group')}

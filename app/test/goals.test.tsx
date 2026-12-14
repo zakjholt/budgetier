@@ -58,19 +58,28 @@ test('goals show under the budgeted amount, and a short goal fills by template',
     await app.signal.store.dispatch(saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true' } }) as never);
   });
 
-  const fill = await within(row(short.name)).findByRole('button', { name: `Fill ${short.name} from its goal` }, T);
-  expect(fill.textContent).toMatch(/of\s*4,321\.00/);
-  await waitFor(() => expect(within(row(met.name)).getByTestId('goal').textContent).toMatch(/goal/), T);
-  const rankedGoal = await within(row(ranked.name)).findByTestId('goal', {}, T);
-  expect(rankedGoal.textContent).toMatch(/50\.00/);
-  expect(rankedGoal.textContent).toMatch(/P3/);
+  // The list only shows what a goal needs; nothing on it fills a goal.
+  const shortGoal = await within(row(short.name)).findByTestId('goal', {}, T);
+  await waitFor(() => expect(within(row(short.name)).getByTestId('goal').textContent).toMatch(/needs\s*4,321\.00/), T);
+  expect(shortGoal.closest('button')).toBe(row(short.name));
+  await waitFor(() => expect(within(row(met.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
+  await waitFor(() => expect(within(row(ranked.name)).getByTestId('goal').textContent).toMatch(/needs\s*50\.00/), T);
   expect(within(row(plain.name)).queryByTestId('goal')).toBeNull();
 
-  // Tapping the orange target runs Actual's template for that category.
-  await app.user.click(fill);
+  // The ranked goal's priority shows in its sheet.
+  await app.user.click(row(ranked.name));
+  let sheet = await screen.findByTestId('category-sheet', {}, T);
+  expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/Priority 3/);
+  await app.user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+
+  // Filling is a deliberate step in the sheet, run by Actual's template engine.
+  await app.user.click(row(short.name));
+  sheet = await screen.findByTestId('category-sheet', {}, T);
+  expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/needs\s*4,321\.00\s*more/);
+  await app.user.click(within(sheet).getByRole('button', { name: /Budget\s*4,321\.00\s*for this goal/ }));
   await waitFor(() => expect(num(within(row(short.name)).getByTestId('budgeted'))).toBe(4321), T);
-  await waitFor(() => expect(within(row(short.name)).getByTestId('goal').textContent).toMatch(/goal/), T);
-  expect(within(row(short.name)).queryByRole('button', { name: /Fill/ })).toBeNull();
+  await waitFor(() => expect(within(row(short.name)).getByTestId('goal').textContent).toMatch(/goal met/), T);
 
   // The note templates themselves are left exactly as written.
   const notes = await aqlQuery(q('notes').filter({ id: short.id }).select('note'));
@@ -97,8 +106,8 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
   });
 
   // The category menu's goals entry opens the goals screen.
-  await user.click(within(row(cat.name)).getByRole('button', { name: cat.name }));
-  await user.click(await screen.findByRole('button', { name: 'Budget automations' }, T));
+  await user.click(row(cat.name));
+  await user.click(within(await screen.findByTestId('category-sheet', {}, T)).getByRole('button', { name: 'Goals' }));
   const goalsScreen = await screen.findByTestId('goals-screen', {}, T);
   const rows = await within(goalsScreen).findAllByTestId('goal-row', {}, T);
   expect(rows).toHaveLength(1);
@@ -135,5 +144,10 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
 
   // The budget screen shows the edited goal.
   window.location.hash = '#/budget';
-  await waitFor(() => expect(within(row(cat.name)).getByTestId('goal').textContent).toMatch(/500\.00|goal/), T);
+  await waitFor(() => {
+    const budgeted = num(within(row(cat.name)).getByTestId('budgeted'));
+    const text = within(row(cat.name)).getByTestId('goal').textContent ?? '';
+    if (budgeted >= 500) expect(text).toMatch(/goal met/);
+    else expect(num(within(row(cat.name)).getByTestId('goal'))).toBeCloseTo(500 - budgeted, 2);
+  }, T);
 }, 240000);

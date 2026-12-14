@@ -60,6 +60,14 @@ async function pickSource(cover: HTMLElement, name: string) {
   await waitFor(() => expect(within(cover).getByTestId(`source-${name}`).getAttribute('aria-pressed')).toBe('true'));
 }
 
+// Open a category's sheet from its budget row and pick one of its actions.
+async function sheetAction(category: string, action: string) {
+  await app.user.click(screen.getByTestId(`category-${category}`));
+  const sheet = await screen.findByTestId('category-sheet', {}, T);
+  await app.user.click(within(sheet).getByRole('button', { name: action }));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+}
+
 async function tapInSheet(name: RegExp | string) {
   await app.user.click(await screen.findByRole('button', { name }, T));
 }
@@ -88,7 +96,7 @@ test('add a category to a group, rename it and hide it', async () => {
   const { user } = app;
   await go('#/budget');
   const group = await screen.findByTestId('group-Usual Expenses', {}, T);
-  await user.click(within(group).getByRole('button', { name: 'Usual Expenses' }));
+  await user.click(within(group).getByRole('button', { name: 'Usual Expenses options' }));
   await tapInSheet('Add category');
   const name = await screen.findByPlaceholderText(/category name/i, {}, T).catch(() => screen.findByRole('textbox', {}, T));
   await user.type(name, 'Coffee');
@@ -96,7 +104,7 @@ test('add a category to a group, rename it and hide it', async () => {
   await screen.findByTestId('category-Coffee', {}, T);
 
   // Budget 15 into it.
-  await user.click(cell('Coffee', 'budgeted'));
+  await sheetAction('Coffee', 'Change budgeted amount');
   const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
   act(() => input.focus());
   // Like Actual on a phone, typed digits fill from the cents.
@@ -106,7 +114,7 @@ test('add a category to a group, rename it and hide it', async () => {
 
   // Hide it from the category menu; it disappears unless hidden ones are shown.
   await noDialogs();
-  await user.click(within(screen.getByTestId('category-Coffee')).getByRole('button', { name: 'Coffee' }));
+  await sheetAction('Coffee', 'Rename, hide, notes and more');
   await tapInSheet('Hide');
   await waitFor(async () => {
     const { data } = (await aqlQuery(q('categories').filter({ name: 'Coffee' }).select(['hidden']))) as { data: Array<{ hidden: boolean }> };
@@ -133,7 +141,7 @@ test('move money from one category to another', async () => {
   const foodBefore = num(cell('Food', 'balance'));
 
   await noDialogs();
-  await user.click(cell('Coffee', 'balance'));
+  await sheetAction('Coffee', 'Move money or roll over');
   await tapInSheet(/transfer to another category/i);
   const dialog = await screen.findByRole('dialog', { name: /Coffee/ }, T).catch(() => screen.getAllByRole('dialog').at(-1)!);
   const amount = within(dialog).getByRole('textbox') as HTMLInputElement;
@@ -183,7 +191,7 @@ test('cover overspending from another category, then turn on rollover', async ()
   const foodBefore = num(cell('Food', 'balance'));
 
   await noDialogs();
-  await user.click(cell('Coffee', 'balance'));
+  await sheetAction('Coffee', 'Move money or roll over');
   await tapInSheet(/cover overspending/i);
   // The step-by-step cover screen, for just Coffee.
   const coverScreen = await screen.findByTestId('cover-screen', {}, T);
@@ -196,14 +204,14 @@ test('cover overspending from another category, then turn on rollover', async ()
 
   // Rollover overspending flips to its "remove" form once it is on.
   await closeAll();
-  await user.click(cell('Coffee', 'balance'));
+  await sheetAction('Coffee', 'Move money or roll over');
   await tapInSheet(/^rollover overspending/i);
   await closeAll();
-  await user.click(cell('Coffee', 'balance'));
+  await sheetAction('Coffee', 'Move money or roll over');
   await screen.findByRole('button', { name: /remove overspending rollover/i }, T);
   await tapInSheet(/remove overspending rollover/i);
   await closeAll();
-  await user.click(cell('Coffee', 'balance'));
+  await sheetAction('Coffee', 'Move money or roll over');
   await screen.findByRole('button', { name: /^rollover overspending/i }, T);
 }, 240000);
 

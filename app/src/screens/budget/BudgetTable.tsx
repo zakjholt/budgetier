@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
 
 import type { CategoryEntity, CategoryGroupEntity } from '@actual-app/core/types/models';
 
@@ -8,7 +7,7 @@ import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
 import { Icon } from '../../ui/icons';
-import { Label, Money, cx, toneFor } from '../../ui/kit';
+import { IconButton, Label, Money, cx, toneFor } from '../../ui/kit';
 
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 import { useCategoryGoal } from './useCategoryGoal';
@@ -33,77 +32,58 @@ function balanceTone(balance: number, category: CategoryEntity, budgetType: Budg
 
 // Whole percent of a goal reached, rounded down so it only reads 100 once met,
 // the same way desktop Actual counts it.
-function goalPercent(have: number, goal: number) {
+export function goalPercent(have: number, goal: number) {
   if (have >= goal) return 100;
   if (goal <= 0) return 0;
   return Math.min(99, Math.floor(Math.max(0, have / goal) * 100));
 }
 
-function GoalLine({
-  category,
-  goal,
-  budgeted,
-  balance,
-  onFill,
-}: {
-  category: CategoryEntity;
-  goal: CategoryGoal;
-  budgeted: number;
-  balance: number;
-  onFill: () => void;
-}) {
+// What a category's goal still needs this month, for display only. Filling
+// happens in the category sheet, never from the list.
+function GoalNote({ goal, budgeted, balance }: { goal: CategoryGoal; budgeted: number; balance: number }) {
   const { t } = useTranslation();
-  const priority = goal.priority != null ? <span className="s-goal-prio">{t('P{{n}}', { n: goal.priority })}</span> : null;
-
   if (goal.long) {
     const pct = goalPercent(balance, goal.goal);
     return pct >= 100 ? (
-      <span className="s-goal t-volt" data-testid="goal" aria-label={t('{{name}} has reached its goal', { name: category.name })}>
-        <Icon name="check" size={10} /> {t('goal')}
+      <span className="s-cat-goal t-volt" data-testid="goal">
+        {t('goal met')}
       </span>
     ) : (
-      <span className="s-goal t-wire" data-testid="goal">
+      <span className="s-cat-goal t-wire" data-testid="goal">
         {t('{{pct}}% saved', { pct })}
-        {priority}
       </span>
     );
   }
-
   if (budgeted >= goal.goal) {
     return (
-      <span className="s-goal t-volt" data-testid="goal" aria-label={t('{{name}} is funded to its goal', { name: category.name })}>
-        <Icon name="check" size={10} /> {t('goal')}
+      <span className="s-cat-goal t-volt" data-testid="goal">
+        {t('goal met')}
       </span>
     );
   }
-
   return (
-    <button
-      type="button"
-      className="s-goal s-goal-fill t-flare"
-      data-testid="goal"
-      onClick={onFill}
-      aria-label={t('Fill {{name}} from its goal', { name: category.name })}
-    >
-      {t('of')}&nbsp;<Money value={goal.goal} />
-      {priority}
-    </button>
+    <span className="s-cat-goal t-flare" data-testid="goal">
+      {t('needs')}&nbsp;<Money value={goal.goal - budgeted} />
+    </span>
   );
 }
 
+// One button per category: its full name, what's budgeted and spent, and its
+// balance. Tapping opens the category sheet, where every action lives.
 function CategoryRow({
   category,
   month,
   budgetType,
   menus,
+  onOpen,
 }: {
   category: CategoryEntity;
   month: string;
   budgetType: BudgetType;
   menus: Menus;
+  onOpen: (category: CategoryEntity) => void;
 }) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const b = bindings(budgetType);
   const budgeted = useValue(b.catBudgeted(category.id));
   const spent = useValue(b.catSumAmount(category.id));
@@ -114,64 +94,38 @@ function CategoryRow({
   const goal = useCategoryGoal(category, month, budgetType, menus.goalsEnabled, budgeted);
 
   return (
-    <div className={cx('s-cat', category.hidden && 's-cat-hidden')} data-testid={`category-${category.name}`}>
-      <button type="button" className="s-cat-name" onClick={() => menus.openCategoryMenu(category)}>
-        {category.name}
-      </button>
-      {isEnvelopeIncome ? (
-        <span />
-      ) : goal ? (
-        <div className="s-cell s-cell-goal">
-          <button
-            type="button"
-            className="s-cell-amt"
-            onClick={() => menus.openBudgetMenu(category)}
-            aria-label={t('Budgeted for {{name}}', { name: category.name })}
-            data-testid="budgeted"
-          >
-            <Money value={budgeted} tone={budgeted === 0 ? 'dim' : 'text'} />
-          </button>
-          <GoalLine category={category} goal={goal} budgeted={budgeted} balance={balance} onFill={() => menus.fillGoal(category)} />
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="s-cell"
-          onClick={() => menus.openBudgetMenu(category)}
-          aria-label={t('Budgeted for {{name}}', { name: category.name })}
-          data-testid="budgeted"
-        >
-          <Money value={budgeted} tone={budgeted === 0 ? 'dim' : 'text'} />
-        </button>
-      )}
-      {isEnvelopeIncome ? (
-        <span />
-      ) : (
-        <button
-          type="button"
-          className="s-cell"
-          onClick={() => navigate(`/categories/${category.id}?month=${month}`)}
-          aria-label={t('Transactions in {{name}}', { name: category.name })}
-          data-testid="spent"
-        >
-          <Money value={spent} tone="dim" />
-        </button>
-      )}
-      <button
-        type="button"
-        className="s-cell"
-        onClick={() =>
-          isEnvelopeIncome ? navigate(`/categories/${category.id}?month=${month}`) : menus.openBalanceMenu(category, balance)
-        }
-        aria-label={isEnvelopeIncome ? t('Received in {{name}}', { name: category.name }) : t('Balance of {{name}}', { name: category.name })}
-        data-testid="balance"
-      >
-        <span className={cx('s-balance', `t-${tone}`)}>
-          {carryover && <Icon name="arrowDown" size={11} style={{ marginRight: 2 }} />}
-          <Money value={isEnvelopeIncome ? spent : balance} />
-        </span>
-      </button>
-    </div>
+    <button
+      type="button"
+      className={cx('s-cat', category.hidden && 's-cat-hidden')}
+      data-testid={`category-${category.name}`}
+      onClick={() => onOpen(category)}
+    >
+      <span className="s-cat-main">
+        <span className="s-cat-name">{category.name}</span>
+        {!isEnvelopeIncome && (
+          <span className="s-cat-sub">
+            <span>
+              <Money value={budgeted} testId="budgeted" /> {t('budgeted')}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <Money value={category.is_income ? spent : -spent} testId="spent" />{' '}
+              {category.is_income ? t('received') : t('spent')}
+            </span>
+            {goal && (
+              <>
+                <span aria-hidden="true">·</span>
+                <GoalNote goal={goal} budgeted={budgeted} balance={balance} />
+              </>
+            )}
+          </span>
+        )}
+      </span>
+      <span className={cx('s-balance', `t-${tone}`)} data-testid="balance">
+        {carryover && <Icon name="arrowDown" size={11} style={{ marginRight: 2 }} />}
+        <Money value={isEnvelopeIncome ? spent : balance} />
+      </span>
+    </button>
   );
 }
 
@@ -190,38 +144,38 @@ function GroupRow({
 }) {
   const { t } = useTranslation();
   const b = bindings(budgetType);
-  const budgeted = useValue(b.groupBudgeted(group.id));
   const spent = useValue(b.groupSumAmount(group.id));
   const balance = useValue(b.groupBalance(group.id));
   const isEnvelopeIncome = group.is_income && budgetType === 'envelope';
   return (
     <div className={cx('s-group', group.hidden && 's-cat-hidden')} data-testid={`group-${group.name}`}>
-      <span className="s-group-name">
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-label={collapsed ? t('Show {{name}}', { name: group.name }) : t('Hide {{name}}', { name: group.name })}
-          aria-expanded={!collapsed}
-          style={{ background: 'none', border: 0, padding: 0, color: 'var(--dim)', display: 'flex' }}
-        >
-          <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={12} />
-        </button>
-        <button
-          type="button"
-          onClick={() => menus.openGroupMenu(group)}
-          style={{ background: 'none', border: 0, padding: 0, color: 'inherit', font: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', overflow: 'hidden', textOverflow: 'ellipsis' }}
-        >
-          {group.name}
-        </button>
-      </span>
-      {isEnvelopeIncome ? <span /> : <Money value={budgeted} />}
-      {isEnvelopeIncome ? <span /> : <Money value={spent} />}
-      <Money value={isEnvelopeIncome ? spent : balance} className={cx(!group.is_income && `t-${toneFor(balance)}`)} />
+      <button
+        type="button"
+        className="s-group-toggle"
+        onClick={onToggle}
+        aria-label={collapsed ? t('Show {{name}}', { name: group.name }) : t('Hide {{name}}', { name: group.name })}
+        aria-expanded={!collapsed}
+      >
+        <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={12} />
+        <span className="s-group-name">{group.name}</span>
+        <Money value={isEnvelopeIncome ? spent : balance} className={cx(!group.is_income && `t-${toneFor(balance)}`)} />
+      </button>
+      <IconButton icon="more" label={t('{{name}} options', { name: group.name })} onClick={() => menus.openGroupMenu(group)} />
     </div>
   );
 }
 
-export function BudgetTable({ month, budgetType, menus }: { month: string; budgetType: BudgetType; menus: Menus }) {
+export function BudgetTable({
+  month,
+  budgetType,
+  menus,
+  onOpen,
+}: {
+  month: string;
+  budgetType: BudgetType;
+  menus: Menus;
+  onOpen: (category: CategoryEntity) => void;
+}) {
   const { t } = useTranslation();
   const [collapsed = [], setCollapsed] = useLocalPref('budget.collapsed');
   const visibleGroups = menus.groups.filter(g => menus.showHidden || !g.hidden);
@@ -238,27 +192,18 @@ export function BudgetTable({ month, budgetType, menus }: { month: string; budge
         (group.categories ?? [])
           .filter(c => menus.showHidden || !c.hidden)
           .map(category => (
-            <CategoryRow key={category.id} category={category} month={month} budgetType={budgetType} menus={menus} />
+            <CategoryRow key={category.id} category={category} month={month} budgetType={budgetType} menus={menus} onOpen={onOpen} />
           ))}
     </div>
   );
 
   return (
-    <div role="table" aria-label={t('Budget')}>
-      <div className="s-budget-head">
-        <Label>{t('Category')}</Label>
-        <Label>{t('Budgeted')}</Label>
-        <Label>{t('Spent')}</Label>
-        <Label>{t('Balance')}</Label>
-      </div>
+    <div aria-label={t('Budget')} role="region">
       {expense.map(renderGroup)}
       {income.length > 0 && (
         <>
           <div className="s-budget-head s-income-head">
             <Label>{t('Income')}</Label>
-            <Label>{budgetType === 'tracking' ? t('Budgeted') : ''}</Label>
-            <Label>{budgetType === 'tracking' ? t('Received') : ''}</Label>
-            <Label>{budgetType === 'tracking' ? t('Balance') : t('Received')}</Label>
           </div>
           {income.map(renderGroup)}
         </>

@@ -80,7 +80,8 @@ test('Signal changes reach desktop Actual with the same numbers', async () => {
   await go('#/budget');
   await screen.findByTestId('category-Food', {}, T);
   await waitFor(() => expect(modalStack()).toHaveLength(0), T);
-  await user.click(cell('Food', 'budgeted'));
+  await user.click(screen.getByTestId('category-Food'));
+  await user.click(within(await screen.findByTestId('category-sheet', {}, T)).getByRole('button', { name: 'Change budgeted amount' }));
   const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
   act(() => input.focus());
   fireEvent.change(input, { target: { value: '300.00' } });
@@ -107,7 +108,7 @@ test('desktop Actual changes reach Signal', async () => {
   await go('#/budget');
   await screen.findByTestId('category-Food', {}, T);
   await waitFor(() => expect(num(cell('Food', 'budgeted'))).toBe(35000), T);
-  await waitFor(() => expect(num(cell('Food', 'spent'))).toBe(-5250), T);
+  await waitFor(() => expect(num(cell('Food', 'spent'))).toBe(5250), T);
   expect(num(cell('Food', 'balance'))).toBe(peer.categories.find(c => c.name === 'Food')!.balance);
   expect(num(screen.getByTestId('to-budget'))).toBe(peer.toBudget);
 
