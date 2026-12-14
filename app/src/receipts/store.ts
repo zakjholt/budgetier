@@ -76,6 +76,8 @@ export type DeviceState = {
   receipts: Receipt[];
   /** Receipts the person chose to hide from "not matched". */
   hidden: string[];
+  /** Why the last check stopped, if it did. Cleared by the next full check. */
+  lastError?: { message: string; at: number } | null;
 };
 
 const KEY = 'budgetier.receipts';

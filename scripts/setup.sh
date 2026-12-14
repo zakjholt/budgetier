@@ -12,6 +12,9 @@ if [ ! -d "$VENDOR/.git" ]; then
   mkdir -p "$ROOT/vendor"
   git clone --filter=blob:none https://github.com/actualbudget/actual.git "$VENDOR"
 fi
+# The pinned lockfile is copied over Actual's own below; put Actual's back
+# first so moving to a new Actual commit can check out cleanly.
+git -C "$VENDOR" checkout -q -- yarn.lock 2>/dev/null || true
 git -C "$VENDOR" fetch --depth 1 origin "$COMMIT" 2>/dev/null || true
 git -C "$VENDOR" checkout -q "$COMMIT"
 
@@ -21,6 +24,11 @@ ln -sfn "../../../app" "$VENDOR/packages/signal"
 grep -qx 'packages/signal' "$VENDOR/.git/info/exclude" 2>/dev/null || echo 'packages/signal' >> "$VENDOR/.git/info/exclude"
 ln -sfn "vendor/actual/node_modules" "$ROOT/node_modules"
 
+# Package versions are pinned by actual-workspace.yarn.lock: Actual's own
+# lockfile plus this app's packages. CI installs with it unchanged, so a
+# build never picks up newer packages by itself. After changing app
+# dependencies, run: YARN_ENABLE_IMMUTABLE_INSTALLS=false npm run setup && npm run lock
+cp "$ROOT/actual-workspace.yarn.lock" "$VENDOR/yarn.lock"
 cd "$VENDOR"
 node .yarn/releases/yarn-*.cjs install
 # Build Actual's shared packages once (crdt, core types, plugins service).

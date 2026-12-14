@@ -24,8 +24,7 @@ import { uncategorizedTransactions } from '@actual-app/web/src/queries';
 import { useDispatch } from '@actual-app/web/src/redux';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
-import { Icon } from '../../ui/icons';
-import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen, cx } from '../../ui/kit';
+import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 
 import { BudgetTable } from './BudgetTable';

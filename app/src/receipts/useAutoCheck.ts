@@ -16,7 +16,9 @@ export function useReceiptAutoCheck() {
       const state = loadState();
       if (!state.connected || !gmailAvailable()) return;
       if (state.lastChecked && Date.now() - state.lastChecked < EVERY) return;
-      checkReceipts().catch(() => {});
+      // A failure is saved with the receipts state and shown on the
+      // Receipts screen, so nothing more is needed here.
+      checkReceipts().catch(() => undefined);
     };
     const timer = setTimeout(maybe, 3000);
     const onVisible = () => document.visibilityState === 'visible' && maybe();

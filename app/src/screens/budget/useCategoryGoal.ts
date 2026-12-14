@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import type { CategoryEntity } from '@actual-app/core/types/models';
+import type { Template } from '@actual-app/core/types/models/templates';
 
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
@@ -20,13 +21,13 @@ export type CategoryGoal = {
   priority: number | null;
 };
 
-type Template = { directive?: string; priority?: number | null };
+// Actual writes goal_def from its own parser, so it holds Actual's templates.
 
 function parseTemplates(goalDef: string | undefined | null): Template[] {
   if (!goalDef) return [];
   try {
     const parsed = JSON.parse(goalDef);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? (parsed as Template[]) : [];
   } catch {
     return [];
   }
@@ -64,8 +65,8 @@ export function useCategoryGoal(
   const templates = useMemo(() => parseTemplates(goalDef), [goalDef]);
   const priority = useMemo(() => {
     const levels = templates
-      .filter(tpl => tpl.directive === 'template' && typeof tpl.priority === 'number' && tpl.priority > 0)
-      .map(tpl => tpl.priority as number);
+      .map(tpl => ('priority' in tpl && tpl.directive === 'template' ? tpl.priority : null))
+      .filter((p): p is number => typeof p === 'number' && p > 0);
     return levels.length ? Math.min(...levels) : null;
   }, [templates]);
 
@@ -79,7 +80,7 @@ export function useCategoryGoal(
   useEffect(() => {
     if (!needsProjection) return;
     let cancelled = false;
-    send('budget/dry-run-category-template' as never, { month, categoryId: category.id, templates } as never)
+    send('budget/dry-run-category-template', { month, categoryId: category.id, templates })
       .then((result: unknown) => {
         const r = result as { goal: number | null; longGoal: boolean } | null;
         if (!cancelled) setProjected({ key, goal: r?.goal ?? null, long: !!r?.longGoal });

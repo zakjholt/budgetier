@@ -31,8 +31,9 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: 0.1.${{ github.run_number }}
-      # Actual's lockfile does not know this repo's workspace link.
-      YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+      # actual-workspace.yarn.lock pins every package; fail rather than
+      # pick up newer versions.
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +57,30 @@ jobs:
 
       - name: Fetch and build Actual's engine
         run: npm run setup
+
+      # Nothing is published unless the app type-checks, lints and passes
+      # every test against a real Actual sync server.
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Start a sync server for the tests
+        working-directory: vendor/actual/packages/sync-server
+        run: |
+          ../../node_modules/.bin/vite build
+          mkdir -p "$RUNNER_TEMP/sync-data"
+          NODE_ENV=development ACTUAL_DATA_DIR="$RUNNER_TEMP/sync-data" ACTUAL_PORT=5006 nohup node build/app.js > "$RUNNER_TEMP/sync-server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:5006/health && break; sleep 1; done
+          curl -sf -X POST localhost:5006/account/bootstrap -H 'content-type: application/json' -d '{"password":"test-password"}'
+
+      - name: Test
+        run: npm test
+
+      - name: Show the sync server log
+        if: failure()
+        run: tail -100 "$RUNNER_TEMP/sync-server.log" || true
 
       - name: Build the phone web app
         run: npm run build:mobile
@@ -129,7 +154,7 @@ jobs:
     timeout-minutes: 60
     env:
       VERSION: 0.1.${{ github.run_number }}
-      YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'true'
     steps:
       - uses: actions/checkout@v4
 

@@ -10,7 +10,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 
 ## Sync, files and sign-in
 - [x] Connect to a self-hosted sync server, sign in with password; a wrong password is refused (`onboarding.test`)
-- [~] Sign in with OpenID: offered when the server has it; not tested (needs an OpenID provider)
+- [~] Sign in with OpenID: offered when the server has it; used on an Android phone against a real server, not covered by an automated test (needs an OpenID provider)
 - [x] List budgets on the server and on the device; open, download (`onboarding.test`, `sync.test`)
 - [x] Create an empty budget or a demo budget (`onboarding.test`, `app.flow.test`)
 - [x] Close, duplicate and delete a budget from the file list (`onboarding.test`)
@@ -27,9 +27,10 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Edit budgeted amount (`features.test`, `budget.test`). Typed digits fill from the cents, as in Actual's own phone app
 - [x] Month menu: set to zero, 3-month average (`budget.test`). Copy last month, 6 and 12-month average and budget automations are in the same menu, not each tested
 - [x] Move money between categories (`budget.test`)
-- [~] Cover overspending, rollover, hold for next month, reset hold: in the balance and To budget sheets; cover and rollover tested (`budget.test`), hold not tested
+- [~] Cover overspending, rollover, hold for next month, reset hold: cover goes one category at a time and can take from several, with suggestions and search; cover and rollover tested (`budget.test`), hold not tested
 - [x] Category transactions for the month (`features.test`)
-- [~] Budget automations (goal templates): opens Actual's editor when the feature is on; not tested
+- [x] Goals (Actual's goal templates): what a goal still needs shows under the budgeted amount; a goal editor and a guided setup write `#template` lines to the category's notes and leave other lines alone; Fill runs Actual's own template engine, so priorities behave as on desktop (`goals.test`, `goalLines.unit.test`). Actual's own automations editor is still offered when that feature is on, not tested
+- [x] One tap per budget row opens that category's sheet, where budgeting, filling a goal and moving money happen, so nothing moves money in one stray tap (`budget.test`, `goals.test`)
 - [~] Notes on months, groups and categories: opens Actual's notes editor; not tested
 - [x] Categories: add, hide, show hidden (`budget.test`)
 - [~] Rename and delete categories and groups, add a group: Actual's sheets; not tested
@@ -41,14 +42,16 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [~] Rename, notes, close (moving the balance), reopen, delete an account: Actual's sheets; close and reopen tested (`accounts.test`), the rest not tested
 - [x] Register: running balance, cleared and reconciled, upcoming scheduled transactions, all / on budget / off budget (`features.test`, `accounts.test`, `automation.test`)
 - [x] Add, edit, duplicate, delete a transaction (`app.flow.test`, `files.test`, `accounts.test`)
-- [x] Category picker and transfers between accounts (`features.test`)
+- [x] Category picker and transfers between accounts (`features.test`). The picker suggests where the payee's past transactions went, with search (`categorize.test`)
+- [x] Categorize uncategorized transactions one after another from the budget banner, "1 of N need a category" (`categorize.test`)
 - [~] Payee picker with a new payee: Actual's picker; tests use existing payees
 - [x] Split transactions (`features.test`)
-- [x] Cleared toggle (`accounts.test`), notes, tags in notes
+- [x] Cleared switch (`accounts.test`, `categorize.test`), notes, tags in notes
 - [x] Search and filters (`features.test`)
 - [x] Select many and delete (`accounts.test`). Set category, payee, account, date, notes and cleared use Actual's batch editors, not each tested
 - [x] Reconcile, including an adjustment for a difference (`accounts.test`)
 - [x] Undo and redo (`files.test`)
+- [x] Pull down on the budget, accounts, account and report screens to sync (`categorize.test`)
 
 ## Automation
 - [x] Rules fill in a new transaction as it is entered (`automation.test`)
@@ -75,7 +78,10 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 ## Settings and phone
 - [x] Privacy mode (hide amounts) (`files.test`)
 - [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; number and date format tested (`actual-pages.test`), the rest not tested. Signal's own register shows dates in fixed friendly forms
-- [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. Web build copies in with `cap sync`; not compiled here (no Xcode or Android SDK)
+- [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. GitHub Actions builds a signed Android APK and an unsigned iPhone `.ipa` (for SideStore) on every push; the Android app is in use on a phone. Each native feature is not covered by an automated test
+
+## Checks before each release
+Every push to `main` runs the type check, the linter (oxlint, `app/.oxlintrc.json`) and every test above against a real Actual sync server before any APK or `.ipa` is built. Package versions are pinned by `actual-workspace.yarn.lock`. Locally: `npm run check`.
 
 ## Known issues
 - Switching budget type: Actual 26.12's engine starts the switch while a sync is still writing, and one internal step reports an error (`sync/index.ts` calls `setBudgetType` without waiting). The switch still completes; the test setup ignores that one error.
@@ -85,10 +91,11 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 ## Not verifiable in this sandbox
 - How the screens look: no browser could run here, so there are no screenshots.
 - Real bank connections (needs bank accounts and provider keys).
-- Building and running on an iPhone or Android phone (no Xcode, Android SDK or simulator here).
+- Running on an iPhone or Android phone (no simulator here); GitHub Actions builds both apps.
 - The phone's own file picker: tests hand the file to Actual's import screen directly.
 
 ## Beyond desktop Actual
 
-- [x] Receipts from Gmail: reads order confirmations, receipts and refunds from any store, matches them to transactions by amount, date and payee, and shows them on the transaction; link and unlink by hand; links sync to other devices (`receipts.unit.test`, `receipts.test`, `sync.test`). Gmail is answered by a stand-in in tests. The Android sign-in (`GmailAuthPlugin`) compiles in CI but has not been tried on a phone; iPhone and web have no Gmail sign-in yet
+- [x] Receipts from Gmail: reads order confirmations, receipts and refunds from any store, matches them to transactions by amount, date and payee, and shows them on the transaction; link and unlink by hand; links sync to other devices (`receipts.unit.test`, `receipts.test`, `sync.test`). Gmail is answered by a stand-in in tests. The Android sign-in (`GmailAuthPlugin`) is in use on a phone. Reading waits out Gmail's per-minute limit and keeps what it read; a check that stops, including the automatic one, says why on the Receipts screen, with a copyable details log (`receipts.test`). Open order only opens Amazon's own store sites. iPhone and web have no Gmail sign-in yet
+- [x] A receipt icon on transactions that have a linked receipt (`receipts.test`)
 

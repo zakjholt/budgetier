@@ -31,6 +31,8 @@ import { useDispatch } from '@actual-app/web/src/redux';
 
 export type BudgetType = 'envelope' | 'tracking';
 
+type BudgetAction = Parameters<ReturnType<typeof useBudgetActions>['mutate']>[0];
+
 export function useBudgetMenus({ month, budgetType }: { month: string; budgetType: BudgetType }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
@@ -52,11 +54,15 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
 
   const byId = useCallback((id: string) => categories.find(c => c.id === id) as CategoryEntity, [categories]);
 
-  const budgetAction = useCallback(
-    (m: string, type: string, args: unknown, undoMessage?: string) => {
-      applyBudgetAction.mutate({ month: m, type, args, undoMessage } as never);
-    },
-    [applyBudgetAction],
+  // Every budget change goes through Actual's typed action, so a wrong
+  // action name or a missing amount fails the type check, not the budget.
+  const budgetAction = useCallback((action: BudgetAction) => applyBudgetAction.mutate(action), [applyBudgetAction]);
+  // Actual's own month menu and budget summary sheets call back with
+  // (month, type, args) and loosely typed arguments; they hand over Actual's
+  // own action names, so they are passed through as they are.
+  const modalBudgetAction = useCallback(
+    (m: string, type: string, args: unknown) => budgetAction({ month: m, type, args } as BudgetAction),
+    [budgetAction],
   );
 
   const saveNotes = useCallback(async (id: string, note: string) => {
@@ -127,7 +133,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                 deleteCategoryGroup.mutate({ id: groupId, transferId });
               },
               onApplyBudgetTemplatesInGroup: async (cats: string[]) => {
-                applyBudgetAction.mutate({ month, type: 'apply-multiple-templates', args: { categories: cats } } as never);
+                budgetAction({ month, type: 'apply-multiple-templates', args: { categories: cats } });
               },
               onSortCategories: (groupId: string, direction: 'asc' | 'desc') => sortCategories.mutate({ groupId, direction } as never),
             },
@@ -177,22 +183,23 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
         onEditNotes: (id: string, m: string) =>
           openNotes(id, `${category.name} - ${monthUtils.format(m, "MMMM ''yy", locale)}`),
         onUpdateBudget: (amount: number) => {
-          budgetAction(month, 'budget-amount', { category: category.id, amount });
+          budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount } });
           showUndoNotification({
             message: t('{{name}} budget is now {{amount}}.', { name: category.name, amount: format(amount, 'financial') }),
           });
         },
         onCopyLastMonthAverage: () => {
-          budgetAction(month, 'copy-single-last', { category: category.id });
+          budgetAction({ month, type: 'copy-single-last', args: { category: category.id } });
           showUndoNotification({ message: t("{{name}} budget is now last month's amount.", { name: category.name }) });
         },
         onSetMonthsAverage: (n: number) => {
-          if (![3, 6, 12].includes(n)) return;
-          budgetAction(month, `set-single-${n}-avg`, { category: category.id });
+          const type = ({ 3: 'set-single-3-avg', 6: 'set-single-6-avg', 12: 'set-single-12-avg' } as const)[n as 3 | 6 | 12];
+          if (!type) return;
+          budgetAction({ month, type, args: { category: category.id } });
           showUndoNotification({ message: t('{{name}} budget is now its {{n}} month average.', { name: category.name, n }) });
         },
         onApplyBudgetTemplate: () => {
-          budgetAction(month, 'apply-single-category-template', { category: category.id });
+          budgetAction({ month, type: 'apply-single-category-template', args: { category: category.id } });
           showUndoNotification({ message: t('Applied the budget template for {{name}}.', { name: category.name }) });
         },
       };
@@ -206,7 +213,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
               options: {
                 ...shared,
                 onCopyUntilYearEnd: () => {
-                  budgetAction(month, 'copy-until-year-end', { category: category.id });
+                  budgetAction({ month, type: 'copy-until-year-end', args: { category: category.id } });
                   showUndoNotification({ message: t('{{name}} budget copied until the end of the year.', { name: category.name }) });
                 },
               },
@@ -220,7 +227,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
 
   const openBalanceMenu = useCallback(
     (category: CategoryEntity, balance: number) => {
-      const onCarryover = (flag: boolean) => budgetAction(month, 'carryover', { category: category.id, flag });
+      const onCarryover = (flag: boolean) => budgetAction({ month, type: 'carryover', args: { category: category.id, flag } });
       if (category.is_income && budgetType === 'envelope') {
         dispatch(
           pushModal({
@@ -262,12 +269,12 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                         amount: balance || 0,
                         showToBeBudgeted: true,
                         onSubmit: (amount: number, to: string) => {
-                          budgetAction(month, 'transfer-category', {
+                          budgetAction({ month, type: 'transfer-category', args: {
                             amount,
                             from: category.id,
                             to,
                             currencyCode: format.currency.code,
-                          });
+                          } });
                           dispatch(collapseModals({ rootModalName: root }));
                           showUndoNotification({
                             message: t('Moved {{amount}} from {{from}} to {{to}}.', {
@@ -287,7 +294,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                 navigate('/budget/cover', { state: { month, ids: [category.id] } });
               },
               onFundGoal: (amount: number) => {
-                budgetAction(month, 'transfer-available', { amount, category: category.id });
+                budgetAction({ month, type: 'transfer-available', args: { amount, category: category.id } });
                 dispatch(collapseModals({ rootModalName: root }));
                 showUndoNotification({
                   message: t('Moved {{amount}} to {{name}}.', { amount: format(amount, 'financial'), name: category.name }),
@@ -308,21 +315,21 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
           name: `${budgetType}-budget-month-menu`,
           options: {
             month,
-            onBudgetAction: budgetAction,
+            onBudgetAction: modalBudgetAction,
             onEditNotes: (m: string) => openNotes(`budget-${m}`, monthUtils.format(m, "MMMM ''yy", locale)),
           },
         },
       } as never),
     );
-  }, [budgetAction, budgetType, dispatch, locale, month, openNotes]);
+  }, [modalBudgetAction, budgetType, dispatch, locale, month, openNotes]);
 
   const openSummary = useCallback(() => {
     if (budgetType === 'tracking') {
       dispatch(pushModal({ modal: { name: 'tracking-budget-summary', options: { month } } }));
     } else {
-      dispatch(pushModal({ modal: { name: 'envelope-budget-summary', options: { month, onBudgetAction: budgetAction } } } as never));
+      dispatch(pushModal({ modal: { name: 'envelope-budget-summary', options: { month, onBudgetAction: modalBudgetAction } } } as never));
     }
-  }, [budgetAction, budgetType, dispatch, month]);
+  }, [modalBudgetAction, budgetType, dispatch, month]);
 
   const openPageMenu = useCallback(() => {
     dispatch(
@@ -351,7 +358,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
               amount: toBudget,
               showToBeBudgeted: false,
               onSubmit: (amount: number, categoryId: string) => {
-                budgetAction(month, 'cover-overbudgeted', { category: categoryId, amount, currencyCode: format.currency.code });
+                budgetAction({ month, type: 'cover-overbudgeted', args: { category: categoryId, amount, currencyCode: format.currency.code } });
                 showUndoNotification({ message: t('Covered the overbudgeting from {{name}}.', { name: byId(categoryId)?.name }) });
               },
             },
@@ -366,7 +373,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
   // desktop's "Apply budget template", so priorities and limits behave alike.
   const fillGoal = useCallback(
     (category: CategoryEntity) => {
-      budgetAction(month, 'apply-single-category-template', { category: category.id });
+      budgetAction({ month, type: 'apply-single-category-template', args: { category: category.id } });
       showUndoNotification({ message: t('Filled {{name}} from its goal.', { name: category.name }) });
     },
     [budgetAction, month, showUndoNotification, t],

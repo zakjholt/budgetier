@@ -155,7 +155,7 @@ export function CoverScreen() {
             from: id,
             amount,
             currencyCode: format.currency.code,
-          } as never);
+          });
         }
       }
     } finally {

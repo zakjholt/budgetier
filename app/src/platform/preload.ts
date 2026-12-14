@@ -81,7 +81,7 @@ function saveFile(contents: BlobPart, filename: string) {
   a.dispatchEvent(new MouseEvent('click'));
 }
 
-(globalThis as any).Actual = {
+(globalThis as unknown as { Actual: unknown }).Actual = {
   IS_DEV,
   ACTUAL_VERSION,
   logToTerminal: (...args: unknown[]) => console.log(...args),

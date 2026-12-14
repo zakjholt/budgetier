@@ -30,7 +30,7 @@ jobs:
     env:
       VERSION: 0.1.${{ github.run_number }}
       BUILD: ${{ github.run_number }}
-      YARN_ENABLE_IMMUTABLE_INSTALLS: 'false'
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'true'
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

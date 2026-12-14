@@ -135,6 +135,14 @@ export function ReceiptsScreen() {
           </div>
         )}
         {error && <Banner tone="danger" icon="alert">{error}</Banner>}
+        {!error && !busy && state.connected && state.lastError && (
+          <Banner tone="flare" icon="alert">
+            {t('The check on {{time}} stopped: {{message}}', {
+              time: new Date(state.lastError.at).toLocaleString(i18n.language),
+              message: state.lastError.message,
+            })}
+          </Banner>
+        )}
         {result && !error && (
           <Banner icon="check">
             {t('Read {{read}} new emails, found {{found}} receipts and matched {{linked}}.', result)}

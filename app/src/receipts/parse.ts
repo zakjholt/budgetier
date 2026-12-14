@@ -194,9 +194,18 @@ export function htmlToText(html: string) {
     .trim();
 }
 
+// Amazon's own storefronts. Only these get an Open order link, so an email
+// from a look-alike such as amazon.support never opens a site of its own.
+const AMAZON_STORES = new Set([
+  'amazon.com', 'amazon.ca', 'amazon.com.mx', 'amazon.com.br', 'amazon.co.uk', 'amazon.ie',
+  'amazon.de', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.be', 'amazon.com.be',
+  'amazon.se', 'amazon.pl', 'amazon.com.tr', 'amazon.ae', 'amazon.sa', 'amazon.eg', 'amazon.in',
+  'amazon.sg', 'amazon.co.jp', 'amazon.com.au',
+]);
+
 /** A link that opens the order on the store's site, when the store is known. */
 export function orderLink(receipt: Pick<Receipt, 'domain' | 'orderId'>) {
-  if (receipt.domain.startsWith('amazon.') && receipt.orderId && AMAZON_ORDER.test(receipt.orderId)) {
+  if (AMAZON_STORES.has(receipt.domain.toLowerCase()) && receipt.orderId && AMAZON_ORDER.test(receipt.orderId)) {
     return `https://www.${receipt.domain}/gp/your-account/order-details?orderID=${encodeURIComponent(receipt.orderId)}`;
   }
   return null;

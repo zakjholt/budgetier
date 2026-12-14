@@ -151,7 +151,7 @@ export function GoalsScreen() {
   const fromAutomations = category?.template_settings?.source === 'ui';
 
   async function checkProblems(c: CategoryEntity) {
-    const result = (await send('budget/check-templates' as never)) as { pre?: string } | null;
+    const result = (await send('budget/check-templates')) as { pre?: string } | null;
     const lines = (result?.pre ?? '').split('\n\n').filter(p => p.startsWith(`${c.name}: `));
     setProblems(lines.map(p => p.slice(c.name.length + 2)));
   }
@@ -170,7 +170,7 @@ export function GoalsScreen() {
     setError(null);
     await send('notes-save', { id: category.id, note: next });
     // Refresh what Actual has read from the notes, as desktop does before it fills.
-    await send('budget/store-note-templates' as never);
+    await send('budget/store-note-templates');
     await checkProblems(category);
     haptic('confirm');
     setMode({ step: 'list' });

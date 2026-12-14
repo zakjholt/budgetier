@@ -8,6 +8,7 @@ import { q } from '@actual-app/core/shared/query';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { checkReceipts } from '../src/receipts/check';
 import { gmailTiming, setTokenProvider } from '../src/receipts/gmail';
 import { localDay } from '../src/receipts/parse';
 import { loadState } from '../src/receipts/store';
@@ -272,3 +273,22 @@ test('a refused Gmail search shows what Google said, ready to copy', async () =>
     refuseSearch = false;
   }
 }, 240000);
+
+test('an automatic check that stops says so on the Receipts screen', async () => {
+  const { user } = app;
+  refuseSearch = true;
+  try {
+    window.location.hash = '#/budget';
+    await waitFor(() => expect(screen.queryByTestId('receipts-screen')).toBeNull(), T);
+    // The background check never asks anything and has no screen of its own.
+    await expect(checkReceipts()).rejects.toThrow(/metadata access/);
+  } finally {
+    refuseSearch = false;
+  }
+  window.location.hash = '#/receipts';
+  await screen.findByText(/The check on .* stopped: .*metadata access/, {}, T);
+  // The next full check clears it.
+  await user.click(await screen.findByTestId('check-receipts', {}, T));
+  await waitFor(() => expect(screen.queryByText(/The check on .* stopped/)).toBeNull(), T);
+}, 240000);
+

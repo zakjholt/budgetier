@@ -31,7 +31,7 @@ export function createSignal() {
       mutations: { networkMode: 'always' },
     },
   });
-  (window as any).__TANSTACK_QUERY_CLIENT__ = queryClient;
+  (window as unknown as Record<string, unknown>).__TANSTACK_QUERY_CLIENT__ = queryClient;
   const store = configureAppStore({ queryClient });
 
   const boundActions = bindActionCreators(
@@ -48,7 +48,7 @@ export function createSignal() {
     store.dispatch,
   );
 
-  (window as any).__actionsForMenu = {
+  (window as unknown as Record<string, unknown>).__actionsForMenu = {
     ...boundActions,
     undo,
     redo,
@@ -56,7 +56,7 @@ export function createSignal() {
     uploadFile: (filename: string, contents: ArrayBuffer) =>
       send('upload-file-web', { filename, contents }),
   };
-  (window as any).$send = send;
+  (window as unknown as Record<string, unknown>).$send = send;
 
   return { store, queryClient };
 }

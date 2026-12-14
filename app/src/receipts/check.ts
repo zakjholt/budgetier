@@ -43,6 +43,16 @@ export function disconnectGmail() {
   saveState({ ...loadState(), connected: false, email: null, lastChecked: null });
 }
 
+function describeFailure(e: unknown) {
+  const message =
+    e instanceof NeedsSignIn
+      ? 'Gmail needs you to connect it again.'
+      : e instanceof Error
+        ? e.message
+        : String(e);
+  return { message, at: Date.now() };
+}
+
 async function run(interactive: boolean): Promise<CheckResult> {
   let state = loadState();
   if (!state.connected) return { read: 0, found: 0, linked: 0 };
@@ -55,6 +65,7 @@ async function run(interactive: boolean): Promise<CheckResult> {
   try {
     ids = await gmail.search(receiptQuery(after));
   } catch (e) {
+    saveState({ ...loadState(), lastError: describeFailure(e) });
     if (e instanceof NeedsSignIn && !interactive) return { read: 0, found: 0, linked: 0 };
     throw e;
   }
@@ -88,6 +99,8 @@ async function run(interactive: boolean): Promise<CheckResult> {
     seen: [...state.seen, ...read],
     receipts: [...state.receipts.filter(r => !found.some(f => f.messageId === r.messageId)), ...found],
     lastChecked: failure ? state.lastChecked : startedAt,
+    // Kept so a failed automatic check shows on the Receipts screen.
+    lastError: failure ? describeFailure(failure) : null,
   });
   if (failure) {
     await linkReceipts(state.receipts);

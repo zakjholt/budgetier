@@ -83,6 +83,13 @@ test('reads receipts from several stores and skips the rest', () => {
     count: 2,
   });
   expect(orderLink(amazon)).toBe('https://www.amazon.com/gp/your-account/order-details?orderID=112-3456789-0123456');
+  // A look-alike sender never gets a link to its own site.
+  for (const domain of ['amazon.support', 'amazon.shop', 'amazon-orders.com', 'amazon.co']) {
+    expect(orderLink({ domain, orderId: '112-3456789-0123456' })).toBeNull();
+  }
+  expect(orderLink({ domain: 'amazon.co.uk', orderId: '112-3456789-0123456' })).toBe(
+    'https://www.amazon.co.uk/gp/your-account/order-details?orderID=112-3456789-0123456',
+  );
 
   expect(parseReceiptEmail(emails.target)).toMatchObject({ merchant: 'Target', domain: 'target.com', orderId: '912003456781', total: 4280 });
   expect(parseReceiptEmail(emails.uber)).toMatchObject({ merchant: 'Uber', total: 1842, kind: 'order' });

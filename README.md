@@ -79,7 +79,9 @@ Google only lets an app read Gmail through a sign-in registered to it, so each p
 
 The iPhone app and the web build don't have the Gmail sign-in yet.
 
-`vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `npm run setup` again.
+`vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `YARN_ENABLE_IMMUTABLE_INSTALLS=false npm run setup`, then `npm run lock`.
+
+Package versions are pinned by `actual-workspace.yarn.lock` (Actual's lockfile plus this app's packages); `npm run setup` installs from it. After changing a dependency, run the same two commands and commit the lockfile.
 
 ### Tests
 
@@ -91,6 +93,8 @@ NODE_ENV=development ACTUAL_DATA_DIR=/tmp/ss ACTUAL_PORT=5006 node build/app.js 
 curl -X POST localhost:5006/account/bootstrap -H 'content-type: application/json' -d '{"password":"test-password"}'
 npm test
 ```
+
+`npm run check` runs the type check, the linter (oxlint, configured in `app/.oxlintrc.json`) and the tests. The release workflow runs the same three before it builds anything, so a failing check stops the release.
 
 ## Status
 
