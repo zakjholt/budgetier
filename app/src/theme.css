@@ -14,6 +14,35 @@
   --wire: #7cb8ff;
   --wire-bg: rgba(124, 184, 255, 0.1);
   --danger: #ff6b6b;
+  /* Theme values: theme/themes.ts writes these for the chosen theme and mode.
+     The ones here are Signal in dark, so the first paint matches. */
+  --hover: #1f252d;
+  --accent: #c8f25a;
+  --accent-bg: rgba(200, 242, 90, 0.12);
+  --on-accent: #0d0f12;
+  --link: #c8f25a;
+  --flare-fill: #ff9548;
+  --on-flare: #1a0f06;
+  --flare-line: rgba(255, 149, 72, .25);
+  --flare-edge: rgba(255, 149, 72, .45);
+  --danger-bg: rgba(255, 107, 107, .12);
+  --overlay: rgba(5, 6, 8, .72);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .4);
+  --card-shadow: none;
+  --card-line: #262b33;
+  --tint-1: #c9a0ff;
+  --tint-2: #6fd6c6;
+  --tint-3: #f2c94c;
+  --tint-4: #ff8fa3;
+  --label-font: var(--mono);
+  --label-case: uppercase;
+  --label-track: 1;
+  --round: 1;
+  --icon-stroke: 1.6;
+  --press-scale: .96;
+  --ease-slide: cubic-bezier(.2, .8, .2, 1);
+  --ease-sheet: cubic-bezier(.2, .9, .25, 1);
+  --ease-pop: cubic-bezier(.3, 1.6, .5, 1);
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
   --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --safe-top: env(safe-area-inset-top, 0px);

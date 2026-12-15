@@ -34,6 +34,7 @@ import { ExposeNavigate } from '@actual-app/web/src/util/router-tools';
 import { Finances } from './screens/Finances';
 import { Onboarding } from './screens/onboarding/Onboarding';
 import { Brand } from './screens/onboarding/ServerSetup';
+import { useAppearance } from './theme/appearance';
 import { SignalThemeStyle } from './theme/SignalThemeStyle';
 import { Toasts } from './ui/Toasts';
 import { Button, Loading } from './ui/kit';
@@ -130,6 +131,7 @@ export function App() {
   const store = useStore();
   const queryClient = useQueryClient();
   const dispatch = useDispatch();
+  const { mode } = useAppearance();
 
   useEffect(() => handleGlobalEvents(store, queryClient), [store, queryClient]);
 
@@ -146,7 +148,7 @@ export function App() {
             <SidebarProvider>
               <BudgetMonthCountProvider>
                 <DndProvider backend={HTML5Backend}>
-                  <div className="s-app" data-theme="dark">
+                  <div className="s-app" data-theme={mode}>
                     <SignalThemeStyle />
                     <ErrorBoundary FallbackComponent={ErrorFallback}>
                       <AppInner />

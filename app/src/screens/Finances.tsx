@@ -27,6 +27,7 @@ import { ActualRoutes } from './actual/ActualRoutes';
 import { BillsScreen } from './bills/BillsScreen';
 import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
+import { AppearanceScreen } from './settings/AppearanceScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { EmailScreen } from '../receipts/EmailScreen';
 import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
@@ -204,6 +205,7 @@ export function Finances() {
             <Route path="/settings/rules" element={<Guard><RulesScreen /></Guard>} />
             <Route path="/connections" element={<Guard><ConnectionsScreen /></Guard>} />
             <Route path="/preferences" element={<Guard><SettingsScreen /></Guard>} />
+            <Route path="/preferences/appearance" element={<Guard><AppearanceScreen /></Guard>} />
             <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
           </Routes>
           </div>

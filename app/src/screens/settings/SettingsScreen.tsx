@@ -14,6 +14,8 @@ import { useDispatch } from '@actual-app/web/src/redux';
 
 import { Header, ListRow, Screen, Section } from '../../ui/kit';
 
+import { useAppearanceLabel } from './AppearanceScreen';
+
 function OnOff({ on }: { on: boolean }) {
   const { t } = useTranslation();
   return <span className={on ? 't-volt s-label' : 't-dim s-label'}>{on ? t('On') : t('Off')}</span>;
@@ -29,6 +31,7 @@ export function SettingsScreen() {
   const [budgetType] = useSyncedPref('budgetType');
   const multiuser = useMultiuserEnabled();
   const [exporting, setExporting] = useState(false);
+  const appearance = useAppearanceLabel();
   const privacyOn = String(privacy) === 'true';
   const decimalsHidden = String(hideFraction) === 'true';
 
@@ -50,6 +53,15 @@ export function SettingsScreen() {
   return (
     <Screen testId="settings-screen" header={<Header back backLabel={t('More')} title={t('Settings')} />}>
       <Section title={t('Display')}>
+        <ListRow
+          icon="palette"
+          title={t('Appearance')}
+          subtitle={t('Theme, light or dark')}
+          right={<span className="t-dim s-label">{appearance}</span>}
+          onClick={() => navigate('/preferences/appearance')}
+          chevron
+          testId="nav-appearance"
+        />
         <ListRow
           icon={privacyOn ? 'eyeOff' : 'eye'}
           title={t('Hide amounts')}

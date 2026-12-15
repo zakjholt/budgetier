@@ -1,0 +1,96 @@
+/* Gumdrop: the soft, rounded theme. Its colours, corners, fonts and motion
+   come from themes.ts; this file only holds the touches values can't express:
+   heavier type, inset cards with soft shadows, a floating tab bar and pill
+   shapes. Everything is scoped to Gumdrop, so Signal is untouched. */
+
+:root[data-look='gumdrop'] {
+  --look: gumdrop;
+}
+
+/* Type: friendlier labels and heavier numbers. */
+[data-look='gumdrop'] .s-label,
+[data-look='gumdrop'] .s-pill,
+[data-look='gumdrop'] .s-tx-state,
+[data-look='gumdrop'] .s-plan-prio,
+[data-look='gumdrop'] .s-plan-month {
+  font-size: 12px;
+  font-weight: 700;
+}
+[data-look='gumdrop'] .s-title { font-weight: 800; }
+[data-look='gumdrop'] .s-group-name,
+[data-look='gumdrop'] .s-cover-group { font-size: 13px; font-weight: 800; }
+[data-look='gumdrop'] .s-money { font-weight: 700; }
+[data-look='gumdrop'] .s-totals-main .s-money,
+[data-look='gumdrop'] .s-big,
+[data-look='gumdrop'] .s-limit-amount,
+[data-look='gumdrop'] .s-plan-limit { font-weight: 800; }
+[data-look='gumdrop'] .s-listrow-title,
+[data-look='gumdrop'] .s-cat-name { font-weight: 600; }
+[data-look='gumdrop'] .s-btn { font-weight: 700; }
+
+/* Header and tab bar: no hard lines; the tab bar floats as a pill. */
+[data-look='gumdrop'] .s-header { border-bottom-color: transparent; }
+[data-look='gumdrop'] .s-tabbar {
+  height: 64px;
+  margin: 0 12px calc(10px + var(--safe-bottom));
+  padding-bottom: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+}
+[data-look='gumdrop'] .s-tab { font-size: 11px; font-weight: 700; }
+[data-look='gumdrop'] .s-tab-add-icon {
+  width: 46px;
+  height: 46px;
+  margin-top: -6px;
+  border-radius: 50%;
+  box-shadow: var(--card-shadow);
+}
+[data-look='gumdrop'] .s-tab-add { gap: 0; font-size: 0; }
+
+/* Pills and buttons. */
+[data-look='gumdrop'] .s-btn,
+[data-look='gumdrop'] .s-segmented,
+[data-look='gumdrop'] .s-search { border-radius: 999px; }
+[data-look='gumdrop'] .s-segment { border-radius: 999px; }
+[data-look='gumdrop'] .s-balance { border-radius: 999px; padding: 4px 10px; font-weight: 700; }
+[data-look='gumdrop'] .s-pill { border-radius: 999px; padding: 3px 8px; }
+
+/* Lists sit in soft, inset cards instead of running edge to edge. */
+[data-look='gumdrop'] .s-section-body,
+[data-look='gumdrop'] .s-groupbox {
+  margin: 0 12px;
+  border: 0;
+  border-radius: calc(12px * var(--round));
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+  overflow: hidden;
+}
+[data-look='gumdrop'] .s-groupbox { margin-bottom: 12px; }
+[data-look='gumdrop'] .s-group { background: transparent; }
+[data-look='gumdrop'] .s-groupbox > :last-child { border-bottom: 0; }
+[data-look='gumdrop'] .s-budget-head { padding: 8px 28px; border-bottom: 0; }
+[data-look='gumdrop'] .s-totals {
+  margin: 12px 12px 12px;
+  border-radius: calc(12px * var(--round));
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+}
+
+/* Field icons become soft tinted circles. */
+[data-look='gumdrop'] .s-fieldrow-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--link);
+}
+
+/* The sheet and toast float a little higher. */
+[data-look='gumdrop'] .s-sheet { border-top: 0; box-shadow: var(--shadow-pop); }
+[data-look='gumdrop'] .s-toast { border: 0; }
+[data-look='gumdrop'] .s-fieldrow-warn .s-fieldrow-icon { background: var(--flare-bg); color: var(--flare); }

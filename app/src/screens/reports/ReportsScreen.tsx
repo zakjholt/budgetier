@@ -17,7 +17,6 @@ import { useDashboardPages } from '@actual-app/web/src/hooks/useDashboardPages';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 
-import { signal } from '../../theme/tokens';
 import { Header, Label, ListRow, Loading, Money, Screen, Section, Segmented } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 
@@ -70,7 +69,7 @@ export function ReportsScreen() {
         <Section
           title={t('Dashboards')}
           right={
-            <button type="button" className="s-btn-ghost" style={{ background: 'none', border: 0, color: 'var(--volt)', fontSize: 13 }} onClick={() => navigate('/dashboards')} data-testid="edit-dashboards">
+            <button type="button" className="s-btn-ghost" style={{ background: 'none', border: 0, color: 'var(--link)', fontSize: 13 }} onClick={() => navigate('/dashboards')} data-testid="edit-dashboards">
               {t('Edit')}
             </button>
           }
@@ -170,8 +169,8 @@ function CashFlowCard({ start, end, months, onOpen }: { start: string; end: stri
       <Card title={t('Cash flow')} onOpen={onOpen} testId="cash-flow-card" right={<Money value={net} sign tone={net >= 0 ? 'volt' : 'flare'} />}>
         <BarChart a={income} b={expenses} labels={labels} />
         <div className="s-legend">
-          <span><i style={{ background: signal.volt }} /> {t('Income')} <Money value={data.totalIncome} /></span>
-          <span><i style={{ background: signal.wire }} /> {t('Spending')} <Money value={Math.abs(data.totalExpenses)} /></span>
+          <span><i style={{ background: 'var(--volt)' }} /> {t('Income')} <Money value={data.totalIncome} /></span>
+          <span><i style={{ background: 'var(--wire)' }} /> {t('Spending')} <Money value={Math.abs(data.totalExpenses)} /></span>
         </div>
       </Card>
       <div className="s-tiles">
@@ -229,15 +228,15 @@ function AreaChart({ values, labels }: { values: number[]; labels: string[] }) {
     <svg viewBox={`0 0 ${w} ${h + 16}`} width="100%" role="img" aria-label="Net worth trend">
       <defs>
         <linearGradient id="s-nw" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor={signal.volt} stopOpacity="0.28" />
-          <stop offset="1" stopColor={signal.volt} stopOpacity="0" />
+          <stop offset="0" style={{ stopColor: 'var(--volt)', stopOpacity: 0.28 }} />
+          <stop offset="1" style={{ stopColor: 'var(--volt)', stopOpacity: 0 }} />
         </linearGradient>
       </defs>
       <path d={`${line} L${w},${h} L0,${h} Z`} fill="url(#s-nw)" />
-      <path d={line} fill="none" stroke={signal.volt} strokeWidth="2" />
+      <path d={line} fill="none" style={{ stroke: 'var(--volt)' }} strokeWidth="2" />
       {labels.map((label, i) =>
         i === 0 || i === labels.length - 1 ? (
-          <text key={i} x={x(i)} y={h + 13} fill={signal.dim} fontSize="10" fontFamily="var(--mono)" textAnchor={i === 0 ? 'start' : 'end'}>
+          <text key={i} x={x(i)} y={h + 13} style={{ fill: 'var(--dim)' }} fontSize="10" fontFamily="var(--mono)" textAnchor={i === 0 ? 'start' : 'end'}>
             {label}
           </text>
         ) : null,
@@ -261,9 +260,9 @@ function BarChart({ a, b, labels }: { a: number[]; b: number[]; labels: string[]
         const hb = ((b[i] ?? 0) / max) * h;
         return (
           <g key={i}>
-            <rect x={cx - bar - 1} y={h - ha} width={bar} height={ha} rx="2" fill={signal.volt} />
-            <rect x={cx + 1} y={h - hb} width={bar} height={hb} rx="2" fill={signal.wire} />
-            <text x={cx} y={h + 13} fill={signal.dim} fontSize="10" fontFamily="var(--mono)" textAnchor="middle">
+            <rect x={cx - bar - 1} y={h - ha} width={bar} height={ha} rx="2" style={{ fill: 'var(--volt)' }} />
+            <rect x={cx + 1} y={h - hb} width={bar} height={hb} rx="2" style={{ fill: 'var(--wire)' }} />
+            <text x={cx} y={h + 13} style={{ fill: 'var(--dim)' }} fontSize="10" fontFamily="var(--mono)" textAnchor="middle">
               {labels[i]}
             </text>
           </g>

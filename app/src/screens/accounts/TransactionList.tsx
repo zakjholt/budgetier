@@ -239,7 +239,7 @@ function TxRow({
   );
 }
 
-const TINTS = ['var(--volt)', 'var(--wire)', '#c9a0ff', '#6fd6c6', '#f2c94c', '#ff8fa3'];
+const TINTS = ['var(--volt)', 'var(--wire)', 'var(--tint-1)', 'var(--tint-2)', 'var(--tint-3)', 'var(--tint-4)'];
 function groupTint(group: string | undefined) {
   if (!group) return 'var(--dim)';
   let h = 0;

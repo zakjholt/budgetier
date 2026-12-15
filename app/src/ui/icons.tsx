@@ -1,4 +1,4 @@
-// Line icons drawn for Signal (24px grid, 1.6px stroke).
+// Line icons on a 24px grid. Stroke weight comes from the theme (--icon-stroke).
 import type { SVGProps } from 'react';
 
 const paths = {
@@ -55,6 +55,7 @@ const paths = {
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4z M10 21h4',
   receipt: 'M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5-2 1.5z M9 8h6 M9 12h6 M9 16h3',
   mail: 'M3 6h18v12H3z M3 7l9 6 9-6',
+  palette: 'M12 3a9 9 0 1 0 0 18c1 0 1.6-.7 1.6-1.6 0-.9-.7-1.4-.7-2.3 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.9 17 3 12 3z M7.5 11.5h.01 M10 7.5h.01 M15 8h.01',
   user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 20c1-4 4-6 8-6s7 2 8 6',
 } as const;
 
@@ -63,6 +64,7 @@ export type IconName = keyof typeof paths;
 export function Icon({
   name,
   size = 20,
+  style,
   ...props
 }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   return (
@@ -73,6 +75,8 @@ export function Icon({
       fill="none"
       stroke="currentColor"
       strokeWidth={name === 'more' ? 3 : 1.6}
+      // The theme sets how heavy lines are; the dots of "more" stay bold.
+      style={name === 'more' ? style : { strokeWidth: 'var(--icon-stroke, 1.6)', ...style }}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

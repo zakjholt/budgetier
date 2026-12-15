@@ -7,8 +7,13 @@ import '@fontsource/ibm-plex-sans/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
+import '@fontsource/nunito/400.css';
+import '@fontsource/nunito/600.css';
+import '@fontsource/nunito/700.css';
+import '@fontsource/nunito/800.css';
 import './theme.css';
 import './signal.css';
+import './theme/gumdrop.css';
 import '@actual-app/web/src/i18n';
 
 import React from 'react';
@@ -16,6 +21,10 @@ import { Capacitor } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 
 import { createSignal, Root } from './Root';
+import { startAppearance } from './theme/appearance';
+
+// Set the chosen theme's values before anything draws.
+startAppearance();
 
 const signal = createSignal();
 

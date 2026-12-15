@@ -186,7 +186,7 @@ export function BudgetTable({
     setCollapsed(collapsed.includes(id) ? collapsed.filter(c => c !== id) : [...collapsed, id]);
 
   const renderGroup = (group: CategoryGroupEntity) => (
-    <div key={group.id}>
+    <div className="s-groupbox" key={group.id}>
       <GroupRow group={group} budgetType={budgetType} menus={menus} collapsed={collapsed.includes(group.id)} onToggle={() => toggle(group.id)} />
       {!collapsed.includes(group.id) &&
         (group.categories ?? [])

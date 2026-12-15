@@ -21,7 +21,7 @@ function renderMessage(message: string, actions?: Record<string, () => void>): R
     parts.push(message.slice(last, match.index));
     const action = actions[match[2]];
     parts.push(
-      <button key={match.index} type="button" className="s-btn-ghost" style={{ background: 'none', border: 0, padding: 0, color: 'var(--volt)' }} onClick={action}>
+      <button key={match.index} type="button" className="s-btn-ghost" style={{ background: 'none', border: 0, padding: 0, color: 'var(--link)' }} onClick={action}>
         {match[1]}
       </button>,
     );

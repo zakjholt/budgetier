@@ -165,6 +165,22 @@ test('more: settings is one plain screen, with Actual’s full settings behind i
   await waitFor(() => expect(page.textContent).toMatch(/settings/i), T);
 }, 240000);
 
+test('settings: appearance switches this phone to Gumdrop and back', async () => {
+  const { user } = await openApp('#/preferences');
+  await user.click(await screen.findByTestId('nav-appearance', {}, T));
+  await screen.findByTestId('appearance-screen', {}, T);
+  await user.click(screen.getByTestId('theme-gumdrop'));
+  expect(document.documentElement.dataset.look).toBe('gumdrop');
+  expect(screen.getByTestId('theme-gumdrop')).toHaveAttribute('aria-pressed', 'true');
+  await user.click(screen.getByRole('tab', { name: 'Light' }));
+  expect(document.documentElement.dataset.mode).toBe('light');
+  expect(JSON.parse(localStorage.getItem('budgetier.appearance')!)).toEqual({ theme: 'gumdrop', mode: 'light' });
+  await user.click(screen.getByTestId('theme-signal'));
+  await user.click(screen.getByRole('tab', { name: 'Dark' }));
+  expect(document.documentElement.dataset.look).toBe('signal');
+  expect(document.documentElement.dataset.mode).toBe('dark');
+}, 240000);
+
 test('more: connections show Gmail and bank sync together', async () => {
   const { user } = await openApp('#/more');
   await user.click(await screen.findByTestId('nav-connections', {}, T));
