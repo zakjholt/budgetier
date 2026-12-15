@@ -195,7 +195,7 @@ test('repeat a charge as a bill, then see it under Bills', async () => {
   const { user } = app;
   const kroger = await idOf('payees', 'Kroger');
   const { data } = (await aqlQuery(
-    q('transactions').filter({ payee: kroger, is_parent: false, schedule: null, date: { $lte: new Date().toISOString().slice(0, 10) } }).select(['id', 'amount']).limit(1),
+    q('transactions').filter({ payee: kroger, is_parent: false, is_child: false, transfer_id: null, schedule: null, amount: { $ne: 0 }, date: { $lte: new Date().toISOString().slice(0, 10) } }).select(['id', 'amount']).limit(1),
   )) as { data: Array<{ id: string; amount: number }> };
   const tx = data[0];
   const schedules = async () => ((await aqlQuery(q('schedules').filter({ completed: false }).select('id'))) as { data: unknown[] }).data.length;
@@ -228,7 +228,7 @@ test('after picking a category, Always makes a rule for that payee', async () =>
 
   await openApp(`#/transactions/new?account=${account}&payee=${payee}&category=Food&amount=4.5`);
   await screen.findByTestId('transaction-editor', {}, T);
-  await user.click(screen.getByTestId('save-transaction'));
+  await user.click(await screen.findByTestId('save-transaction', {}, T));
   await screen.findByText('Always put Corner Bakery Test in Food?', {}, T);
   await user.click(screen.getByRole('button', { name: 'Always' }));
   await waitFor(async () => expect(await rules()).toBe(1), T);
