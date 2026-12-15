@@ -452,7 +452,7 @@
 .s-goal-check { display: flex; align-items: center; gap: 8px; width: 100%; font-size: 15px; color: var(--text-2); }
 .s-goal-priority { display: flex; flex-direction: column; gap: 8px; }
 .s-goal-prios { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.s-goal-prio-opt { height: 38px; border-radius: calc(10px * var(--round)); background: var(--panel); color: var(--text-2); font-family: var(--mono); font-size: 14px; }
+.s-goal-prio-opt { height: 38px; padding: 0 4px; border-radius: calc(10px * var(--round)); background: var(--panel); color: var(--text-2); font-family: var(--mono); font-size: 14px; }
 .s-goal-prio-on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .s-goal-line { display: flex; flex-direction: column; gap: 6px; }
 .s-goal-line code { padding: 10px 12px; border-radius: calc(10px * var(--round)); background: var(--panel); color: var(--link); font-size: 13px; word-break: break-word; }
