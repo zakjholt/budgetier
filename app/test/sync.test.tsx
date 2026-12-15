@@ -5,6 +5,7 @@
 import { q } from '@actual-app/core/shared/query';
 import { fireEvent } from '@testing-library/react';
 
+import { sync } from '@actual-app/web/src/app/appSlice';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
@@ -29,8 +30,9 @@ async function go(hash: string) {
 }
 
 async function syncNow() {
-  await go('#/more');
-  await app.user.click(await screen.findByTestId('sync-now', {}, T));
+  await act(async () => {
+    await app.signal.store.dispatch(sync());
+  });
   await waitFor(() => expect((app.signal.store.getState() as { app: { isSyncing?: boolean } }).app.isSyncing ?? false).toBe(false), T);
   // Give the server round trip a moment to settle.
   await new Promise(r => setTimeout(r, 1500));

@@ -42,15 +42,13 @@ async function idOf(table: 'payees' | 'categories' | 'accounts', name: string) {
 test('create a rule in Actual\'s rule editor', async () => {
   const before = await rules();
   await go('#/rules');
-  await app.user.click(await screen.findByRole('button', { name: 'Add new rule' }, T));
+  await app.user.click(await screen.findByRole('button', { name: 'Add a rule' }, T));
   const payee = await screen.findByRole('textbox', { name: 'Payee' }, T);
   await app.user.type(payee, 'Kroger');
-  console.log('OPTS', screen.queryAllByRole('option').map(o => o.textContent).slice(0, 10));
   await app.user.click(await screen.findByRole('option', { name: /Kroger/ }, T));
   const inputs = screen.getAllByRole('combobox');
   const catInput = within(inputs[1]).queryByRole('textbox') ?? inputs[1].querySelector('input')!;
   await app.user.type(catInput as HTMLElement, 'Food');
-  console.log('OPTS2', screen.queryAllByRole('option').map(o => o.textContent).slice(0, 10));
   await app.user.click(await screen.findByRole('option', { name: /^Food$/ }, T));
   await app.user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(async () => expect((await rules()).length).toBe(before.length + 1), T);
@@ -59,13 +57,14 @@ test('create a rule in Actual\'s rule editor', async () => {
   const rule = (await rules()).find(r => !before.some(b => b.id === r.id))!;
   expect(rule.conditions).toMatchObject([{ field: 'payee', op: 'is', value: kroger }]);
   expect(rule.actions).toMatchObject([{ field: 'category', op: 'set', value: food }]);
-  // Back on the rules list, which shows it.
+  // Back on the rules list, which says it in a sentence.
   await waitFor(() => expect(window.location.hash).toMatch(/rules$/), T);
+  await screen.findByText('When the payee is Kroger, put it in Food.', {}, T);
 }, 240000);
 
 test('create a repeating schedule in Actual\'s schedule editor', async () => {
   await go('#/schedules');
-  await app.user.click(await screen.findByRole('button', { name: 'Add new schedule' }, T));
+  await app.user.click(await screen.findByRole('button', { name: 'Add a bill' }, T));
   const name = await screen.findByLabelText('Schedule Name', {}, T).catch(() => null);
   const nameInput = (name as HTMLInputElement | null) ?? (screen.getByText('Schedule Name').parentElement!.querySelector('input') as HTMLInputElement);
   await app.user.type(nameInput, 'Signal Rent');
@@ -88,6 +87,8 @@ test('create a repeating schedule in Actual\'s schedule editor', async () => {
     expect(Math.abs(data[0]._amount)).toBe(120000);
     expect(data[0]._date.frequency).toBe('monthly');
   }, T);
+  // Back on Bills, which lists it.
+  await waitFor(() => expect(screen.getByTestId('bills-screen').textContent).toMatch(/Signal Rent/), T);
 }, 240000);
 
 async function pref(name: string) {

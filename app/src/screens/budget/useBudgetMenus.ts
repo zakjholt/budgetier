@@ -393,6 +393,8 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     openMonthMenu,
     openSummary,
     openPageMenu,
+    openNewGroup,
+    toggleHidden: () => setShowHidden(!showHidden),
     openNewCategory,
     openCoverOverbudgeted,
   };

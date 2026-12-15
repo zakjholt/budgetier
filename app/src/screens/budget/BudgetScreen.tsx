@@ -30,6 +30,7 @@ import { useSyncNow } from '../../ui/useSyncNow';
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
 import type { CoverState } from './CoverScreen';
+import { BudgetMenuSheet } from './BudgetMenuSheet';
 import { useBudgetMenus } from './useBudgetMenus';
 import type { BudgetType } from './useBudgetMenus';
 
@@ -200,6 +201,7 @@ export function BudgetScreen() {
   const [readyMonth, setReadyMonth] = useState<string | null>(null);
   const menus = useBudgetMenus({ month, budgetType });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [budgetMenu, setBudgetMenu] = useState(false);
   const openCategory = openId ? menus.categories.find(c => c.id === openId) : undefined;
 
   useEffect(() => {
@@ -223,7 +225,7 @@ export function BudgetScreen() {
 
   const header = (
     <Header
-      left={<IconButton icon="menu" label={t('Budget menu')} onClick={menus.openPageMenu} />}
+      left={<IconButton icon="menu" label={t('Budget menu')} onClick={() => setBudgetMenu(true)} />}
       center={
         <div className="s-monthbar">
           <IconButton icon="chevronLeft" label={t('Previous month')} disabled={!canPrev} onClick={() => setMonth(monthUtils.subMonths(month, 1))} />
@@ -267,8 +269,9 @@ export function BudgetScreen() {
             onClose={() => setOpenId(null)}
           />
         )}
+        {budgetMenu && <BudgetMenuSheet showHidden={menus.showHidden} onToggleHidden={menus.toggleHidden} onAddGroup={menus.openNewGroup} onClose={() => setBudgetMenu(false)} />}
         <div style={{ padding: 16 }}>
-          <Button variant="ghost" icon="plus" block onClick={menus.openPageMenu}>
+          <Button variant="ghost" icon="plus" block onClick={menus.openNewGroup}>
             {t('Add a category group')}
           </Button>
         </div>

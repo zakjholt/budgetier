@@ -456,3 +456,21 @@
 .s-goal-prio-on { background: var(--volt); color: var(--night); font-weight: 600; }
 .s-goal-line { display: flex; flex-direction: column; gap: 6px; }
 .s-goal-line code { padding: 10px 12px; border-radius: 10px; background: var(--panel); color: var(--volt); font-size: 13px; word-break: break-word; }
+
+/* A button that only wraps something else, like a banner. */
+.s-plain-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.s-bill-amount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}

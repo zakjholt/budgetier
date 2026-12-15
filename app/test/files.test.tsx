@@ -7,6 +7,7 @@ import { q } from '@actual-app/core/shared/query';
 
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
+import { redo, undo } from '@actual-app/web/src/undo';
 
 import { renderApp, screen, waitFor, within } from './harness/render';
 
@@ -134,7 +135,7 @@ test('export the budget as a zip', async () => {
   (window.Actual as { saveFile: unknown }).saveFile = async (data: Uint8Array, name: string) => {
     saved = { data, name };
   };
-  await go('#/more');
+  await go('#/preferences');
   await app.user.click(await screen.findByTestId('export-budget', {}, T));
   await waitFor(() => expect(saved).not.toBeNull(), { timeout: 60000 });
   const { data, name } = saved!;
@@ -159,20 +160,19 @@ test('undo and redo a new transaction', async () => {
   await user.click(screen.getByTestId('save-transaction'));
   await waitFor(async () => expect(await count()).toBe(before + 1), T);
 
-  await go('#/more');
-  await user.click(await screen.findByTestId('undo', {}, T));
+  undo();
   await waitFor(async () => expect(await count()).toBe(before), T);
-  await user.click(screen.getByTestId('redo'));
+  redo();
   await waitFor(async () => expect(await count()).toBe(before + 1), T);
 }, 240000);
 
 test('privacy mode hides amounts and shows them again', async () => {
   const { user } = app;
-  await go('#/more');
+  await go('#/preferences');
   await user.click(await screen.findByTestId('privacy-mode', {}, T));
   await go('#/accounts');
   await waitFor(() => expect(screen.getByTestId('net-worth').className).toMatch(/s-private/), T);
-  await go('#/more');
+  await go('#/preferences');
   await user.click(await screen.findByTestId('privacy-mode', {}, T));
   await go('#/accounts');
   await waitFor(() => expect(screen.getByTestId('net-worth').className).not.toMatch(/s-private/), T);

@@ -16,7 +16,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Close, duplicate and delete a budget from the file list (`onboarding.test`)
 - [x] End-to-end encryption: turn on in settings; desktop Actual then needs the password, and opens it with the password (`encryption.test`)
 - [~] Open an encrypted budget on a new phone: Actual's password screen; not tested from Signal
-- [x] Sync now; changes made in Signal reach desktop Actual and changes made on desktop reach Signal, with the same balances, budgets and To budget (`sync.test`)
+- [x] Sync (on open, on return, after changes and by pulling down); changes made in Signal reach desktop Actual and changes made on desktop reach Signal, with the same balances, budgets and To budget (`sync.test`)
 - [~] Offline use, reset sync: handled by Actual's engine; not tested here
 - [~] Multi-user servers: user and access pages are Actual's pages; not tested
 
@@ -34,7 +34,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [~] Notes on months, groups and categories: opens Actual's notes editor; not tested
 - [x] Categories: add, hide, show hidden (`budget.test`)
 - [~] Rename and delete categories and groups, add a group: Actual's sheets; not tested
-- [x] Drag to reorder categories (within and across groups), groups and accounts, from More (`reorder.test`)
+- [x] Drag to reorder categories (within and across groups), groups and accounts, from Settings or the budget menu (`reorder.test`)
 
 ## Accounts and transactions
 - [x] Accounts list: on budget, off budget, closed, net worth (`app.flow.test`, `accounts.test`)
@@ -50,6 +50,8 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Search and filters (`features.test`)
 - [x] Select many and delete (`accounts.test`). Set category, payee, account, date, notes and cleared use Actual's batch editors, not each tested
 - [x] Reconcile, including an adjustment for a difference (`accounts.test`)
+- [x] Bills: schedules grouped by week with totals, and Repeat on a charge to make one (`features.test`)
+- [x] Rules as plain sentences, and an offer to remember a category for a payee after you pick one (`features.test`)
 - [x] Undo and redo (`files.test`)
 - [x] Pull down on the budget, accounts, account and report screens to sync (`categorize.test`)
 
@@ -72,11 +74,11 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Import transactions from QIF and OFX (`files.test`)
 - [~] Import from CSV (column mapping) and CAMT.053: same import screen; not tested
 - [~] Import a YNAB4, nYNAB or Actual budget: Actual's import screens; not tested
-- [x] Export budget as a zip (`files.test`)
+- [x] Back up the budget as a zip, from Settings (`files.test`)
 - [x] Export an account's transactions as CSV, as filtered or searched (`files.test`)
 
 ## Settings and phone
-- [x] Privacy mode (hide amounts) (`files.test`)
+- [x] Hide amounts, from Settings or the budget menu (`files.test`)
 - [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; number and date format tested (`actual-pages.test`), the rest not tested. Signal's own register shows dates in fixed friendly forms
 - [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. GitHub Actions builds a signed Android APK and an unsigned iPhone `.ipa` (for SideStore) on every push; the Android app is in use on a phone. Each native feature is not covered by an automated test
 

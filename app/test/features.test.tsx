@@ -4,6 +4,7 @@
 import { q } from '@actual-app/core/shared/query';
 import { fireEvent } from '@testing-library/react';
 
+import { send } from '@actual-app/core/platform/client/connection';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
@@ -141,14 +142,106 @@ test('reports overview shows net worth and cash flow', async () => {
   expect(screen.getByTestId('avg-spend').textContent).toMatch(/\d/);
 }, 240000);
 
-test.each([
-  ['nav-payees', /Kroger/],
-  ['nav-rules', /rule/i],
-  ['nav-schedules', /schedule/i],
-  ['nav-settings', /settings/i],
-])('more: %s opens Actual’s page', async (testId, text) => {
+async function idOf(table: 'payees' | 'categories' | 'accounts', name: string) {
+  const { data } = (await aqlQuery(q(table).filter({ name }).select('id'))) as { data: Array<{ id: string }> };
+  return data[0].id;
+}
+
+test('more: payees opens Actual’s page', async () => {
   const { user } = await openApp('#/more');
-  await user.click(await screen.findByTestId(testId, {}, T));
+  await user.click(await screen.findByTestId('nav-payees', {}, T));
   const page = await screen.findByTestId('actual-screen', {}, T);
-  await waitFor(() => expect(page.textContent).toMatch(text), T);
+  await waitFor(() => expect(page.textContent).toMatch(/Kroger/), T);
+}, 240000);
+
+test('more: settings is one plain screen, with Actual’s full settings behind it', async () => {
+  const { user } = await openApp('#/more');
+  await user.click(await screen.findByTestId('nav-settings', {}, T));
+  const plain = await screen.findByTestId('settings-screen', {}, T);
+  expect(plain.textContent).toMatch(/Hide amounts/);
+  expect(plain.textContent).toMatch(/Back up/);
+  await user.click(screen.getByTestId('nav-actual-settings'));
+  const page = await screen.findByTestId('actual-screen', {}, T);
+  await waitFor(() => expect(page.textContent).toMatch(/settings/i), T);
+}, 240000);
+
+test('more: connections show Gmail and bank sync together', async () => {
+  const { user } = await openApp('#/more');
+  await user.click(await screen.findByTestId('nav-connections', {}, T));
+  const page = await screen.findByTestId('connections-screen', {}, T);
+  expect(page.textContent).toMatch(/Receipts from Gmail/);
+  expect(within(page).getByTestId('nav-bank-sync')).toBeInTheDocument();
+}, 240000);
+
+test('rules read as plain sentences and open Actual’s editor', async () => {
+  const kroger = await idOf('payees', 'Kroger');
+  const food = await idOf('categories', 'Food');
+  await send('rule-add', {
+    stage: null,
+    conditionsOp: 'and',
+    conditions: [{ op: 'is', field: 'payee', value: kroger, type: 'id' }],
+    actions: [{ op: 'set', field: 'category', value: food, type: 'id' }],
+  } as never);
+  const { user } = await openApp('#/more');
+  await user.click(await screen.findByTestId('nav-rules', {}, T));
+  const page = await screen.findByTestId('rules-screen', {}, T);
+  const row = await within(page).findByText('When the payee is Kroger, put it in Food.', {}, T);
+  await user.click(row);
+  await screen.findByTestId('actual-screen', {}, T);
+  await waitFor(() => expect(window.location.hash).toMatch(/#\/rules\/.+/), T);
+}, 240000);
+
+test('repeat a charge as a bill, then see it under Bills', async () => {
+  const { user } = app;
+  const kroger = await idOf('payees', 'Kroger');
+  const { data } = (await aqlQuery(
+    q('transactions').filter({ payee: kroger, is_parent: false, schedule: null, date: { $lte: new Date().toISOString().slice(0, 10) } }).select(['id', 'amount']).limit(1),
+  )) as { data: Array<{ id: string; amount: number }> };
+  const tx = data[0];
+  const schedules = async () => ((await aqlQuery(q('schedules').filter({ completed: false }).select('id'))) as { data: unknown[] }).data.length;
+  const before = await schedules();
+
+  await openApp(`#/transactions/${tx.id}`);
+  await user.click(await screen.findByTestId('repeat-transaction', {}, T));
+  const sheet = await screen.findByTestId('repeat-sheet', {}, T);
+  await user.click(within(sheet).getByRole('tab', { name: 'Monthly' }));
+  await user.click(within(sheet).getByTestId('add-bill'));
+  await waitFor(async () => expect(await schedules()).toBe(before + 1), T);
+  const linked = (await aqlQuery(q('transactions').filter({ id: tx.id }).select('schedule'))) as { data: Array<{ schedule: string | null }> };
+  expect(linked.data[0].schedule).toBeTruthy();
+
+  await openApp('#/more');
+  await user.click(await screen.findByTestId('nav-bills', {}, T));
+  const bills = await screen.findByTestId('bills-screen', {}, T);
+  await waitFor(() => expect(bills.textContent).toMatch(/Kroger/), T);
+  await user.click(within(bills).getByTestId('nav-schedules'));
+  const page = await screen.findByTestId('actual-screen', {}, T);
+  await waitFor(() => expect(page.textContent).toMatch(/schedule/i), T);
+}, 240000);
+
+test('after picking a category, Always makes a rule for that payee', async () => {
+  const { user } = app;
+  const payee = (await send('payee-create', { name: 'Corner Bakery Test' })) as string;
+  const account = await idOf('accounts', 'Bank of America');
+  const rules = async () => ((await send('payees-get-rules', { id: payee })) as unknown[]).length;
+  expect(await rules()).toBe(0);
+
+  await openApp(`#/transactions/new?account=${account}&payee=${payee}&category=Food&amount=4.5`);
+  await screen.findByTestId('transaction-editor', {}, T);
+  await user.click(screen.getByTestId('save-transaction'));
+  await screen.findByText('Always put Corner Bakery Test in Food?', {}, T);
+  await user.click(screen.getByRole('button', { name: 'Always' }));
+  await waitFor(async () => expect(await rules()).toBe(1), T);
+}, 240000);
+
+test('the budget menu holds the budget-wide actions', async () => {
+  const { user } = await openApp('#/budget');
+  await screen.findByTestId('budget-screen', {}, T);
+  await user.click(screen.getByRole('button', { name: 'Budget menu' }));
+  const menu = await screen.findByTestId('budget-menu', {}, T);
+  for (const label of ['Add a category group', 'Reorder categories', 'Hide amounts', 'Switch budget', 'Settings']) {
+    expect(within(menu).getByRole('button', { name: label })).toBeInTheDocument();
+  }
+  await user.click(within(menu).getByRole('button', { name: 'Settings' }));
+  await screen.findByTestId('settings-screen', {}, T);
 }, 240000);

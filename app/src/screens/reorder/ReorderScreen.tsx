@@ -76,7 +76,7 @@ export function ReorderCategoriesScreen() {
   const grouped = data?.grouped ?? [];
   const expense = grouped.filter(g => !g.is_income);
   const income = grouped.filter(g => g.is_income);
-  const header = <Header back backLabel={t('More')} title={t('Reorder categories')} />;
+  const header = <Header back title={t('Reorder categories')} />;
   if (isPending) return <Screen header={header}><Loading /></Screen>;
   return (
     <Screen header={header} testId="reorder-categories">
@@ -132,7 +132,7 @@ export function ReorderAccountsScreen() {
   const { data: accounts = [], isPending } = useAccounts();
   const onBudget = accounts.filter(a => !a.offbudget && !a.closed);
   const offBudget = accounts.filter(a => a.offbudget && !a.closed);
-  const header = <Header back backLabel={t('More')} title={t('Reorder accounts')} />;
+  const header = <Header back title={t('Reorder accounts')} />;
   if (isPending) return <Screen header={header}><Loading /></Screen>;
   if (onBudget.length + offBudget.length === 0) {
     return (

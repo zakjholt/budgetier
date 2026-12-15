@@ -80,10 +80,12 @@ export function SplitLines({
 
 /** Split, Duplicate and Delete, kept small so none is tapped by accident. */
 export function QuietActions({
+  onRepeat,
   onSplit,
   onDuplicate,
   onDelete,
 }: {
+  onRepeat?: () => void;
   onSplit?: () => void;
   onDuplicate?: () => void;
   onDelete?: () => void;
@@ -91,6 +93,12 @@ export function QuietActions({
   const { t } = useTranslation();
   return (
     <div className="s-quiet-actions">
+      {onRepeat && (
+        <button type="button" className="s-quiet" onClick={onRepeat} data-testid="repeat-transaction">
+          <Icon name="repeat" size={15} />
+          {t('Repeat')}
+        </button>
+      )}
       {onSplit && (
         <button type="button" className="s-quiet" onClick={onSplit} data-testid="add-split">
           <Icon name="split" size={15} />

@@ -11,6 +11,7 @@ export type MatchTx = {
   amount: number;
   payeeName: string | null;
   importedPayee: string | null;
+  account?: string;
 };
 
 const DAY = 86400000;

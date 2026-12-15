@@ -45,6 +45,8 @@ import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
 import { CategoryPicker } from './CategoryPicker';
+import { addCategoryRule, justCategorized, payeeHasCategoryRule, type Learned } from './offerRule';
+import { RepeatSheet } from './RepeatSheet';
 import { QueueStrip, QuietActions, SplitLines } from './EditorSections';
 import { AmountField, FieldRow } from './Fields';
 import { isTemporary, useTransactionEdits } from './useTransactionEdits';
@@ -121,6 +123,7 @@ function Editor({
   const isAdding = transactionId === 'new';
   const { transactions, setTransactions, fetched, setFetched, ruleApplied, onUpdate } = useTransactionEdits();
   const [saving, setSaving] = useState(false);
+  const [repeating, setRepeating] = useState(false);
 
   const byIdOrName = <T extends { id: string; name: string }>(items: T[], value: string | null) =>
     value ? (items.find(i => i.id === value) ?? items.find(i => i.name === value))?.id : undefined;
@@ -186,6 +189,7 @@ function Editor({
   const isOffBudget = !!account?.offbudget;
   const isBudgetTransfer = !!transferAccount && !transferAccount.offbudget && !isOffBudget;
   const isFuture = isFutureTransaction(parent);
+  const canRepeat = !isAdding && !isFuture && !parent.schedule && !parent.is_parent && !!parent.payee && !transferAccount && !!parent.account && parent.amount !== 0;
   const sign = currentKind === 'income' ? 1 : currentKind === 'transfer' ? (parent.amount > 0 ? 1 : -1) : -1;
   const childTotal = children.reduce((sum, c) => sum + (c.amount || 0), 0);
   const remaining = children.length ? parent.amount - childTotal : 0;
@@ -262,6 +266,8 @@ function Editor({
           });
         }
         if (isAdding) dispatch(setLastTransaction({ transaction: toSave[0] }));
+        const learned = justCategorized(fetched, toSave, payees);
+        if (learned) void offerRule(learned);
         haptic('confirm');
         goNext();
       } finally {
@@ -285,6 +291,31 @@ function Editor({
       }
     }
     await doSave();
+  };
+
+  // Asks once, after saving, whether this payee's charges should always go to
+  // the category just picked. Closing the message means just this once.
+  const offerRule = async (learned: Learned) => {
+    if (await payeeHasCategoryRule(learned.payee)) return;
+    const payee = payees.find(p => p.id === learned.payee)?.name;
+    const category = categories.find(c => c.id === learned.category)?.name;
+    if (!payee || !category) return;
+    dispatch(
+      addNotification({
+        notification: {
+          type: 'message',
+          message: t('Always put {{payee}} in {{category}}?', { payee, category }),
+          timeout: 12000,
+          button: {
+            title: t('Always'),
+            action: async () => {
+              await addCategoryRule(learned);
+              dispatch(addNotification({ notification: { type: 'message', message: t('New charges from {{payee}} will go to {{category}}.', { payee, category }) } }));
+            },
+          },
+        },
+      }),
+    );
   };
 
   const remove = async (id: string) => {
@@ -556,11 +587,13 @@ function Editor({
         )}
 
         <QuietActions
+          onRepeat={canRepeat ? () => setRepeating(true) : undefined}
           onSplit={children.length === 0 && parent.amount !== 0 && !isOffBudget && !isBudgetTransfer ? addSplit : undefined}
           onDuplicate={isAdding ? undefined : duplicate}
           onDelete={isAdding ? undefined : () => void remove(parent.id)}
         />
       </div>
+      {repeating && <RepeatSheet transaction={parent} payeeName={payeeName} onClose={() => setRepeating(false)} />}
       {picking && (
         <CategoryPicker
           groups={categoryGroups}

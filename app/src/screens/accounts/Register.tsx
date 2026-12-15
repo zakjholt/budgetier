@@ -33,10 +33,11 @@ import {
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
 import { Icon } from '../../ui/icons';
-import { Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
+import { Banner, Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
 import { useSyncNow } from '../../ui/useSyncNow';
 import { LoadMore, TxList } from './TransactionList';
+import { useWaitingForAccount } from '../../receipts/useOpenReceipts';
 import { type Binding, useNumber, MiniCard, BankSyncCard, ReconcileBar } from './RegisterCards';
 
 type Filter = 'all' | 'uncleared' | 'outflow' | 'inflow';
@@ -98,6 +99,7 @@ export function Register(props: RegisterProps) {
   } = props;
   const { t } = useTranslation();
   const syncNow = useSyncNow();
+  const waitingReceipts = useWaitingForAccount(account?.id);
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const location = useLocation();
@@ -454,6 +456,16 @@ export function Register(props: RegisterProps) {
           {uncleared && <MiniCard label={t('Uncleared')} binding={uncleared} testId="uncleared-balance" />}
           {account && <BankSyncCard account={account} onSync={() => syncAndDownload.mutate({ id: account.id })} onLink={openAccountMenu} />}
         </div>
+      )}
+
+      {waitingReceipts > 0 && (
+        <button type="button" className="s-plain-button" onClick={() => navigate('/receipts')} data-testid="receipts-waiting">
+          <Banner icon="receipt">
+            {waitingReceipts === 1
+              ? t('1 receipt is waiting to be linked here')
+              : t('{{count}} receipts are waiting to be linked here', { count: waitingReceipts })}
+          </Banner>
+        </button>
       )}
 
       {isReconciling && account && (

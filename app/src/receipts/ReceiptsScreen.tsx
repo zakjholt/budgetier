@@ -14,21 +14,9 @@ import { candidatesFor } from './match';
 import type { MatchTx } from './match';
 import type { Receipt } from './parse';
 import { friendlyDay, itemsLabel } from './ReceiptCard';
-import { loadLinks, loadState, saveLink, saveState, subscribe } from './store';
+import { loadLinks, loadState, saveLink, saveState } from './store';
+import { useDeviceState } from './useOpenReceipts';
 import type { ReceiptLink } from './store';
-
-// useSyncExternalStore needs the same object back until something changes.
-let snapshot = loadState();
-subscribe(() => {
-  snapshot = loadState();
-});
-
-function useDeviceState() {
-  return useSyncExternalStore(
-    listener => subscribe(listener),
-    () => snapshot,
-  );
-}
 
 function signed(receipt: Receipt) {
   return receipt.kind === 'refund' ? receipt.total : -receipt.total;
@@ -116,7 +104,7 @@ export function ReceiptsScreen() {
       .join(' · ');
 
   return (
-    <Screen testId="receipts-screen" header={<Header back="/more" backLabel={t('More')} title={t('Receipts')} />}>
+    <Screen testId="receipts-screen" header={<Header back title={t('Receipts')} />}>
       <Section title={t('Gmail')}>
         {!available && (
           <Banner>{t('Reading receipts from Gmail works in the Android app, and on the web when Budgetier runs on your own server.')}</Banner>

@@ -150,6 +150,7 @@ async function note(txId: string) {
 test('connect Gmail from More, and receipts match their transactions', async () => {
   const { user } = app;
   await go('#/more');
+  await user.click(await screen.findByTestId('nav-connections', {}, T));
   await user.click(await screen.findByTestId('nav-receipts', {}, T));
   await user.click(await screen.findByTestId('connect-gmail', {}, T));
 

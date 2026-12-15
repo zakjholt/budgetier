@@ -161,9 +161,9 @@ export async function transactionsAround(receipts: Receipt[]): Promise<MatchTx[]
   const { data } = (await aqlQuery(
     q('transactions')
       .filter({ date: { $gte: from, $lte: to }, is_child: false })
-      .select(['id', 'date', 'amount', 'imported_payee', { payeeName: 'payee.name' }]),
-  )) as { data: Array<{ id: string; date: string; amount: number; imported_payee: string | null; payeeName: string | null }> };
-  return data.map(t => ({ id: t.id, date: t.date, amount: t.amount, payeeName: t.payeeName, importedPayee: t.imported_payee }));
+      .select(['id', 'date', 'amount', 'account', 'imported_payee', { payeeName: 'payee.name' }]),
+  )) as { data: Array<{ id: string; date: string; amount: number; account: string; imported_payee: string | null; payeeName: string | null }> };
+  return data.map(t => ({ id: t.id, date: t.date, amount: t.amount, payeeName: t.payeeName, importedPayee: t.imported_payee, account: t.account }));
 }
 
 /** Links the receipts that aren't linked yet; returns how many were linked. */
