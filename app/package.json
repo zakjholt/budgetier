@@ -11,8 +11,8 @@
     "preview": "vite preview",
     "test": "vitest --run",
     "e2e": "playwright test",
-    "typecheck": "tsc --noEmit -p .",
-    "lint": "oxlint -c .oxlintrc.json src test"
+    "typecheck": "tsc --noEmit -p . && tsc -p server",
+    "lint": "oxlint -c .oxlintrc.json src test server"
   },
   "devDependencies": {
     "@actual-app/components": "workspace:*",

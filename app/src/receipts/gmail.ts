@@ -2,6 +2,10 @@
 // read-only access token. On Android the token comes from Google's own
 // sign-in on the phone (the GmailAuth plugin in mobile/android); it lasts an
 // hour and is never stored by this app.
+//
+// On the web, when Budgetier is served by its home-server helper (server/),
+// the app reads Gmail through that helper instead: the helper holds the
+// Google sign-in, and the app proves who it is with its Actual sign-in.
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 import { htmlToText } from './parse';
@@ -35,12 +39,107 @@ export function setTokenProvider(provider: TokenProvider | null) {
   override = provider;
 }
 
+// ---- The home-server helper (web only) ----
+
+const HELPER = '/api/gmail';
+let helper = false;
+const helperListeners = new Set<() => void>();
+
+/** True when this web app is served by Budgetier's home-server helper. */
+export function usingHelper() {
+  return helper && !override;
+}
+
+/** For tests: pretend the helper is (or isn't) there. */
+export function setHelperForTests(value: boolean) {
+  helper = value;
+  helperListeners.forEach(l => l());
+}
+
+export function subscribeGmailAvailable(listener: () => void) {
+  helperListeners.add(listener);
+  return () => helperListeners.delete(listener);
+}
+
+let detecting: Promise<boolean> | null = null;
+
+/** Looks once for the helper. Only on the web; the phone apps sign in to Google themselves. */
+export function detectHelper() {
+  detecting ??= lookForHelper();
+  return detecting;
+}
+
+async function lookForHelper() {
+  if (Capacitor.isNativePlatform() || typeof fetch !== 'function' || typeof location === 'undefined') return false;
+  if (!/^https?:$/.test(location.protocol)) return false;
+  try {
+    const res = await fetch(`${HELPER}/helper`, { headers: { accept: 'application/json' } });
+    const body = res.ok ? ((await res.json()) as { helper?: boolean }) : null;
+    if (body?.helper) {
+      helper = true;
+      helperListeners.forEach(l => l());
+    }
+  } catch {
+    // No helper; Gmail stays off on the web.
+  }
+  return helper;
+}
+
+/**
+ * The Actual sign-in this browser has. Actual's engine keeps it in the
+ * browser's own storage ("actual" database), which this page can read.
+ */
+export function actualToken(): Promise<string | null> {
+  return new Promise(resolve => {
+    if (typeof indexedDB === 'undefined') return resolve(null);
+    const open = indexedDB.open('actual');
+    open.onerror = () => resolve(null);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const req = db.transaction(['asyncStorage'], 'readonly').objectStore('asyncStorage').get('user-token');
+        req.onsuccess = () => {
+          db.close();
+          resolve(typeof req.result === 'string' ? req.result : null);
+        };
+        req.onerror = () => {
+          db.close();
+          resolve(null);
+        };
+      } catch {
+        db.close();
+        resolve(null);
+      }
+    };
+  });
+}
+
+/** A request to the helper, signed with the Actual sign-in. */
+export async function helperFetch(route: string, init: RequestInit = {}) {
+  const token = await actualToken();
+  if (!token) throw new NeedsSignIn('Sign in to your Actual server first.');
+  return fetch(`${HELPER}${route}`, {
+    ...init,
+    headers: { ...(init.headers as Record<string, string> | undefined), 'x-actual-token': token, accept: 'application/json' },
+  });
+}
+
+const helperProvider: TokenProvider = {
+  async get() {
+    const token = await actualToken();
+    if (!token) throw new Error('Sign in to your Actual server first.');
+    return token;
+  },
+  async clear() {},
+};
+
 export function gmailAvailable() {
-  return !!override || Capacitor.isPluginAvailable('GmailAuth');
+  return !!override || helper || Capacitor.isPluginAvailable('GmailAuth');
 }
 
 function provider() {
   if (override) return override;
+  if (helper) return helperProvider;
   if (!Capacitor.isPluginAvailable('GmailAuth')) throw new Error('Gmail sign-in is only in the Android app for now.');
   return nativeProvider;
 }
@@ -179,15 +278,30 @@ export class Gmail {
 
   private async get<T>(path: string, attempt = 0): Promise<T> {
     const token = await this.authorized();
-    const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const viaHelper = usingHelper();
+    const res = viaHelper
+      ? await fetch(`${HELPER}/v1${path}`, { headers: { 'x-actual-token': token, accept: 'application/json' } })
+      : await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
     if (res.ok) return (await res.json()) as T;
     const body = await res.json().catch(() => null);
+    if (viaHelper) {
+      const status = (body as GoogleError | null)?.error?.status;
+      const message = (body as GoogleError | null)?.error?.message ?? `Your server answered ${res.status}`;
+      if (status === 'HELPER_NOT_CONNECTED' || status === 'BUDGETIER_SIGN_IN') {
+        gmailLog(`server: ${message}`);
+        throw new NeedsSignIn(message);
+      }
+      if (status === 'HELPER_ERROR') {
+        gmailLog(`server: ${message}`);
+        throw new Error(message);
+      }
+    }
     const problem = gmailProblem(res.status, body);
     const firstProblem = attempt === 0 && this.limitWaits === 0;
     const endpoint = path.split('?')[0].replace(/\/messages\/[^/]+$/, '/messages/<id>');
     const params = path.includes('?') ? ` (${[...new URLSearchParams(path.split('?')[1]).keys()].join(', ')})` : '';
     gmailLog(`GET ${endpoint}${params} → ${res.status} ${problem.kind}: ${JSON.stringify((body as GoogleError | null)?.error ?? body)}`);
-    if (firstProblem) gmailLog(await describeToken(token));
+    if (firstProblem && !viaHelper) gmailLog(await describeToken(token));
     if ((problem.kind === 'expired' || problem.kind === 'scope') && attempt === 0) {
       // An expired token, or one without Gmail read access (the box on
       // Google's consent screen left unticked): drop it and ask Google for a
@@ -265,8 +379,4 @@ export function decodeBase64Url(data: string) {
   return new TextDecoder().decode(bytes);
 }
 
-/** Gmail's search for receipts and refunds, from any store. */
-export function receiptQuery(afterSeconds: number | null) {
-  const when = afterSeconds ? `after:${afterSeconds}` : 'newer_than:90d';
-  return `${when} -in:chats -in:spam -in:trash (category:purchases OR subject:(order OR ordered OR receipt OR invoice OR purchase OR refund OR payment OR confirmation OR booking OR reservation))`;
-}
+export { receiptQuery } from './query';
