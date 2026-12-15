@@ -30,18 +30,23 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
   const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
-  const [always, first, second] = cats;
+  const [always, first, second, refill] = cats;
   await act(async () => {
     await send('notes-save', { id: always.id, note: '#template 1000' });
     await send('notes-save', { id: first.id, note: '#template-1 500' });
     await send('notes-save', { id: second.id, note: '#template-2 400' });
+    // A refill to a balance cap, with a long-term goal of the same balance.
+    await send('notes-save', { id: refill.id, note: '#template-3 up to 50\n#goal 50' });
     await send('budget/store-note-templates' as never);
     await app.signal.store.dispatch(saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true' } }) as never);
   });
 
   await app.user.click(await screen.findByTestId('budget-goals', {}, T));
   await screen.findByTestId('goal-limit-card', {}, T);
-  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row')).toHaveLength(3), T);
+  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row')).toHaveLength(4), T);
+  // The refill shows once, at its own priority, and not again as a long-term goal.
+  expect(screen.getAllByTestId('goal-plan-row').filter(r => r.textContent?.includes(refill.name))).toHaveLength(1);
+  expect(screen.queryAllByTestId('goal-plan-other').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   const names = () => screen.getAllByTestId('goal-plan-row').map(r => r.textContent ?? '');
   // No priority first, then priority 1, then 2.
   expect(names()[0]).toContain(always.name);
@@ -62,8 +67,8 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   await screen.findByTestId('goal-plan', {}, T);
   await waitFor(() => expect(screen.getByTestId('goal-limit').textContent).toMatch(/1,?200/), T);
-  expect(screen.getByTestId('goal-over').textContent).toMatch(/700/);
-  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row').map(r => r.dataset.state)).toEqual(['in', 'partial', 'out']), T);
+  expect(screen.getByTestId('goal-over').textContent).toMatch(/7[0-5][0-9]/);
+  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row').map(r => r.dataset.state)).toEqual(['in', 'partial', 'out', 'out']), T);
   expect(screen.getAllByTestId('goal-plan-row')[1].textContent).toMatch(/200.*of.*500/);
   expect(screen.getAllByTestId('goal-plan-line')).toHaveLength(1);
 

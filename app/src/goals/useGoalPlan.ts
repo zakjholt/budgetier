@@ -156,7 +156,11 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
       const dry = all.filter(t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t));
       const amounts = projected.byCategory.get(c.id) ?? [];
       const byPriority = new Map<number, number>();
-      dry.forEach((t, i) => byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + (amounts[i] ?? 0)));
+      dry.forEach((t, i) => {
+        // A balance cap only limits a refill; it asks for nothing itself.
+        if (t.type === 'limit') return;
+        byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + (amounts[i] ?? 0));
+      });
       for (const t of all.filter(isShareOfAllIncome)) {
         const share = t.type === 'percentage' ? Math.round(((normal ?? 0) * t.percent) / 100) : 0;
         byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + share);
@@ -172,8 +176,6 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
       if (!byPriority.size) {
         const kind = all.some(t => t.type === 'remainder') ? 'remainder' : all.some(t => t.directive === 'goal') ? 'long' : 'none';
         others.push({ id: c.id, name: c.name, kind });
-      } else if (all.some(t => t.directive === 'goal')) {
-        others.push({ id: c.id, name: c.name, kind: 'long' });
       }
     }
     return { rows, others, order, loading: false };

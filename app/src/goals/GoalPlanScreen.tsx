@@ -56,8 +56,12 @@ export function GoalPlanScreen() {
   const limit = limitInfo.limit;
   const line = waterline(plan.rows, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
   const open = (id: string) => navigate(`/categories/${id}/goals?month=${month}`);
-  const fill = limit ? Math.min(1, limit / Math.max(line.total, 1)) : 1;
-  const used = limit ? Math.min(100, (line.total / limit) * 100) : 0;
+  // The bar runs to whichever is bigger, the goals or the limit: green for
+  // goals that fit, orange for the part past the limit, a tick at the limit.
+  const scale = Math.max(line.total, limit ?? 0, 1);
+  const fits = Math.min(line.total, limit ?? 0) / scale;
+  const past = Math.max(0, line.total - (limit ?? 0)) / scale;
+  const used = limit ? Math.round((line.total / limit) * 100) : 0;
 
   let hint: ReactNode;
   if (limitInfo.settings.fixed != null) hint = t('A limit you set. It stays the same when your income changes.');
@@ -94,8 +98,10 @@ export function GoalPlanScreen() {
         </div>
         {limit != null && (
           <>
-            <div className={cx('s-plan-meter', line.over > 0 && 's-plan-meter-over')} role="img" aria-label={t('Goals use {{used}}% of the limit', { used: Math.round(used) })}>
-              <div className="s-plan-meter-fill" style={{ width: `${(line.over > 0 ? fill : used / 100) * 100}%` }} />
+            <div className="s-plan-meter" role="img" aria-label={t('Goals add up to {{used}}% of the limit', { used })} data-testid="goal-meter">
+              <div className="s-plan-meter-fill" style={{ width: `${fits * 100}%` }} />
+              {past > 0 && <div className="s-plan-meter-past" style={{ left: `${fits * 100}%`, width: `${past * 100}%` }} />}
+              {past > 0 && <div className="s-plan-meter-tick" style={{ left: `${fits * 100}%` }} />}
             </div>
             <div className="s-plan-card-sum">
               {line.over > 0 ? (
@@ -107,9 +113,7 @@ export function GoalPlanScreen() {
                   {t('{{amount}} left under the limit', { amount: money(limit - line.total) })}
                 </span>
               )}
-              <span className="s-mono t-dim2">
-                {whole(line.total)} / {whole(limit)}
-              </span>
+              <span className="t-dim2">{t('Goals add up to {{amount}}', { amount: whole(line.total) })}</span>
             </div>
           </>
         )}
