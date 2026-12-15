@@ -24,6 +24,8 @@ concurrency:
 
 permissions:
   contents: write
+  # The web app's container goes to GitHub's container registry.
+  packages: write
 
 jobs:
   apk:
@@ -136,6 +138,26 @@ jobs:
           cat out/notes.md
         shell: bash
 
+      # The web app and Gmail helper for your own server (docs/self-hosting.md),
+      # as a container: built and tried before anything is published.
+      - name: Build the web app and its container
+        run: |
+          set -euo pipefail
+          npm run build
+          IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker build -f app/server/Dockerfile -t "$IMAGE:$VERSION" -t "$IMAGE:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" app
+          docker run -d --name budgetier-smoke -p 18080:8080 "$IMAGE:$VERSION"
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18080/api/gmail/helper && break; sleep 1; done
+          curl -fsI http://127.0.0.1:18080/ | tee /dev/stderr | grep -qi 'cross-origin-embedder-policy: require-corp'
+          curl -fs http://127.0.0.1:18080/manifest.webmanifest | grep -q Budgetier
+          docker logs budgetier-smoke
+          docker rm -f budgetier-smoke
+          printf '\nWeb app and Gmail helper for your own server: `%s:%s` (see docs/self-hosting.md).\n' "$IMAGE" "$VERSION" >> out/notes.md
+        shell: bash
+
       - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
@@ -145,6 +167,14 @@ jobs:
           generate_release_notes: true
           body_path: out/notes.md
           files: out/Budgetier-${{ env.VERSION }}.apk
+
+      - name: Publish the web app's container
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+        shell: bash
 
   # An unsigned iPhone build (.ipa) on the same release, for sideloading with
   # SideStore or AltStore, which sign it on the phone with a free Apple ID.

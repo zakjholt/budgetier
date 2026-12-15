@@ -12,6 +12,7 @@ import './signal.css';
 import '@actual-app/web/src/i18n';
 
 import React from 'react';
+import { Capacitor } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 
 import { createSignal, Root } from './Root';
@@ -21,6 +22,12 @@ const signal = createSignal();
 // iPhones only show :active styles (the press feedback) once the page
 // listens for touches.
 document.addEventListener('touchstart', () => undefined, { passive: true });
+
+// The web app (served by the self-hosted helper) can be installed and opened
+// without a connection. The phone apps don't need this.
+if (import.meta.env.PROD && !Capacitor.isNativePlatform() && 'serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+}
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

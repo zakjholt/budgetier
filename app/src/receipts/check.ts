@@ -4,7 +4,7 @@ import { q } from '@actual-app/core/shared/query';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { Gmail, gmailTiming, NeedsSignIn, receiptQuery } from './gmail';
+import { Gmail, gmailTiming, helperFetch, NeedsSignIn, receiptQuery, usingHelper } from './gmail';
 import { matchReceipts } from './match';
 import type { MatchTx } from './match';
 import { parseReceiptEmail } from './parse';
@@ -33,6 +33,15 @@ export function checkReceipts(options: { interactive?: boolean } = {}) {
 
 /** Connects Gmail (asking the person to choose an account and allow read-only access). */
 export async function connectGmail() {
+  if (usingHelper()) {
+    // The server does Google's sign-in, then sends the browser back here
+    // with ?gmail=<outcome> (see finishHelperConnect).
+    const res = await helperFetch('/connect', { method: 'POST' });
+    const body = (await res.json().catch(() => null)) as { url?: string; error?: { message?: string } } | null;
+    if (!res.ok || !body?.url) throw new Error(body?.error?.message ?? `Your server answered ${res.status}`);
+    location.assign(body.url);
+    return { read: 0, found: 0, linked: 0 };
+  }
   const gmail = new Gmail(true);
   const { emailAddress } = await gmail.profile();
   saveState({ ...loadState(), connected: true, email: emailAddress });
@@ -40,7 +49,39 @@ export async function connectGmail() {
 }
 
 export function disconnectGmail() {
+  if (usingHelper()) void helperFetch('/disconnect', { method: 'POST' }).catch(() => undefined);
   saveState({ ...loadState(), connected: false, email: null, lastChecked: null });
+}
+
+const RETURN_MESSAGES: Record<string, string> = {
+  denied: 'Gmail wasn\'t connected, because access was declined on Google\'s screen.',
+  scope: 'Google didn\'t give read access to Gmail. Connect again and tick the box that lets Budgetier read your email.',
+  expired: 'The Gmail sign-in took too long. Connect Gmail again.',
+  google: 'Google didn\'t finish connecting Gmail. Try again, and check your server\'s log if it keeps happening.',
+};
+
+/**
+ * After the server's Google sign-in, the browser comes back with
+ * ?gmail=<outcome>. Records the result and, once connected, checks for
+ * receipts.
+ */
+export async function finishHelperConnect() {
+  if (typeof location === 'undefined' || !usingHelper()) return;
+  const params = new URLSearchParams(location.search);
+  const outcome = params.get('gmail');
+  if (!outcome) return;
+  params.delete('gmail');
+  const search = params.toString();
+  history.replaceState(history.state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+  if (outcome !== 'connected') {
+    saveState({ ...loadState(), lastError: { message: RETURN_MESSAGES[outcome] ?? RETURN_MESSAGES.google, at: Date.now() } });
+    return;
+  }
+  const res = await helperFetch('/status');
+  const body = (await res.json().catch(() => null)) as { connected?: boolean; email?: string | null } | null;
+  if (!res.ok || !body?.connected) return;
+  saveState({ ...loadState(), connected: true, email: body.email ?? null, lastError: null });
+  await checkReceipts();
 }
 
 function describeFailure(e: unknown) {
@@ -84,7 +125,8 @@ async function run(interactive: boolean): Promise<CheckResult> {
       if (receipt) found.push(receipt);
       read.push(id);
       progressListener?.({ read: read.length, total: fresh.length });
-      const rest = gmailTiming.pace - (Date.now() - started);
+      // Through the self-hosted helper, most emails are already on the server.
+      const rest = (usingHelper() ? 0 : gmailTiming.pace) - (Date.now() - started);
       if (rest > 0) await new Promise(r => setTimeout(r, rest));
     }
   } catch (e) {

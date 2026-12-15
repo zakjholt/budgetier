@@ -22,6 +22,7 @@
       "hyperformula/typings/*": ["../vendor/actual/node_modules/hyperformula/typings/*"]
     }
   },
+  "exclude": ["test/helper.test.ts", "server"],
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",

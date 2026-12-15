@@ -77,7 +77,7 @@ Google only lets an app read Gmail through a sign-in registered to it, so each p
 4. Under Clients, create an OAuth client of type Android with package name `app.budgetier` and the SHA-1 from step 1.
 5. Install the release, then More → Receipts → Connect Gmail.
 
-The iPhone app and the web build don't have the Gmail sign-in yet.
+The iPhone app doesn't have the Gmail sign-in yet. On the web, run Budgetier on your own server with its Gmail helper: it keeps the Gmail sign-in on your server, encrypted, and checks for receipts in the background. See [docs/self-hosting.md](docs/self-hosting.md).
 
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `YARN_ENABLE_IMMUTABLE_INSTALLS=false npm run setup`, then `npm run lock`.
 

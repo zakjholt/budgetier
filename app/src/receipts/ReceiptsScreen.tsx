@@ -9,7 +9,7 @@ import { ActionSheet, Sheet } from '../ui/Sheet';
 
 import { checkReceipts, connectGmail, disconnectGmail, onCheckProgress, transactionsAround } from './check';
 import type { CheckProgress, CheckResult } from './check';
-import { clearGmailLog, gmailAvailable, gmailLogEntries, subscribeGmailLog } from './gmail';
+import { clearGmailLog, gmailAvailable, gmailLogEntries, helperFetch, subscribeGmailAvailable, subscribeGmailLog, usingHelper } from './gmail';
 import { candidatesFor } from './match';
 import type { MatchTx } from './match';
 import type { Receipt } from './parse';
@@ -51,6 +51,29 @@ export function ReceiptsScreen() {
     onCheckProgress(setProgress);
     return () => onCheckProgress(null);
   }, []);
+
+  const available = useSyncExternalStore(subscribeGmailAvailable, gmailAvailable);
+  const viaServer = available && usingHelper();
+  // On the web with the self-hosted helper: what the server's own checks say.
+  const [server, setServer] = useState<{ everyMinutes: number; lastCheck: number | null; lastError: string | null } | null>(null);
+  useEffect(() => {
+    if (!viaServer) return;
+    let live = true;
+    void helperFetch('/status')
+      .then(res => (res.ok ? res.json() : null))
+      .then((body: { connected: boolean; email: string | null; everyMinutes: number; lastCheck: number | null; lastError: string | null } | null) => {
+        if (!live || !body) return;
+        setServer(body);
+        const local = loadState();
+        if (local.connected !== body.connected || (body.connected && local.email !== body.email)) {
+          saveState({ ...local, connected: body.connected, email: body.email });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [viaServer, state.connected]);
 
   const reload = useCallback(async () => {
     const loaded = await loadLinks();
@@ -95,7 +118,9 @@ export function ReceiptsScreen() {
   return (
     <Screen testId="receipts-screen" header={<Header back="/more" backLabel={t('More')} title={t('Receipts')} />}>
       <Section title={t('Gmail')}>
-        {!gmailAvailable() && <Banner>{t('Reading receipts from Gmail works in the Android app.')}</Banner>}
+        {!available && (
+          <Banner>{t('Reading receipts from Gmail works in the Android app, and on the web when Budgetier runs on your own server.')}</Banner>
+        )}
         {state.connected ? (
           <>
             <ListRow
@@ -108,6 +133,20 @@ export function ReceiptsScreen() {
               }
               testId="gmail-account"
             />
+            {viaServer && server && (
+              <ListRow
+                icon="sync"
+                title={t('Your server checks every {{minutes}} minutes', { minutes: server.everyMinutes })}
+                subtitle={
+                  server.lastError
+                    ? t('Its last check stopped: {{message}}', { message: server.lastError })
+                    : server.lastCheck
+                      ? t('Last server check {{time}}', { time: new Date(server.lastCheck).toLocaleString(i18n.language) })
+                      : t('Even when the app is closed')
+                }
+                testId="server-checks"
+              />
+            )}
             <ListRow icon="sync" title={busy === 'check' ? t('Checking…') : t('Check now')}
               subtitle={
                 progress
@@ -129,13 +168,13 @@ export function ReceiptsScreen() {
                 'Connect Gmail and the app reads order confirmations and receipts from any store, read-only, and shows each one on the transaction it paid for.',
               )}
             </p>
-            <Button variant="primary" icon="mail" busy={busy === 'connect'} disabled={!gmailAvailable()} onClick={() => void run('connect')} data-testid="connect-gmail">
+            <Button variant="primary" icon="mail" busy={busy === 'connect'} disabled={!available} onClick={() => void run('connect')} data-testid="connect-gmail">
               {t('Connect Gmail')}
             </Button>
           </div>
         )}
         {error && <Banner tone="danger" icon="alert">{error}</Banner>}
-        {!error && !busy && state.connected && state.lastError && (
+        {!error && !busy && (state.connected || viaServer) && state.lastError && (
           <Banner tone="flare" icon="alert">
             {t('The check on {{time}} stopped: {{message}}', {
               time: new Date(state.lastError.at).toLocaleString(i18n.language),

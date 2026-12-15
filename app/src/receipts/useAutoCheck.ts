@@ -4,8 +4,8 @@
 // Receipts screen.
 import { useEffect } from 'react';
 
-import { checkReceipts } from './check';
-import { gmailAvailable } from './gmail';
+import { checkReceipts, finishHelperConnect } from './check';
+import { detectHelper, gmailAvailable } from './gmail';
 import { loadState } from './store';
 
 const EVERY = 30 * 60 * 1000;
@@ -20,6 +20,11 @@ export function useReceiptAutoCheck() {
       // Receipts screen, so nothing more is needed here.
       checkReceipts().catch(() => undefined);
     };
+    // On the web, look for the self-hosted helper, and finish a Gmail
+    // sign-in it just did.
+    void detectHelper()
+      .then(() => finishHelperConnect())
+      .catch(() => undefined);
     const timer = setTimeout(maybe, 3000);
     const onVisible = () => document.visibilityState === 'visible' && maybe();
     document.addEventListener('visibilitychange', onVisible);
