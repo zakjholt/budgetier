@@ -175,6 +175,17 @@ test('connect Gmail from More, and receipts match their transactions', async () 
   expect(within(card).getByTestId('receipt-items').textContent).toBe('2 items: Home and Kitchen');
   expect(within(card).getByRole('button', { name: 'Open order' })).toBeTruthy();
 
+  // Open email reads the email here, with Gmail one tap away.
+  await app.user.click(within(card).getByRole('button', { name: 'Open email' }));
+  const email = await screen.findByTestId('email-screen', {}, T);
+  expect(window.location.hash).toBe('#/email/g-amazon');
+  expect((await within(email).findByTestId('email-subject', {}, T)).textContent).toBe('Ordered: 2 Home and Kitchen items');
+  const frame = within(email).getByTestId('email-frame') as HTMLIFrameElement;
+  expect(frame.getAttribute('sandbox')).toBe('allow-same-origin');
+  expect(frame.getAttribute('srcdoc')).toContain('Order Total');
+  expect(within(email).queryByTestId('show-images')).toBeNull();
+  expect(within(email).getByTestId('open-in-gmail')).toBeTruthy();
+
   // In the account's list, only the Amazon charge carries the receipt icon.
   await go(`#/accounts/${account}`);
   await waitFor(() => {

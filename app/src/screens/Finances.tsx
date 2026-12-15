@@ -28,6 +28,7 @@ import { BillsScreen } from './bills/BillsScreen';
 import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
+import { EmailScreen } from '../receipts/EmailScreen';
 import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
 import { GoalsScreen } from '../goals/GoalsScreen';
 import { GoalLimitScreen } from '../goals/GoalLimitScreen';
@@ -195,6 +196,7 @@ export function Finances() {
             <Route path="/dashboards" element={<Guard><DashboardsScreen /></Guard>} />
             <Route path="/dashboards/:id" element={<Guard><DashboardEditScreen /></Guard>} />
             <Route path="/receipts" element={<Guard><ReceiptsScreen /></Guard>} />
+            <Route path="/email/:messageId" element={<Guard><EmailScreen /></Guard>} />
             <Route path="/bills" element={<Guard><BillsScreen /></Guard>} />
             {/* Actual's editors go back to these lists after saving. */}
             <Route path="/schedules" element={<Guard><BillsScreen /></Guard>} />

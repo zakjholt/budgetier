@@ -352,7 +352,23 @@ export class Gmail {
       text: html ? htmlToText(html) : (plain ?? msg.snippet ?? ''),
     };
   }
+
+  /** One email as Gmail has it, for reading inside the app. */
+  async preview(id: string): Promise<EmailPreview> {
+    const msg = await this.get<GmailMessage>(`/messages/${encodeURIComponent(id)}?format=full`);
+    const header = (name: string) => msg.payload?.headers?.find(h => h.name.toLowerCase() === name)?.value ?? '';
+    return {
+      id: msg.id,
+      subject: header('subject'),
+      from: header('from'),
+      date: Number(msg.internalDate) || Date.parse(header('date')) || Date.now(),
+      html: findPart(msg.payload, 'text/html'),
+      text: findPart(msg.payload, 'text/plain') ?? msg.snippet ?? '',
+    };
+  }
 }
+
+export type EmailPreview = { id: string; subject: string; from: string; date: number; html: string | null; text: string };
 
 type GmailPart = {
   mimeType?: string;

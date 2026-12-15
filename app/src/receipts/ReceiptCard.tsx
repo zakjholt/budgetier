@@ -1,5 +1,6 @@
 // The receipt matched to a transaction, on the transaction's details.
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 import type { TFunction } from 'i18next';
 
 import { useNotes } from '@actual-app/web/src/hooks/useNotes';
@@ -7,6 +8,7 @@ import { useNotes } from '@actual-app/web/src/hooks/useNotes';
 import { Icon } from '../ui/icons';
 import { Button, Money } from '../ui/kit';
 
+import { gmailAvailable } from './gmail';
 import { gmailLink, orderLink } from './parse';
 import { NOTE_PREFIX, parseLink, removeLink } from './store';
 
@@ -26,6 +28,7 @@ function open(url: string) {
 
 export function ReceiptCard({ transactionId }: { transactionId: string }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const link = parseLink(useNotes(`${NOTE_PREFIX}${transactionId}`));
   if (!link) return null;
   const order = orderLink(link);
@@ -63,7 +66,11 @@ export function ReceiptCard({ transactionId }: { transactionId: string }) {
             {t('Open order')}
           </Button>
         )}
-        <Button icon="mail" className={order ? undefined : 's-receipt-wide'} onClick={() => open(gmailLink(link.messageId))}>
+        <Button icon="mail" className={order ? undefined : 's-receipt-wide'} onClick={() =>
+            // Read it here where Gmail is connected; elsewhere, Gmail itself.
+            gmailAvailable() ? navigate(`/email/${encodeURIComponent(link.messageId)}`) : open(gmailLink(link.messageId))
+          }
+        >
           {t('Open email')}
         </Button>
         <Button variant="ghost" className="s-receipt-unlink" onClick={() => void removeLink(transactionId, link.messageId)} data-testid="unlink-receipt">

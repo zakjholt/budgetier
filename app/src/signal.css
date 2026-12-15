@@ -533,3 +533,10 @@
 .s-limit-opt-on { border-color: var(--volt); background: var(--volt-bg); color: var(--text); }
 .s-limit-fixed { width: 100% !important; text-align: left !important; }
 .s-limit-save { padding: 20px 16px 24px; }
+.s-email { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 24px; }
+.s-email-head p { margin: 0; }
+.s-email-subject { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.s-email-meta { color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
+.s-email-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-email-actions .s-btn { flex: 1 1 140px; }
+.s-email-frame { width: 100%; min-height: 120px; border: 0; border-radius: 12px; background: #fff; }
