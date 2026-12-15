@@ -73,8 +73,19 @@ test('create a budget, close it, duplicate it and delete the copy', async () => 
 
   // Close it from More.
   window.location.hash = '#/more';
-  await user.click(await screen.findByTestId('switch-budget', {}, T));
-  await screen.findByTestId('budget-files', {}, T);
+  // More can re-mount while it slides in, leaving a tapped row detached, so
+  // tap again until the budget list shows.
+  await screen.findByTestId('switch-budget', {}, T);
+  await waitFor(
+    async () => {
+      if (!screen.queryByTestId('budget-files')) {
+        const row = screen.queryByTestId('switch-budget');
+        if (row?.isConnected) await user.click(row);
+      }
+      expect(screen.getByTestId('budget-files')).toBeTruthy();
+    },
+    { timeout: 30000, interval: 2000 },
+  );
   await waitFor(() => expect(fileIds()).toContain(id), T);
   const before = fileIds();
 
