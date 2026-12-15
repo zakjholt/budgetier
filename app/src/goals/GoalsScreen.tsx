@@ -86,7 +86,7 @@ function blank(kind: Exclude<GoalKind, 'custom'>, defaultPriority: number): Goal
 }
 
 /** One plain sentence for a goal, as the list shows it. */
-function useSentence() {
+export function useSentence() {
   const { t } = useTranslation();
   const format = useFormat();
   const money = (n: number) => format(Math.round(n * 100), 'financial');

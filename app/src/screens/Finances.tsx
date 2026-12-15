@@ -30,6 +30,8 @@ import { RulesScreen } from './rules/RulesScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
 import { GoalsScreen } from '../goals/GoalsScreen';
+import { GoalLimitScreen } from '../goals/GoalLimitScreen';
+import { GoalPlanScreen } from '../goals/GoalPlanScreen';
 import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
 
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
@@ -183,6 +185,8 @@ export function Finances() {
             <Route path="/accounts/:id" element={<Guard><AccountScreen /></Guard>} />
             <Route path="/categories/:id" element={<Guard><AccountScreen /></Guard>} />
             <Route path="/categories/:id/goals" element={<Guard><GoalsScreen /></Guard>} />
+            <Route path="/goals" element={<Guard><GoalPlanScreen /></Guard>} />
+            <Route path="/goals/limit" element={<Guard><GoalLimitScreen /></Guard>} />
             <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
             <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
             <Route path="/more" element={<Guard><MoreScreen /></Guard>} />

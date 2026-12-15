@@ -190,6 +190,7 @@ function OverBanners({ month, budgetType, menus }: { month: string; budgetType: 
 
 export function BudgetScreen() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const syncNow = useSyncNow();
   const locale = useLocale();
   const spreadsheet = useSpreadsheet();
@@ -239,6 +240,11 @@ export function BudgetScreen() {
         <>
           {month !== currentMonth && (
             <IconButton icon="calendar" label={t('This month')} onClick={() => setMonth(currentMonth)} />
+          )}
+          {menus.goalsEnabled && (
+            <button type="button" className="s-pill" onClick={() => navigate(`/goals?month=${month}`)} data-testid="budget-goals">
+              {t('Goals')}
+            </button>
           )}
           <button type="button" className="s-pill" onClick={menus.openSummary} aria-label={t('Budget summary')}>
             {budgetType === 'envelope' ? t('Envelope') : t('Tracking')}

@@ -474,3 +474,62 @@
   align-items: baseline;
   gap: 4px;
 }
+
+/* Goal plan: every goal in fill order, against a monthly limit */
+.t-dim2 { color: var(--text-2); }
+.s-link { background: none; border: 0; padding: 0; color: var(--volt); font-size: 12px; font-weight: 500; }
+.s-plan-month { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); padding: 4px 16px 0; }
+.s-plan-card { margin: 12px 16px 4px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.s-plan-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.s-plan-limit { background: none; border: 0; padding: 0; color: var(--text); font-family: var(--mono); font-size: 26px; font-weight: 500;
+  font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
+.s-plan-meter { position: relative; height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.s-plan-meter-fill { position: absolute; inset: 0 auto 0 0; background: var(--volt); border-radius: 4px; }
+.s-plan-meter-over .s-plan-meter-fill { background: var(--flare); }
+.s-plan-card-sum { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.s-plan-card-sum .s-money { color: var(--text-2); }
+.s-plan-card-hint { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--dim); }
+.s-plan-intro { font-size: 12px; color: var(--dim); padding: 8px 16px 4px; margin: 0; }
+.s-plan-prio { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim);
+  padding: 16px 16px 6px; border-bottom: 1px solid var(--rule); }
+.s-plan-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; background: none; border: 0;
+  border-bottom: 1px solid var(--rule); color: var(--text); text-align: left; font-size: 15px; }
+.s-plan-row-out > .s-plan-row-text > span:first-child { color: var(--text-2); }
+.s-plan-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.s-plan-row-text > span { overflow: hidden; text-overflow: ellipsis; }
+.s-plan-row-text > .t-dim { font-size: 12px; }
+.s-plan-amt { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; }
+.s-plan-add { font-size: 13px; font-weight: 500; }
+.s-plan-line { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px dashed var(--flare);
+  border-top: 1px dashed var(--flare); background: var(--flare-bg); color: var(--flare); font-size: 12px; }
+.s-plan-line .s-money { font-weight: 600; }
+.s-plan-foot { padding: 16px; margin: 0; }
+
+/* Goal limit */
+.s-limit-head { display: flex; flex-direction: column; gap: 6px; padding: 16px; font-size: 13px; }
+.s-limit-amount { font-family: var(--mono); font-size: 34px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--text); }
+.s-limit-chart { margin: 0 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.s-limit-bars { position: relative; height: 96px; display: flex; align-items: flex-end; gap: 4px; }
+.s-limit-bar-wrap { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.s-limit-bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--rule-strong); }
+.s-limit-bar-used { background: var(--volt); }
+.s-limit-bar-out { background: var(--flare); }
+.s-limit-normal { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--text-2); pointer-events: none; }
+.s-limit-months { display: flex; gap: 4px; }
+.s-limit-months > span { flex: 1; text-align: center; font-family: var(--mono); font-size: 10px; color: var(--dim); }
+.s-limit-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--dim); }
+.s-limit-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.s-limit-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.s-limit-key-line { height: 0; border-top: 1px dashed var(--text-2); border-radius: 0; }
+.s-limit-follow { display: flex; align-items: center; gap: 12px; margin: 16px 16px 0; padding: 12px 14px; width: calc(100% - 32px);
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; color: var(--text); text-align: left; font-size: 15px; }
+.s-limit-follow .s-switch { position: relative; flex: none; }
+.s-limit-group { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 0; font-size: 13px; }
+.s-limit-options { display: grid; gap: 6px; }
+.s-limit-options-3 { grid-template-columns: repeat(3, 1fr); }
+.s-limit-options-5 { grid-template-columns: repeat(5, 1fr); }
+.s-limit-opt { min-height: 40px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--rule-strong); background: var(--panel);
+  color: var(--text-2); font-size: 12px; line-height: 1.25; }
+.s-limit-opt-on { border-color: var(--volt); background: var(--volt-bg); color: var(--text); }
+.s-limit-fixed { width: 100% !important; text-align: left !important; }
+.s-limit-save { padding: 20px 16px 24px; }
