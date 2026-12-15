@@ -150,7 +150,8 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
 
   return useMemo(() => {
     const order = (id: string) => orderMap.get(id) ?? Number.MAX_SAFE_INTEGER;
-    if (!projected || projected.key !== key) return { rows: [], others: [], order, loading: true };
+    // Keeps showing the last plan while a change (such as a new priority) is worked out.
+    if (!projected) return { rows: [], others: [], order, loading: true };
     const rows: GoalRow[] = [];
     const others: OtherCategory[] = [];
     for (const c of categories) {
@@ -184,5 +185,5 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
       }
     }
     return { rows, others, order, loading: false };
-  }, [projected, key, categories, normal, sentence, orderMap]);
+  }, [projected, categories, normal, sentence, orderMap]);
 }

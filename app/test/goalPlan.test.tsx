@@ -74,7 +74,20 @@ test('the goals screen lines goals up against the monthly limit', async () => {
   expect(screen.getAllByTestId('goal-plan-row')[1].textContent).toMatch(/200.*of.*500/);
   expect(screen.getAllByTestId('goal-plan-line')).toHaveLength(1);
 
+  expect(screen.getByText('Priority 2')).toBeTruthy();
+  // Dragging the last goal into priority 1 moves its line there: and its
+  // section goes away.
+  const { moveGoalPriority } = await import('../src/goals/movePriority');
+  await act(async () => {
+    await moveGoalPriority(second.id, 2, 1);
+  });
+  await waitFor(async () => {
+    const { data: n } = await aqlQuery(q('notes').filter({ id: second.id }).select(['note']));
+    expect((n as { note: string }[])[0].note).toBe('#template-1 400');
+  }, T);
+  await waitFor(() => expect(screen.queryByText('Priority 2')).toBeNull(), T);
+
   // Tapping a goal opens that category's goals.
-  await app.user.click(screen.getAllByTestId('goal-plan-row')[2]);
+  await app.user.click(screen.getAllByTestId('goal-plan-row').find(r => r.textContent?.includes(second.name))!);
   await waitFor(() => expect(window.location.hash).toContain(`/categories/${second.id}/goals`), T);
 }, 180000);
