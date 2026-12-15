@@ -7,6 +7,8 @@ import {
   parseLimitSettings,
   suggestedLimit,
   waterline,
+  splitPlan,
+  fillFromLeft,
   type GoalRow,
 } from '../src/goals/goalLimit';
 
@@ -91,5 +93,39 @@ describe('waterline', () => {
     const w = waterline([row('car', 0, 900), row('rent', 1, 1500)], k(1000), order);
     expect(w.rows[0]).toMatchObject({ categoryId: 'car', state: 'in', got: k(900) });
     expect(w.rows[1]).toMatchObject({ categoryId: 'rent', state: 'partial', got: k(100) });
+  });
+});
+
+describe('refills at the last priority', () => {
+  const row = (categoryId: string, priority: number, amount: number, refill = false): GoalRow => ({
+    key: `${categoryId}:${priority}`,
+    categoryId,
+    name: categoryId,
+    priority,
+    amount: k(amount),
+    detail: '',
+    refill,
+  });
+  const order = (id: string) => ['rent', 'food', 'fund', 'trip'].indexOf(id);
+
+  test('go to their own section, outside the limit', () => {
+    const { main, leftover } = splitPlan([row('rent', 1, 1500), row('fund', 4, 16000, true), row('trip', 4, 300, true)]);
+    expect(main.map(r => r.categoryId)).toEqual(['rent']);
+    expect(leftover.map(r => r.categoryId)).toEqual(['fund', 'trip']);
+  });
+
+  test('stay in the list when something else shares the last priority, or they fill earlier', () => {
+    expect(splitPlan([row('fund', 4, 100, true), row('trip', 4, 300)]).leftover).toEqual([]);
+    expect(splitPlan([row('fund', 1, 100, true), row('trip', 2, 300)]).leftover).toEqual([]);
+    expect(splitPlan([row('fund', 0, 100, true)]).leftover).toEqual([]);
+  });
+
+  test('share what is left in category order', () => {
+    const r = fillFromLeft([row('trip', 4, 300, true), row('fund', 4, 1000, true)], k(1100), order);
+    expect(r.map(x => [x.categoryId, x.got, x.state])).toEqual([
+      ['fund', k(1000), 'in'],
+      ['trip', k(100), 'partial'],
+    ]);
+    expect(fillFromLeft([row('fund', 4, 1000, true)], -k(50), order)[0]).toMatchObject({ got: 0, state: 'out' });
   });
 });

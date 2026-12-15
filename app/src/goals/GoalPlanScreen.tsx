@@ -14,7 +14,7 @@ import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { Icon } from '../ui/icons';
 import { Empty, Header, Label, Loading, Screen, cx } from '../ui/kit';
 
-import { waterline, type IncomeMethod, type WaterRow } from './goalLimit';
+import { fillFromLeft, splitPlan, waterline, type IncomeMethod, type WaterRow } from './goalLimit';
 import { useSentence } from './GoalsScreen';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 
@@ -54,7 +54,9 @@ export function GoalPlanScreen() {
   }
 
   const limit = limitInfo.limit;
-  const line = waterline(plan.rows, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
+  const split = splitPlan(plan.rows);
+  const line = waterline(split.main, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
+  const leftover = fillFromLeft(split.leftover, limit != null ? limit - line.total : Number.MAX_SAFE_INTEGER, plan.order);
   const open = (id: string) => navigate(`/categories/${id}/goals?month=${month}`);
   // The bar runs to whichever is bigger, the goals or the limit: green for
   // goals that fit, orange for the part past the limit, a tick at the limit.
@@ -125,7 +127,7 @@ export function GoalPlanScreen() {
         </div>
       </div>
 
-      {line.rows.length === 0 ? (
+      {line.rows.length === 0 && leftover.length === 0 ? (
         <Empty icon="budget" title={t('No goals yet')}>
           {t('Add a goal to a category, and it shows here with the others.')}
         </Empty>
@@ -147,6 +149,17 @@ export function GoalPlanScreen() {
               );
             })}
           </div>
+          {leftover.length > 0 && (
+            <div data-testid="goal-plan-leftovers">
+              <div className="s-plan-prio">{t('Fills with what is left · up to its cap')}</div>
+              {leftover.map(row => (
+                <LeftoverRow key={row.key} row={row} money={money} known={limit != null} onOpen={() => open(row.categoryId)} />
+              ))}
+              <p className="s-hint s-plan-leftover-hint">
+                {t('Refills at your last priority get whatever the goals above leave, so they are not counted against the limit.')}
+              </p>
+            </div>
+          )}
         </>
       )}
 
@@ -187,6 +200,25 @@ function PlanRow({ row, money, onOpen }: { row: WaterRow; money: (n: number) => 
             ? t('0 of {{amount}}', { amount: money(row.amount) })
             : money(row.amount)}
       </span>
+    </button>
+  );
+}
+
+function LeftoverRow({ row, money, known, onOpen }: { row: WaterRow; money: (n: number) => string; known: boolean; onOpen: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <button type="button" className="s-plan-row" onClick={onOpen} data-testid="goal-plan-leftover" data-state={row.state}>
+      <span className="s-plan-row-text">
+        <span>{row.name}</span>
+        <span className="t-dim">
+          {!known
+            ? t('Needs {{amount}} to reach its cap', { amount: money(row.amount) })
+            : row.state === 'in'
+              ? t('Reaches its cap this month')
+              : t('Gets {{got}} of the {{amount}} it needs to reach its cap', { got: money(row.got), amount: money(row.amount) })}
+        </span>
+      </span>
+      <span className="s-plan-amt">{money(known ? row.got : row.amount)}</span>
     </button>
   );
 }

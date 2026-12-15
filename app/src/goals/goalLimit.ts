@@ -103,6 +103,8 @@ export type GoalRow = {
   amount: number;
   /** Plain sentences for the goals behind this row. */
   detail: string;
+  /** Every goal behind this row tops the balance up to a cap. */
+  refill?: boolean;
 };
 
 export type WaterRow = GoalRow & {
@@ -152,4 +154,31 @@ export function waterline(rows: GoalRow[], limit: number, order: (categoryId: st
     short: out.filter(r => r.state !== 'in').length,
     lineAt,
   };
+}
+
+/**
+ * Splits off refills at the last priority. Actual fills them only after every
+ * other goal, with whatever is left, so they don't count against the limit:
+ * they show what a normal month leaves them instead.
+ */
+export function splitPlan(rows: GoalRow[]): { main: GoalRow[]; leftover: GoalRow[] } {
+  const last = Math.max(0, ...rows.map(r => r.priority));
+  if (last === 0) return { main: rows, leftover: [] };
+  const isLeftover = (r: GoalRow) => r.priority === last && !!r.refill;
+  if (!rows.filter(r => r.priority === last).every(isLeftover)) return { main: rows, leftover: [] };
+  return { main: rows.filter(r => !isLeftover(r)), leftover: rows.filter(isLeftover) };
+}
+
+/** Shares what is left over the refills in category order, the way Actual does. */
+export function fillFromLeft(rows: GoalRow[], left: number, order: (categoryId: string) => number): WaterRow[] {
+  let remaining = Math.max(0, left);
+  let running = 0;
+  return [...rows]
+    .sort((a, b) => order(a.categoryId) - order(b.categoryId))
+    .map(r => {
+      const got = Math.min(r.amount, remaining);
+      remaining -= got;
+      running += got;
+      return { ...r, got, running, state: got >= r.amount ? 'in' : got > 0 ? 'partial' : 'out' };
+    });
 }

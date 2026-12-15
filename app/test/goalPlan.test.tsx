@@ -43,9 +43,11 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   await app.user.click(await screen.findByTestId('budget-goals', {}, T));
   await screen.findByTestId('goal-limit-card', {}, T);
-  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row')).toHaveLength(4), T);
+  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row')).toHaveLength(3), T);
   // The refill shows once, at its own priority, and not again as a long-term goal.
-  expect(screen.getAllByTestId('goal-plan-row').filter(r => r.textContent?.includes(refill.name))).toHaveLength(1);
+  // A refill at the last priority fills with what's left, outside the limit.
+  expect(screen.getAllByTestId('goal-plan-leftover').map(r => r.textContent)).toEqual([expect.stringContaining(refill.name)]);
+  expect(screen.getAllByTestId('goal-plan-row').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   expect(screen.queryAllByTestId('goal-plan-other').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   const names = () => screen.getAllByTestId('goal-plan-row').map(r => r.textContent ?? '');
   // No priority first, then priority 1, then 2.
@@ -67,8 +69,8 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   await screen.findByTestId('goal-plan', {}, T);
   await waitFor(() => expect(screen.getByTestId('goal-limit').textContent).toMatch(/1,?200/), T);
-  expect(screen.getByTestId('goal-over').textContent).toMatch(/7[0-5][0-9]/);
-  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row').map(r => r.dataset.state)).toEqual(['in', 'partial', 'out', 'out']), T);
+  expect(screen.getByTestId('goal-over').textContent).toMatch(/700/);
+  await waitFor(() => expect(screen.getAllByTestId('goal-plan-row').map(r => r.dataset.state)).toEqual(['in', 'partial', 'out']), T);
   expect(screen.getAllByTestId('goal-plan-row')[1].textContent).toMatch(/200.*of.*500/);
   expect(screen.getAllByTestId('goal-plan-line')).toHaveLength(1);
 

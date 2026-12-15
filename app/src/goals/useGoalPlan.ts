@@ -30,6 +30,8 @@ function parseTemplates(goalDef: string | null | undefined): Template[] {
   }
 }
 
+// "Up to" with no monthly amount tops the balance up to its cap, the same as a refill.
+const isRefill = (t: Template) => t.type === 'refill' || (t.type === 'simple' && t.monthly == null);
 const priorityOf = (t: object) => Number((t as { priority?: number | null }).priority ?? 0) || 0;
 
 /** A share of all income is planned against a normal month, not this month's income so far. */
@@ -156,14 +158,17 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
       const dry = all.filter(t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t));
       const amounts = projected.byCategory.get(c.id) ?? [];
       const byPriority = new Map<number, number>();
+      const onlyRefill = new Map<number, boolean>();
       dry.forEach((t, i) => {
         // A balance cap only limits a refill; it asks for nothing itself.
         if (t.type === 'limit') return;
         byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + (amounts[i] ?? 0));
+        onlyRefill.set(priorityOf(t), (onlyRefill.get(priorityOf(t)) ?? true) && isRefill(t));
       });
       for (const t of all.filter(isShareOfAllIncome)) {
         const share = t.type === 'percentage' ? Math.round(((normal ?? 0) * t.percent) / 100) : 0;
         byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + share);
+        onlyRefill.set(priorityOf(t), false);
       }
       const forms = noteGoals(projected.notes.get(c.id) ?? '').map(g => g.form);
       for (const [priority, amount] of [...byPriority].sort((a, b) => a[0] - b[0])) {
@@ -171,7 +176,7 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
           .filter(f => f.kind !== 'goal' && f.kind !== 'remainder' && ('priority' in f ? f.priority : 0) === priority)
           .map(sentence)
           .join(' · ');
-        rows.push({ key: `${c.id}:${priority}`, categoryId: c.id, name: c.name, priority, amount, detail });
+        rows.push({ key: `${c.id}:${priority}`, categoryId: c.id, name: c.name, priority, amount, detail, refill: !!onlyRefill.get(priority) });
       }
       if (!byPriority.size) {
         const kind = all.some(t => t.type === 'remainder') ? 'remainder' : all.some(t => t.directive === 'goal') ? 'long' : 'none';
