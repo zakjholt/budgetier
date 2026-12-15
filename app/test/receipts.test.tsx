@@ -167,6 +167,13 @@ test('connect Gmail from More, and receipts match their transactions', async () 
   const unmatched = screen.getAllByTestId('unmatched-receipt');
   expect(unmatched.map(r => r.textContent)).toEqual([expect.stringMatching(/Corner Cafe.*12\.50/)]);
 
+  // An unmatched receipt's email can be read from its menu.
+  await app.user.click(unmatched[0]);
+  await app.user.click(within(await screen.findByTestId('receipt-menu', {}, T)).getByRole('button', { name: 'Read email' }));
+  const cafeEmail = await screen.findByTestId('email-screen', {}, T);
+  expect((await within(cafeEmail).findByTestId('email-subject', {}, T)).textContent).toBe('Your receipt from Corner Cafe');
+  expect(within(cafeEmail).getByTestId('email-frame').getAttribute('srcdoc')).toContain('Total $12.50');
+
   // The receipt shows on the transaction's details.
   await go(`#/transactions/${ids.amazon}`);
   const card = await screen.findByTestId('receipt-card', {}, T);

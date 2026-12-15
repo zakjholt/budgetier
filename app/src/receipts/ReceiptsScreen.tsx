@@ -12,6 +12,7 @@ import type { CheckProgress, CheckResult } from './check';
 import { clearGmailLog, gmailAvailable, gmailLogEntries, helperFetch, subscribeGmailAvailable, subscribeGmailLog, usingHelper } from './gmail';
 import { candidatesFor } from './match';
 import type { MatchTx } from './match';
+import { gmailLink } from './parse';
 import type { Receipt } from './parse';
 import { friendlyDay, itemsLabel } from './ReceiptCard';
 import { loadLinks, loadState, saveLink, saveState } from './store';
@@ -220,6 +221,13 @@ export function ReceiptsScreen() {
           testId="receipt-menu"
           onClose={() => setMenu(null)}
           actions={[
+            {
+              key: 'read',
+              label: t('Read email'),
+              icon: 'mail',
+              onSelect: () =>
+                gmailAvailable() ? navigate(`/email/${encodeURIComponent(menu.messageId)}`) : window.open(gmailLink(menu.messageId), '_blank', 'noopener'),
+            },
             { key: 'link', label: t('Link to a transaction'), icon: 'link', onSelect: () => void pick(menu) },
             {
               key: 'hide',
