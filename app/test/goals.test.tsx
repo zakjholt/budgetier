@@ -264,3 +264,66 @@ test('goals kept as budget automations open in the same editor, and save back as
     expect(templates.some(t => t.description)).toBe(false);
   }, T);
 }, 240000);
+
+test('a refill to a cap turns into a set amount every month until the target', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const defsOf = async (id: string) => {
+    const { data } = await aqlQuery(q('categories').filter({ id }).select(['goal_def']));
+    return JSON.parse((data as { goal_def: string | null }[])[0].goal_def ?? '[]') as Array<Record<string, unknown>>;
+  };
+
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(8), T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
+  const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
+  const cat = cats[7];
+  // The way desktop Actual keeps an emergency fund: refill to a held cap, with a long-term goal.
+  await act(async () => {
+    await send('budget/set-category-automations' as never, {
+      categoriesWithTemplates: [
+        {
+          id: cat.id,
+          templates: [
+            { type: 'limit', amount: 35000, hold: true, period: 'monthly', priority: null, directive: 'template' },
+            { type: 'refill', priority: 4, directive: 'template' },
+            { type: 'goal', amount: 35000, directive: 'goal' },
+          ],
+        },
+      ],
+      settings: { source: 'ui' },
+    } as never);
+  });
+
+  window.location.hash = `#/categories/${cat.id}/goals`;
+  let rows = await within(await screen.findByTestId('goals-screen', {}, T)).findAllByTestId('goal-row', {}, T);
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toMatch(/Top it up to \$?35,000\.00 each month, keeping anything above it/);
+
+  // Change it to 500 a month until it reaches the same 35,000.
+  await user.click(rows[0]);
+  await user.click(await screen.findByRole('button', { name: /Change/ }, T));
+  await user.click(await screen.findByRole('button', { name: /Building up to a target/ }, T));
+  expect((screen.getByRole('textbox', { name: 'Target' }) as HTMLInputElement).value).toBe('35000');
+  await user.type(screen.getByRole('textbox', { name: 'Amount' }), '500');
+  expect(screen.getByTestId('goal-line').textContent).toBe('#template-4 500 up to 35000 hold');
+  await user.click(screen.getByRole('button', { name: 'Save goal' }));
+
+  await waitFor(async () => {
+    const templates = await defsOf(cat.id);
+    expect(templates).toHaveLength(3);
+    expect(templates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'periodic', amount: 500, priority: 4 }),
+        expect.objectContaining({ type: 'limit', amount: 35000, hold: true }),
+        expect.objectContaining({ type: 'goal', amount: 35000 }),
+      ]),
+    );
+  }, T);
+  // It reads back as one goal, not a monthly amount and a separate cap.
+  await waitFor(async () => {
+    rows = within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toMatch(/Put \$?500\.00 in every month until it reaches \$?35,000\.00, keeping anything above it/);
+  }, T);
+}, 240000);

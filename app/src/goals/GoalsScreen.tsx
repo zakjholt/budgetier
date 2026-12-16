@@ -45,6 +45,7 @@ type Mode = { step: 'list' } | { step: 'pick'; editing?: NoteGoal } | { step: 'e
 const KINDS: Array<{ kind: Exclude<GoalKind, 'custom'>; icon: IconName }> = [
   { kind: 'monthly', icon: 'repeat' },
   { kind: 'by', icon: 'calendar' },
+  { kind: 'build', icon: 'dashboard' },
   { kind: 'upTo', icon: 'arrowUp' },
   { kind: 'average', icon: 'reports' },
   { kind: 'schedule', icon: 'receipt' },
@@ -59,6 +60,7 @@ function useKindText() {
     ({
       monthly: { title: t('A bill or expense every month'), sub: t('Phone, streaming, the gym') },
       by: { title: t('Saving up by a date'), sub: t('A trip, a gift, a bill due once a year') },
+      build: { title: t('Building up to a target'), sub: t('A set amount every month until it reaches a balance') },
       upTo: { title: t('Keeping it topped up'), sub: t('Groceries, fuel, spending money') },
       average: { title: t('What I usually spend'), sub: t('Utilities and other bills that change') },
       schedule: { title: t('A scheduled bill'), sub: t('Rent or a loan payment you track as a schedule') },
@@ -73,8 +75,11 @@ function blank(kind: Exclude<GoalKind, 'custom'>, defaultPriority: number): Goal
   const nextYear = monthUtils.addMonths(monthUtils.currentMonth(), 12);
   switch (kind) {
     case 'monthly':
-    case 'upTo':
       return { kind, amount: 0, priority: defaultPriority };
+    case 'upTo':
+      return { kind, amount: 0, hold: false, priority: defaultPriority };
+    case 'build':
+      return { kind, amount: 0, target: 0, hold: true, priority: defaultPriority };
     case 'by':
       return { kind, amount: 0, month: nextYear, yearly: false, priority: defaultPriority };
     case 'percent':
@@ -104,7 +109,16 @@ export function useSentence() {
           ? t('Save {{amount}} by {{month}}, then again every year', { amount: money(form.amount), month: monthUtils.format(form.month, 'MMMM yyyy') })
           : t('Save {{amount}} by {{month}}', { amount: money(form.amount), month: monthUtils.format(form.month, 'MMMM yyyy') });
       case 'upTo':
-        return t('Top it up to {{amount}} each month', { amount: money(form.amount) });
+        return form.hold
+          ? t('Top it up to {{amount}} each month, keeping anything above it', { amount: money(form.amount) })
+          : t('Top it up to {{amount}} each month', { amount: money(form.amount) });
+      case 'build':
+        return form.hold
+          ? t('Put {{amount}} in every month until it reaches {{target}}, keeping anything above it', {
+              amount: money(form.amount),
+              target: money(form.target),
+            })
+          : t('Put {{amount}} in every month until it reaches {{target}}', { amount: money(form.amount), target: money(form.target) });
       case 'percent':
         return t('Set aside {{percent}}% of {{source}}', { percent: form.percent, source: form.source });
       case 'schedule':
@@ -345,7 +359,11 @@ export function GoalsScreen() {
 function carry(from: GoalForm, kind: Exclude<GoalKind, 'custom'>): GoalForm {
   const priority = 'priority' in from ? from.priority : 0;
   const next = blank(kind, priority);
+  // A top-up's cap and a build-up's target are the same balance.
+  if (from.kind === 'upTo' && next.kind === 'build') return { ...next, target: from.amount, hold: from.hold };
+  if (from.kind === 'build' && next.kind === 'upTo') return { ...next, amount: from.target, hold: from.hold };
   if ('amount' in from && 'amount' in next) next.amount = from.amount;
+  if ('target' in from && 'target' in next) next.target = from.target;
   return next;
 }
 
@@ -406,6 +424,7 @@ function GoalEditor({
   const { t } = useTranslation();
   const [form, setForm] = useState<GoalForm>(initial);
   const [amountOk, setAmountOk] = useState(!('amount' in initial) || initial.amount > 0);
+  const [targetOk, setTargetOk] = useState(!('target' in initial) || initial.target > 0);
   const [busy, setBusy] = useState(false);
   const schedules = useSchedules();
   const set = (patch: Partial<GoalForm>) => setForm(f => ({ ...f, ...patch }) as GoalForm);
@@ -436,9 +455,33 @@ function GoalEditor({
       sentence = (
         <>
           {t('Top it up to')} {amount(t('Amount'))} {t('each month')}
+          <label className="s-goal-check">
+            <input type="checkbox" checked={form.hold} onChange={e => set({ hold: e.target.checked })} />
+            {t('and keep anything above it')}
+          </label>
         </>
       );
       valid = amountOk;
+      break;
+    case 'build':
+      sentence = (
+        <>
+          {t('Put')} {amount(t('Amount'))} {t('in every month until it reaches')}{' '}
+          <AmountInput
+            label={t('Target')}
+            value={form.target}
+            onChange={v => {
+              setTargetOk(v != null && v > 0);
+              if (v != null) set({ target: v });
+            }}
+          />
+          <label className="s-goal-check">
+            <input type="checkbox" checked={form.hold} onChange={e => set({ hold: e.target.checked })} />
+            {t('and keep anything above it')}
+          </label>
+        </>
+      );
+      valid = amountOk && targetOk;
       break;
     case 'by':
       sentence = (

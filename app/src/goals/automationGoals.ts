@@ -42,7 +42,36 @@ export async function automationsAsNote(goalDef: string | null | undefined): Pro
     t.type === 'percentage' ? { ...t, category: income.find(c => c.id === t.category)?.name ?? t.category } : t,
   );
   if (!templates.length) return '';
-  return ((await send('budget/render-note-templates' as never, templates as never)) as unknown as string) ?? '';
+  return ((await send('budget/render-note-templates' as never, mergeBuildUp(templates) as never)) as unknown as string) ?? '';
+}
+
+/**
+ * Actual keeps "#template-4 500 up to 35000 hold" as two automations: a
+ * monthly amount and a balance cap. Shown apart they read as two goals, and
+ * the cap alone renders as "#template 0 up to 35000". When a category has
+ * just one plain monthly amount beside its cap (and no refill), they are
+ * shown as the one line Actual reads them from; saving splits them again.
+ */
+export function mergeBuildUp(templates: Template[]): Template[] {
+  if (templates.some(t => t.type === 'refill')) return templates;
+  const limits = templates.filter(t => t.type === 'limit');
+  const monthly = templates.filter(
+    t => t.type === 'periodic' && !t.starting && !t.limit && t.period.period === 'month' && t.period.amount === 1,
+  );
+  if (limits.length !== 1 || monthly.length !== 1) return templates;
+  const limit = limits[0] as Extract<Template, { type: 'limit' }>;
+  const periodic = monthly[0] as Extract<Template, { type: 'periodic' }>;
+  if (limit.period !== 'monthly') return templates;
+  const description = [limit.description, periodic.description].filter(Boolean).join('\n');
+  const merged = {
+    type: 'simple',
+    monthly: periodic.amount,
+    limit: { amount: limit.amount, hold: limit.hold, period: 'monthly', start: null },
+    priority: periodic.priority,
+    directive: 'template',
+    ...(description ? { description } : {}),
+  } as unknown as Template;
+  return templates.flatMap(t => (t === limit ? [] : t === periodic ? [merged] : [t]));
 }
 
 /** Reads goal lines back into automations. Throws with the lines Actual can't use. */

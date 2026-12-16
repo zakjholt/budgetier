@@ -6,7 +6,9 @@
 export type GoalForm =
   | { kind: 'monthly'; amount: number; priority: number }
   | { kind: 'by'; amount: number; month: string; yearly: boolean; priority: number }
-  | { kind: 'upTo'; amount: number; priority: number }
+  | { kind: 'upTo'; amount: number; hold: boolean; priority: number }
+  // A set amount each month until the balance reaches a target.
+  | { kind: 'build'; amount: number; target: number; hold: boolean; priority: number }
   | { kind: 'percent'; percent: number; source: string; priority: number }
   | { kind: 'schedule'; name: string; priority: number }
   | { kind: 'average'; months: number; priority: number }
@@ -47,7 +49,12 @@ export function parseGoalLine(line: string): GoalForm {
   if ((m = rest.match(new RegExp(`^${AMOUNT}\\s+by\\s+(\\d{4}-\\d{2})(\\s+repeat\\s+every\\s+year)?$`, 'iu')))) {
     return { kind: 'by', amount: +m[1], month: m[2], yearly: !!m[3], priority };
   }
-  if ((m = rest.match(new RegExp(`^up\\s+to\\s+${AMOUNT}$`, 'iu')))) return { kind: 'upTo', amount: +m[1], priority };
+  if ((m = rest.match(new RegExp(`^up\\s+to\\s+${AMOUNT}(\\s+hold)?$`, 'iu')))) {
+    return { kind: 'upTo', amount: +m[1], hold: !!m[2], priority };
+  }
+  if ((m = rest.match(new RegExp(`^${AMOUNT}\\s+up\\s+to\\s+${AMOUNT}(\\s+hold)?$`, 'iu')))) {
+    return { kind: 'build', amount: +m[1], target: +m[2], hold: !!m[3], priority };
+  }
   if ((m = rest.match(/^(\d+(?:\.\d+)?)\s*%\s+of\s+(?!previous\b)(.+)$/i))) {
     return { kind: 'percent', percent: +m[1], source: m[2].trim(), priority };
   }
@@ -85,7 +92,9 @@ export function formatGoalLine(form: GoalForm): string {
     case 'by':
       return `${prefix(form.priority)} ${formatAmount(form.amount)} by ${form.month}${form.yearly ? ' repeat every year' : ''}`;
     case 'upTo':
-      return `${prefix(form.priority)} up to ${formatAmount(form.amount)}`;
+      return `${prefix(form.priority)} up to ${formatAmount(form.amount)}${form.hold ? ' hold' : ''}`;
+    case 'build':
+      return `${prefix(form.priority)} ${formatAmount(form.amount)} up to ${formatAmount(form.target)}${form.hold ? ' hold' : ''}`;
     case 'percent':
       return `${prefix(form.priority)} ${form.percent}% of ${form.source}`;
     case 'schedule':
