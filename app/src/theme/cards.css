@@ -1,0 +1,93 @@
+/* The card shape, used by Gumdrop, Tide and Moss (shape: 'cards' in
+   themes.ts). Colours, corners, fonts and motion come from each theme's
+   values; this file only holds the touches values can't express: heavier
+   type, inset cards with soft shadows or outlines, a floating tab bar and
+   pill shapes. Flat themes (Signal, Ledger, Terminal) are untouched. */
+
+/* Type: friendlier labels and heavier numbers. */
+[data-shape='cards'] .s-label,
+[data-shape='cards'] .s-pill,
+[data-shape='cards'] .s-tx-state,
+[data-shape='cards'] .s-plan-prio,
+[data-shape='cards'] .s-plan-month {
+  font-size: 12px;
+  font-weight: 700;
+}
+[data-shape='cards'] .s-title { font-weight: 800; }
+[data-shape='cards'] .s-group-name,
+[data-shape='cards'] .s-cover-group { font-size: 13px; font-weight: 800; }
+[data-shape='cards'] .s-money { font-weight: 700; }
+[data-shape='cards'] .s-totals-main .s-money,
+[data-shape='cards'] .s-big,
+[data-shape='cards'] .s-limit-amount,
+[data-shape='cards'] .s-plan-limit { font-weight: 800; }
+[data-shape='cards'] .s-listrow-title,
+[data-shape='cards'] .s-cat-name { font-weight: 600; }
+[data-shape='cards'] .s-btn { font-weight: 700; }
+
+/* Header and tab bar: no hard lines; the tab bar floats as a pill. */
+[data-shape='cards'] .s-header { border-bottom-color: transparent; }
+[data-shape='cards'] .s-tabbar {
+  height: 64px;
+  margin: 0 12px calc(10px + var(--safe-bottom));
+  padding-bottom: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+}
+[data-shape='cards'] .s-tab { font-size: 11px; font-weight: 700; }
+[data-shape='cards'] .s-tab-add-icon {
+  width: 46px;
+  height: 46px;
+  margin-top: -6px;
+  border-radius: 50%;
+  box-shadow: var(--card-shadow);
+}
+[data-shape='cards'] .s-tab-add { gap: 0; font-size: 0; }
+
+/* Pills and buttons. */
+[data-shape='cards'] .s-btn,
+[data-shape='cards'] .s-segmented,
+[data-shape='cards'] .s-search { border-radius: 999px; }
+[data-shape='cards'] .s-segment { border-radius: 999px; }
+[data-shape='cards'] .s-balance { border-radius: 999px; padding: 4px 10px; font-weight: 700; }
+[data-shape='cards'] .s-pill { border-radius: 999px; padding: 3px 8px; }
+
+/* Lists sit in soft, inset cards instead of running edge to edge. */
+[data-shape='cards'] .s-section-body,
+[data-shape='cards'] .s-groupbox {
+  margin: 0 12px;
+  border: 0;
+  border-radius: calc(12px * var(--round));
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+  overflow: hidden;
+}
+[data-shape='cards'] .s-groupbox { margin-bottom: 12px; }
+[data-shape='cards'] .s-group { background: transparent; }
+[data-shape='cards'] .s-groupbox > :last-child { border-bottom: 0; }
+[data-shape='cards'] .s-budget-head { padding: 8px 28px; border-bottom: 0; }
+[data-shape='cards'] .s-totals {
+  margin: 12px 12px 12px;
+  border-radius: calc(12px * var(--round));
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+}
+
+/* Field icons become soft tinted circles. */
+[data-shape='cards'] .s-fieldrow-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-bg);
+  color: var(--link);
+}
+
+/* The sheet and toast float a little higher. */
+[data-shape='cards'] .s-sheet { border-top: 0; box-shadow: var(--shadow-pop); }
+[data-shape='cards'] .s-toast { border: 0; }
+[data-shape='cards'] .s-fieldrow-warn .s-fieldrow-icon { background: var(--flare-bg); color: var(--flare); }

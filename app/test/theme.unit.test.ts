@@ -33,10 +33,23 @@ test('the choice is saved on this phone and applied to the page', () => {
   setAppearance({ theme: 'gumdrop', mode: 'light' });
   expect(JSON.parse(localStorage.getItem('budgetier.appearance')!)).toEqual({ theme: 'gumdrop', mode: 'light' });
   expect(document.documentElement.dataset.look).toBe('gumdrop');
+  expect(document.documentElement.dataset.shape).toBe('cards');
   expect(document.documentElement.dataset.mode).toBe('light');
   expect(css('--night')).toBe(themes.gumdrop.colors.light.night);
   setAppearance({ theme: 'signal', mode: 'dark' });
   expect(css('--night')).toBe(themes.signal.colors.dark.night);
+  expect(document.documentElement.dataset.shape).toBe('flat');
+});
+
+test('Ledger, Terminal, Tide and Moss can be picked, each with its own fonts', () => {
+  for (const id of ['ledger', 'terminal', 'tide', 'moss'] as const) {
+    setAppearance({ theme: id, mode: 'light' });
+    expect(document.documentElement.dataset.look).toBe(id);
+    expect(css('--night')).toBe(themes[id].colors.light.night);
+    expect(css('--sans')).toBe(themes[id].sans);
+    expect(readAppearance()).toEqual({ theme: id, mode: 'light' });
+  }
+  expect(themeIds).toEqual(['signal', 'gumdrop', 'ledger', 'terminal', 'tide', 'moss']);
 });
 
 test('a broken saved value falls back to Signal in dark', () => {

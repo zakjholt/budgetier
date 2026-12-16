@@ -1,0 +1,34 @@
+/* Small touches for single themes that values can't express. Colours,
+   corners, fonts and motion come from themes.ts; the card shape shared by
+   Gumdrop, Tide and Moss is in cards.css. */
+
+/* Ledger: an accounts book. Serif titles and a double rule above the
+   budget columns, under the totals. */
+[data-look='ledger'] .s-title { font-family: var(--mono); font-weight: 600; }
+[data-look='ledger'] .s-budget-head { border-top: 3px double var(--rule-strong); }
+
+/* Terminal: a green screen. Amounts glow a little in dark; in light the
+   category rows are striped like a green-bar printout. */
+[data-look='terminal'][data-mode='dark'] .s-money,
+[data-look='terminal'][data-mode='dark'] .s-big,
+[data-look='terminal'][data-mode='dark'] .s-limit-amount {
+  text-shadow: 0 0 6px color-mix(in srgb, currentColor 55%, transparent);
+}
+[data-look='terminal'][data-mode='light'] .s-groupbox > .s-cat:nth-child(odd) { background: var(--panel-2); }
+
+/* Tide: the totals at the top of Budget (and of a saved view) sit on a
+   card in the accent colour, or in the overspent colour when the number
+   is below zero. */
+[data-look='tide'] .s-totals { background: var(--accent); }
+[data-look='tide'] .s-totals:has(.t-flare) { background: var(--flare-fill); }
+[data-look='tide'] .s-totals,
+[data-look='tide'] .s-totals .s-label,
+[data-look='tide'] .s-totals .s-money,
+[data-look='tide'] .s-totals-main,
+[data-look='tide'] .s-totals-side { color: var(--on-accent); }
+[data-look='tide'] .s-totals:has(.t-flare),
+[data-look='tide'] .s-totals:has(.t-flare) .s-label,
+[data-look='tide'] .s-totals:has(.t-flare) .s-money,
+[data-look='tide'] .s-totals:has(.t-flare) .s-totals-main,
+[data-look='tide'] .s-totals:has(.t-flare) .s-totals-side { color: var(--on-flare); }
+[data-look='tide'] .s-totals-main .s-money { font-weight: 800; }

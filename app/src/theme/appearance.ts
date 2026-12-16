@@ -46,6 +46,7 @@ function apply(next: Appearance) {
     root.style.setProperty(name, value);
   }
   root.dataset.look = theme.id;
+  root.dataset.shape = theme.shape;
   root.dataset.mode = mode;
   root.style.colorScheme = mode;
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.colors[mode].night);

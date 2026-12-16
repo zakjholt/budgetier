@@ -13,7 +13,9 @@ import '@fontsource/nunito/700.css';
 import '@fontsource/nunito/800.css';
 import './theme.css';
 import './signal.css';
-import './theme/gumdrop.css';
+import './theme/fonts/fonts.css';
+import './theme/cards.css';
+import './theme/looks.css';
 import '@actual-app/web/src/i18n';
 
 import React from 'react';
