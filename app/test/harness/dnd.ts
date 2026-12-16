@@ -9,7 +9,8 @@ const user = userEvent.setup({ pointerEventsCheck: 0 });
 
 // Pick up a row by its grip, move the drop target with the arrow keys, drop.
 export async function pickUp(name: string) {
-  const grip = screen.getByRole('button', { name: `Drag ${name}` });
+  // The list can still be loading or re-rendering when a test reaches for it.
+  const grip = await screen.findByRole('button', { name: `Drag ${name}` }, T);
   await waitFor(() => {
     act(() => grip.focus());
     expect(document.activeElement).toBe(grip);

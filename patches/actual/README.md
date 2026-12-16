@@ -16,3 +16,7 @@ out the pinned commit. Keep them small; they're re-applied on every setup.
 
 To change a patch: edit the files in `vendor/actual`, then from there run
 `git add -N packages/loot-core/src/server/budgetier && git diff -- packages/ > ../../patches/actual/budgetier.patch`.
+
+Fixes to installed packages (not Actual's own code) are in
+`scripts/patch-packages.mjs`, which setup runs after install. Today that is
+react-aria's drag auto-scroll on desktop Safari.
