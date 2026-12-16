@@ -17,6 +17,7 @@ import { useDashboardPages } from '@actual-app/web/src/hooks/useDashboardPages';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 
+import { AskButton } from '../../assistant/AskSheet';
 import { Header, Label, ListRow, Loading, Money, Screen, Section, Segmented } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 
@@ -48,7 +49,7 @@ export function ReportsScreen() {
   ];
 
   return (
-    <Screen onRefresh={syncNow} testId="reports" header={<Header title={t('Reports')} />}>
+    <Screen onRefresh={syncNow} testId="reports" header={<Header title={t('Reports')} right={<AskButton screen={{ kind: 'general' }} />} />}>
       <div style={{ padding: '8px 16px 0' }}>
         <Segmented<Range>
           label={t('Range')}

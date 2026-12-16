@@ -63,6 +63,16 @@ function fakeGoogle() {
       }
       return messages[one[1]] ? respond(200, messages[one[1]]) : respond(404, { error: { code: 404, message: 'Not Found' } });
     }
+    if (url === 'https://openrouter.ai/api/v1/auth/keys') {
+      const body = JSON.parse(String(init?.body)) as { code: string; code_verifier: string };
+      return body.code === 'or-code' && body.code_verifier === 'the-verifier'
+        ? respond(200, { key: 'sk-or-from-code' })
+        : respond(403, { error: { message: 'Invalid code' } });
+    }
+    if (url.startsWith('https://openrouter.ai/api/v1/')) {
+      const auth = ((init?.headers ?? {}) as Record<string, string>).authorization;
+      return respond(200, { echo: url.slice('https://openrouter.ai/api/v1'.length), auth, body: init?.body ? JSON.parse(String(init.body)) : null });
+    }
     return respond(500, { error: { message: `unexpected ${url}` } });
   }) as typeof fetch;
   return { calls, messages, state, fetch: doFetch };
@@ -222,4 +232,41 @@ test('disconnecting revokes the sign-in and deletes what was kept', async () => 
   expect(left.filter(f => f.endsWith('.enc'))).toEqual([]);
   const status = (await (await fetch(`${base}/api/gmail/status`, { headers: signedIn })).json()) as { connected: boolean };
   expect(status.connected).toBe(false);
+});
+
+test('the assistant’s OpenRouter key stays on the server, encrypted, and requests go through it', async () => {
+  const post = (route: string, body?: unknown, headers: Record<string, string> = signedIn) =>
+    fetch(`${base}/api/assistant${route}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+
+  expect((await fetch(`${base}/api/assistant/status`)).status).toBe(401);
+  expect((await post('/key', { key: 'sk-or-x' }, {})).status).toBe(401);
+  expect(await (await fetch(`${base}/api/assistant/status`, { headers: signedIn })).json()).toEqual({ available: true, stored: false });
+  expect((await post('/proxy', { path: '/key', method: 'GET' })).status).toBe(409);
+
+  // Signing in with OpenRouter: the code is traded for a key on the server.
+  expect((await post('/exchange', { code: 'wrong', verifier: 'the-verifier' })).status).toBe(403);
+  expect(await (await post('/exchange', { code: 'or-code', verifier: 'the-verifier' })).json()).toEqual({ stored: true });
+  const saved = await readFile(path.join(dir, 'data', 'assistant.enc'));
+  expect(saved.toString('latin1')).not.toContain('sk-or-from-code');
+
+  // Requests carry the key; only OpenRouter's chat, key and model paths are allowed.
+  const chat = (await (await post('/proxy', { path: '/chat/completions', method: 'POST', body: { model: 'm' } })).json()) as Record<string, unknown>;
+  expect(chat).toEqual({ echo: '/chat/completions', auth: 'Bearer sk-or-from-code', body: { model: 'm' } });
+  expect(((await (await post('/proxy', { path: '/models?supported_parameters=tools', method: 'GET' })).json()) as { echo: string }).echo).toBe(
+    '/models?supported_parameters=tools',
+  );
+  for (const bad of ['/auth/keys', '/../../evil', '//evil.example/x', '/keys']) {
+    expect((await post('/proxy', { path: bad, method: 'POST' })).status).toBe(400);
+  }
+
+  // A pasted key replaces it, and survives a restart.
+  await post('/key', { key: 'sk-or-pasted' });
+  helper.stop();
+  await close();
+  await start();
+  const again = (await (await post('/proxy', { path: '/key', method: 'GET' })).json()) as { auth: string };
+  expect(again.auth).toBe('Bearer sk-or-pasted');
+
+  expect(await (await post('/key/delete')).json()).toEqual({ stored: false });
+  expect(await (await fetch(`${base}/api/assistant/status`, { headers: signedIn })).json()).toEqual({ available: true, stored: false });
 });

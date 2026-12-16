@@ -10,6 +10,9 @@
 //   kept or asks Google. Only someone signed in to the Actual server named
 //   in ACTUAL_SERVER_URL can use it: every request carries their Actual
 //   token, and the helper asks that server whether it's valid.
+// - It keeps the assistant's OpenRouter key (encrypted, like Gmail's sign-in)
+//   and passes the app's requests on to OpenRouter, so the browser never
+//   holds the key. Only BUDGETIER_SECRET and ACTUAL_SERVER_URL are needed.
 //
 // Written as plain TypeScript that Node runs directly (no build step).
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
@@ -42,6 +45,7 @@ type Kept = Record<string, GmailMessage>;
 type Status = { lastCheck: number | null; lastError: string | null; checking: boolean };
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const OPENROUTER = 'https://openrouter.ai/api/v1';
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 /** Emails older than this are dropped from what's kept. */
 const KEEP_DAYS = 120;
@@ -432,6 +436,87 @@ export function createHelper(config: HelperConfig) {
     }
   }
 
+  // ---- The assistant's OpenRouter key ----
+
+  type AssistantKey = { key: string; savedAt: number };
+  let assistantKey: AssistantKey | null | undefined;
+  async function savedAssistantKey() {
+    if (assistantKey === undefined) assistantKey = await readSecret<AssistantKey>('assistant.enc');
+    return assistantKey;
+  }
+
+  async function readJson(req: IncomingMessage, limit = 2_000_000): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > limit) throw new Error('Request too large.');
+      chunks.push(chunk as Buffer);
+    }
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as unknown;
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  }
+
+  // Only these OpenRouter paths can be reached through the helper.
+  const ASSISTANT_PATHS = [/^\/chat\/completions$/, /^\/key$/, /^\/models(\?[A-Za-z0-9_=&.-]*)?$/];
+
+  async function assistantApi(req: IncomingMessage, res: ServerResponse, route: string) {
+    const fail = (code: number, message: string) => json(res, code, { error: { code, message } });
+    if (route === '/api/assistant/status' && req.method === 'GET') {
+      return json(res, 200, { available: !!key && !!actualUrl, stored: !!key && !!(await savedAssistantKey()) });
+    }
+    if (!key) return fail(503, 'The server is missing BUDGETIER_SECRET (16 characters or more).');
+    if (route === '/api/assistant/key' && req.method === 'POST') {
+      const body = await readJson(req);
+      const value = typeof body.key === 'string' ? body.key.trim() : '';
+      if (!value || value.length > 500) return fail(400, 'That doesn’t look like an API key.');
+      assistantKey = { key: value, savedAt: Date.now() };
+      await writeSecret('assistant.enc', assistantKey);
+      log('assistant key saved');
+      return json(res, 200, { stored: true });
+    }
+    if (route === '/api/assistant/key/delete' && req.method === 'POST') {
+      assistantKey = null;
+      await rm(file('assistant.enc'), { force: true });
+      log('assistant key removed');
+      return json(res, 200, { stored: false });
+    }
+    if (route === '/api/assistant/exchange' && req.method === 'POST') {
+      const body = await readJson(req);
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      const verifier = typeof body.verifier === 'string' ? body.verifier : '';
+      if (!code || !verifier) return fail(400, 'The sign-in code is missing.');
+      const upstream = await doFetch(`${OPENROUTER}/auth/keys`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+      });
+      const answer = (await upstream.json().catch(() => ({}))) as { key?: string; error?: { message?: string } };
+      if (!upstream.ok || !answer.key) {
+        return fail(upstream.status === 200 ? 502 : upstream.status, answer.error?.message ?? 'OpenRouter didn’t accept the code. Start the sign-in again.');
+      }
+      assistantKey = { key: answer.key, savedAt: Date.now() };
+      await writeSecret('assistant.enc', assistantKey);
+      log('assistant connected to OpenRouter');
+      return json(res, 200, { stored: true });
+    }
+    if (route === '/api/assistant/proxy' && req.method === 'POST') {
+      const saved = await savedAssistantKey();
+      if (!saved) return fail(409, 'Connect OpenRouter in Settings first.');
+      const body = await readJson(req);
+      const target = typeof body.path === 'string' ? body.path : '';
+      const method = body.method === 'GET' ? 'GET' : 'POST';
+      if (!ASSISTANT_PATHS.some(re => re.test(target))) return fail(400, 'That request isn’t allowed.');
+      const upstream = await doFetch(`${OPENROUTER}${target}`, {
+        method,
+        headers: { authorization: `Bearer ${saved.key}`, 'content-type': 'application/json', 'x-title': 'Budgetier' },
+        body: method === 'POST' ? JSON.stringify(body.body ?? {}) : undefined,
+      });
+      return forward(res, upstream);
+    }
+    return fail(404, 'Not found');
+  }
+
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const route = url.pathname;
     // Lets the app know it is running on a server with the helper. Says nothing else.
@@ -451,6 +536,8 @@ export function createHelper(config: HelperConfig) {
     if (!(await signedIn(req))) {
       return googleError(res, 401, 'BUDGETIER_SIGN_IN', 'Sign in to your Actual server to use Gmail here.');
     }
+
+    if (route.startsWith('/api/assistant/')) return assistantApi(req, res, route);
 
     if (route === '/api/gmail/status' && req.method === 'GET') {
       const current = await connection();

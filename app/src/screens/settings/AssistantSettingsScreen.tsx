@@ -1,0 +1,321 @@
+// Settings › Assistant: connect OpenRouter, pick a model, and set the limits
+// and privacy choices. Everything here is kept on this device.
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { Capacitor } from '@capacitor/core';
+
+import { lastRequest } from '../../assistant/agent';
+import {
+  finishSignIn,
+  forgetKey,
+  isConnected,
+  keyInfo,
+  keyPlace,
+  saveKey,
+  startSignIn,
+  subscribeConnection,
+  toolModels,
+  type KeyInfo,
+  type KeyPlace,
+  type ModelInfo,
+} from '../../assistant/openrouter';
+import { updateSettings, useAssistantSettings, useSpend } from '../../assistant/settings';
+import { Sheet } from '../../ui/Sheet';
+import { Banner, Button, Field, Header, Input, ListRow, Loading, Screen, Section, Select } from '../../ui/kit';
+
+import { OnOff } from './SettingsScreen';
+
+const usd = (n: number) => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
+
+export function AssistantSettingsScreen() {
+  const { t } = useTranslation();
+  const settings = useAssistantSettings();
+  const spend = useSpend();
+  const [place, setPlace] = useState<KeyPlace | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const [version, setVersion] = useState(0);
+  const [info, setInfo] = useState<KeyInfo | null>(null);
+  const [models, setModels] = useState<ModelInfo[] | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [entry, setEntry] = useState<'none' | 'code' | 'key'>('none');
+  const [value, setValue] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showSent, setShowSent] = useState(false);
+  const [limitText, setLimitText] = useState(String(settings.monthlyLimitUsd));
+
+  useEffect(() => subscribeConnection(() => setVersion(v => v + 1)), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [p, c] = await Promise.all([keyPlace(), isConnected()]);
+        if (cancelled) return;
+        setPlace(p);
+        setConnected(c);
+        if (!c) return;
+        const [i, list] = await Promise.all([keyInfo().catch(() => null), toolModels()]);
+        if (cancelled) return;
+        setInfo(i);
+        setModels(list);
+        setModelError(null);
+      } catch (e) {
+        if (!cancelled) setModelError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  const placeText =
+    place === 'device'
+      ? Capacitor.getPlatform() === 'ios'
+        ? t('The key is kept in this phone’s Keychain.')
+        : t('The key is kept in this phone’s secure storage (Android Keystore).')
+      : place === 'server'
+        ? t('The key is kept on your Budgetier server, encrypted. This browser never sees it.')
+        : t('The key is kept in this browser’s storage. Anyone who can use this browser could use it.');
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const signIn = () =>
+    run(async () => {
+      const url = await startSignIn(true);
+      if (Capacitor.isNativePlatform()) window.Actual.openURLInBrowser(url);
+      else location.assign(url);
+    });
+
+  const signInWithCode = () =>
+    run(async () => {
+      const url = await startSignIn(false);
+      setEntry('code');
+      setValue('');
+      window.Actual.openURLInBrowser(url);
+    });
+
+  const submitEntry = () =>
+    run(async () => {
+      if (entry === 'code') await finishSignIn(value);
+      else await saveKey(value);
+      setEntry('none');
+      setValue('');
+    });
+
+  const sent = lastRequest();
+
+  return (
+    <Screen testId="assistant-settings" header={<Header back backLabel={t('Settings')} title={t('Assistant')} />}>
+      <Section title={t('OpenRouter')}>
+        {connected === null ? (
+          <Loading />
+        ) : connected ? (
+          <>
+            <ListRow
+              icon="link"
+              title={t('Connected')}
+              subtitle={placeText}
+              right={<span className="t-volt s-label">{t('On')}</span>}
+              testId="assistant-connected"
+            />
+            {info && (
+              <ListRow
+                icon="reports"
+                title={t('Used on OpenRouter this month')}
+                subtitle={
+                  info.limitRemaining != null
+                    ? t('This key has {{left}} left of its own limit', { left: usd(info.limitRemaining) })
+                    : t('This key has no limit of its own on OpenRouter')
+                }
+                right={<span className="s-label">{usd(info.usageMonthly ?? 0)}</span>}
+              />
+            )}
+            <ListRow icon="logout" title={t('Disconnect')} danger onClick={() => void run(forgetKey)} testId="assistant-disconnect" />
+          </>
+        ) : (
+          <div className="s-form">
+            <p className="s-hint">
+              {t('The assistant uses your own OpenRouter account, so you choose the model and pay OpenRouter directly. Signing in creates a key just for Budgetier.')}
+            </p>
+            <p className="s-hint">{placeText}</p>
+            <Button variant="primary" block busy={busy && entry === 'none'} onClick={() => void signIn()} data-testid="assistant-sign-in">
+              {t('Sign in with OpenRouter')}
+            </Button>
+            <Button block onClick={() => void signInWithCode()} data-testid="assistant-use-code">
+              {t('Use a code instead')}
+            </Button>
+            <Button
+              block
+              variant="ghost"
+              onClick={() => {
+                setEntry('key');
+                setValue('');
+                setError(null);
+              }}
+              data-testid="assistant-paste-key"
+            >
+              {t('Paste an API key')}
+            </Button>
+            {entry !== 'none' && (
+              <form
+                className="s-form s-form-tight"
+                onSubmit={e => {
+                  e.preventDefault();
+                  void submitEntry();
+                }}
+              >
+                <Field
+                  label={entry === 'code' ? t('Code from OpenRouter') : t('OpenRouter API key')}
+                  hint={
+                    entry === 'code'
+                      ? t('After you sign in, OpenRouter shows a code. Copy it and paste it here.')
+                      : t('Make one at openrouter.ai under Keys. Give it a spending limit there too.')
+                  }
+                >
+                  <Input
+                    value={value}
+                    onChange={e => setValue(e.target.value)}
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    type={entry === 'key' ? 'password' : 'text'}
+                    data-testid="assistant-entry"
+                  />
+                </Field>
+                <Button variant="primary" type="submit" busy={busy} disabled={!value.trim()} data-testid="assistant-entry-save">
+                  {entry === 'code' ? t('Connect') : t('Save key')}
+                </Button>
+              </form>
+            )}
+          </div>
+        )}
+        {error && (
+          <div className="s-form">
+            <Banner tone="flare" icon="alert">
+              {error}
+            </Banner>
+          </div>
+        )}
+      </Section>
+
+      {connected && (
+        <Section title={t('Model')}>
+          <div className="s-form">
+            {modelError ? (
+              <Banner tone="flare" icon="alert">
+                {modelError}
+              </Banner>
+            ) : !models ? (
+              <Loading />
+            ) : (
+              <Field
+                label={t('Model')}
+                hint={t('Only models that can look things up are listed. Prices are per million tokens, in and out.')}
+              >
+                <Select value={settings.model} onChange={e => updateSettings({ model: e.target.value })} data-testid="assistant-model">
+                  <option value="">{t('Pick a model')}</option>
+                  {settings.model && !models.some(m => m.id === settings.model) && <option value={settings.model}>{settings.model}</option>}
+                  {models.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {`${m.name} · $${m.promptPrice.toFixed(2)} / $${m.completionPrice.toFixed(2)}`}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
+          </div>
+        </Section>
+      )}
+
+      <Section title={t('Limits')}>
+        <div className="s-form">
+          <Field
+            label={t('Monthly limit on this device (US dollars)')}
+            hint={t('Used this month: {{used}}. The assistant stops asking once it reaches the limit.', { used: usd(spend.usd) })}
+          >
+            <Input
+              inputMode="decimal"
+              value={limitText}
+              onChange={e => setLimitText(e.target.value)}
+              onBlur={() => {
+                const n = Number(limitText.replace(/[^0-9.]/g, ''));
+                const next = Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : settings.monthlyLimitUsd;
+                updateSettings({ monthlyLimitUsd: next });
+                setLimitText(String(next));
+              }}
+              data-testid="assistant-limit"
+            />
+          </Field>
+          <Field label={t('Steps per question')} hint={t('Each step is one call to the model. More steps can answer harder questions and cost more.')}>
+            <Select value={String(settings.maxSteps)} onChange={e => updateSettings({ maxSteps: Number(e.target.value) })}>
+              {[4, 8, 12, 16].map(n => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </Section>
+
+      <Section title={t('Privacy')}>
+        <ListRow
+          icon="lock"
+          title={t('Only providers that keep no data')}
+          subtitle={t('OpenRouter sends your questions only to providers that store nothing. Some models aren’t available this way.')}
+          right={<OnOff on={settings.zdr} />}
+          onClick={() => updateSettings({ zdr: !settings.zdr })}
+          testId="assistant-zdr"
+        />
+        <ListRow
+          icon="note"
+          title={t('Send transaction notes')}
+          subtitle={t('Payees, amounts, dates and categories are always sent when the assistant looks them up')}
+          right={<OnOff on={settings.sendNotes} />}
+          onClick={() => updateSettings({ sendNotes: !settings.sendNotes })}
+          testId="assistant-notes"
+        />
+        <ListRow icon="check" title={t('Ask before any change')} subtitle={t('Always on: every change waits for you on the Review screen')} right={<span className="t-dim s-label">{t('On')}</span>} />
+        <ListRow icon="eye" title={t('See what was sent last time')} onClick={() => setShowSent(true)} chevron testId="assistant-last-sent" />
+      </Section>
+
+      <Section title={t('Display')}>
+        <ListRow
+          icon="ask"
+          title={t('Show the Ask button')}
+          subtitle={t('On the budget, accounts and transactions')}
+          right={<OnOff on={settings.showButton} />}
+          onClick={() => updateSettings({ showButton: !settings.showButton })}
+          testId="assistant-show-button"
+        />
+      </Section>
+
+      {showSent && (
+        <Sheet title={t('Last request to OpenRouter')} onClose={() => setShowSent(false)} testId="assistant-sent-sheet">
+          <div className="s-form">
+            {sent ? (
+              <>
+                <p className="s-hint">{t('Sent {{when}}. This is everything the model saw.', { when: new Date(sent.at).toLocaleString() })}</p>
+                <pre className="s-ask-pre">{JSON.stringify(sent.body, null, 2)}</pre>
+              </>
+            ) : (
+              <p className="s-hint">{t('Nothing has been sent from this device since the app was opened.')}</p>
+            )}
+          </div>
+        </Sheet>
+      )}
+    </Screen>
+  );
+}

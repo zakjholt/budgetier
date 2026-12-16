@@ -79,6 +79,16 @@ Google only lets an app read Gmail through a sign-in registered to it, so each p
 
 The iPhone app doesn't have the Gmail sign-in yet. On the web, run Budgetier on your own server with its Gmail helper: it keeps the Gmail sign-in on your server, encrypted, and checks for receipts in the background. See [docs/self-hosting.md](docs/self-hosting.md).
 
+#### Assistant (OpenRouter)
+
+An Ask button on the budget, accounts, categories, transactions and reports opens a sheet that already knows what that screen shows. It uses your own [OpenRouter](https://openrouter.ai) account: Settings → Assistant → Sign in with OpenRouter (or use a code, or paste an API key), then pick a model.
+
+- It reads the budget with a few tools (a month's budget, transactions, spending by category, accounts, upcoming bills). Payees, amounts, dates and categories are sent to the model; notes only if you turn that on.
+- It can't change anything itself. Its suggestions (categorize, set or move budgeted money, add a rule) wait on a Review screen; you apply the ones you tick, and one Undo puts them all back. There are no delete tools.
+- By default it only uses providers that keep no data (OpenRouter's zero data retention) and never ones that train on requests. "See what was sent last time" shows the full request.
+- It stops at a monthly spending limit you set (counted on each device) and after a set number of steps per question.
+- The key is kept in the iPhone Keychain or the Android Keystore. On the web it's kept on your Budgetier server when it runs the self-hosted helper (encrypted with `BUDGETIER_SECRET`), otherwise in the browser's storage.
+
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `YARN_ENABLE_IMMUTABLE_INSTALLS=false npm run setup`, then `npm run lock`.
 
 Package versions are pinned by `actual-workspace.yarn.lock` (Actual's lockfile plus this app's packages); `npm run setup` installs from it. After changing a dependency, run the same two commands and commit the lockfile.

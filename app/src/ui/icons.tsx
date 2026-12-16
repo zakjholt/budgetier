@@ -3,6 +3,7 @@ import type { SVGProps } from 'react';
 
 const paths = {
   budget: 'M4 5h16v14H4z M4 10h16 M9 10v9',
+  ask: 'M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z',
   accounts: 'M3 9l9-5 9 5 M5 9v9 M19 9v9 M9.5 9v9 M14.5 9v9 M3 20h18',
   plus: 'M12 5v14 M5 12h14',
   reports: 'M4 20V10 M10 20V4 M16 20v-7 M21 20H3',

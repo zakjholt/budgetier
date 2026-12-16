@@ -15,7 +15,7 @@ import { Header, ListRow, Screen, Section } from '../../ui/kit';
 
 import { useAppearanceLabel } from './AppearanceScreen';
 
-function OnOff({ on }: { on: boolean }) {
+export function OnOff({ on }: { on: boolean }) {
   const { t } = useTranslation();
   return <span className={on ? 't-volt s-label' : 't-dim s-label'}>{on ? t('On') : t('Off')}</span>;
 }
@@ -76,6 +76,17 @@ export function SettingsScreen() {
           testId="hide-fraction"
         />
         <ListRow icon="settings" title={t('Currency and number format')} onClick={() => navigate('/settings')} chevron />
+      </Section>
+
+      <Section title={t('Assistant')}>
+        <ListRow
+          icon="ask"
+          title={t('Assistant')}
+          subtitle={t('Ask about your budget with your OpenRouter account')}
+          onClick={() => navigate('/preferences/assistant')}
+          chevron
+          testId="nav-assistant"
+        />
       </Section>
 
       <Section title={t('Safety')}>

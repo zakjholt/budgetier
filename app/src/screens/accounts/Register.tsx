@@ -32,6 +32,8 @@ import {
 } from '@actual-app/web/src/modals/modalsSlice';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
+import { AskButton } from '../../assistant/AskSheet';
+import type { ScreenContext } from '../../assistant/tools';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
@@ -63,6 +65,8 @@ type RegisterProps = {
   showAccount?: boolean;
   allowFilterConditions?: boolean;
   addQuery: string;
+  /** What the Ask button tells the assistant this screen shows. */
+  askScreen?: ScreenContext;
   // Opening a transaction starts the categorize queue over this list.
   categorize?: boolean;
 };
@@ -96,6 +100,7 @@ export function Register(props: RegisterProps) {
     allowFilterConditions,
     addQuery,
     categorize,
+    askScreen,
   } = props;
   const { t } = useTranslation();
   const syncNow = useSyncNow();
@@ -424,6 +429,7 @@ export function Register(props: RegisterProps) {
     <Header
       back
       backLabel={backLabel}
+      left={askScreen && <AskButton screen={askScreen} />}
       center={
         account ? (
           <button type="button" className="s-title s-title-button" onClick={openAccountMenu} data-testid="account-title">

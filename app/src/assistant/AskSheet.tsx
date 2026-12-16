@@ -1,0 +1,217 @@
+// The Ask sheet: opened from any screen with the Ask button, it knows what
+// that screen shows. Suggestions it makes wait for the Review screen.
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+
+import { Sheet } from '../ui/Sheet';
+import { Icon } from '../ui/icons';
+import { Button, Chip, IconButton, Spinner } from '../ui/kit';
+
+import { useAssistant } from './AssistantProvider';
+import { isConnected, subscribeConnection } from './openrouter';
+import { useAssistantSettings } from './settings';
+import type { ScreenContext } from './tools';
+
+/** The Ask button for a screen's header. Hidden when turned off in Settings. */
+export function AskButton({ screen }: { screen: ScreenContext }) {
+  const { t } = useTranslation();
+  const assistant = useAssistant();
+  const settings = useAssistantSettings();
+  if (!assistant || !settings.showButton) return null;
+  const waiting = assistant.proposals.length;
+  return (
+    <span className="s-ask-wrap">
+      <IconButton icon="ask" label={t('Ask')} onClick={() => assistant.openAsk(screen)} data-testid="ask-button" />
+      {waiting > 0 && <span className="s-ask-dot" aria-hidden />}
+    </span>
+  );
+}
+
+function suggestions(screen: ScreenContext, t: (s: string) => string) {
+  switch (screen.kind) {
+    case 'budget':
+      return [t('Why am I over this month?'), t('What can I move to cover overspending?'), t('How does this month compare to last?')];
+    case 'category':
+      return [t('What did I spend on this?'), t('Is this budget realistic?'), t('Anything miscategorized here?')];
+    case 'account':
+      return [t('Anything unusual here?'), t('Find uncategorized transactions'), t('What are my biggest expenses?')];
+    case 'transaction':
+      return [t('Categorize this like similar ones'), t('Have I paid this before?')];
+    default:
+      return [t('How am I doing this month?'), t('What bills are coming up?')];
+  }
+}
+
+function useConnected() {
+  const [connected, setConnected] = useState<boolean | null>(null);
+  const version = useSyncExternalStore(subscribeConnection, () => connectionVersion, () => connectionVersion);
+  useEffect(() => {
+    let cancelled = false;
+    void isConnected()
+      .then(v => !cancelled && setConnected(v))
+      .catch(() => !cancelled && setConnected(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+  return connected;
+}
+let connectionVersion = 0;
+subscribeConnection(() => {
+  connectionVersion++;
+});
+
+export function AskSheet() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const assistant = useAssistant();
+  const settings = useAssistantSettings();
+  const connected = useConnected();
+  const [text, setText] = useState('');
+  const end = useRef<HTMLDivElement>(null);
+
+  const itemCount = assistant?.items.length ?? 0;
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'end' });
+  }, [itemCount, assistant?.activity]);
+
+  if (!assistant?.open) return null;
+  const { screen, items, busy, activity, proposals } = assistant;
+
+  const send = (question: string) => {
+    setText('');
+    void assistant.ask(question);
+  };
+  const goTo = (path: string) => {
+    assistant.closeAsk();
+    navigate(path);
+  };
+
+  return (
+    <Sheet title={t('Ask')} onClose={assistant.closeAsk} testId="ask-sheet">
+      <div className="s-ask">
+        <div className="s-ask-top">
+          <ContextChip screen={screen} />
+          {items.length > 0 && (
+            <button type="button" className="s-plain-button s-hint" onClick={assistant.newChat} data-testid="ask-new">
+              {t('New chat')}
+            </button>
+          )}
+        </div>
+
+        {connected === false ? (
+          <div className="s-ask-empty">
+            <p>{t('Connect your OpenRouter account to ask questions about your budget. You choose the model and a monthly spending limit.')}</p>
+            <Button variant="primary" onClick={() => goTo('/preferences/assistant')} data-testid="ask-connect">
+              {t('Set up the assistant')}
+            </Button>
+          </div>
+        ) : connected && !settings.model ? (
+          <div className="s-ask-empty">
+            <p>{t('Pick a model to use first.')}</p>
+            <Button variant="primary" onClick={() => goTo('/preferences/assistant')}>
+              {t('Pick a model')}
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="s-ask-log" data-testid="ask-log">
+              {items.length === 0 && (
+                <p className="s-hint s-ask-intro">
+                  {t('I can look through your budget and suggest changes. Nothing changes until you approve it.')}
+                </p>
+              )}
+              {items.map(item => (
+                <div key={item.id} className={`s-ask-msg s-ask-${item.role}${item.error ? ' s-ask-error' : ''}`} data-testid={`ask-${item.role}`}>
+                  {item.activities && item.activities.length > 0 && (
+                    <div className="s-ask-steps">
+                      {item.activities.map((a, i) => (
+                        <span key={i}>
+                          <Icon name="check" size={12} /> {a}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="s-ask-text">{item.text}</div>
+                </div>
+              ))}
+              {busy && (
+                <div className="s-ask-msg s-ask-assistant s-ask-working" data-testid="ask-working">
+                  <Spinner size={14} /> <span>{activity ?? t('Thinking…')}</span>
+                  <button type="button" className="s-plain-button s-hint" onClick={assistant.stop}>
+                    {t('Stop')}
+                  </button>
+                </div>
+              )}
+              <div ref={end} />
+            </div>
+
+            {proposals.length > 0 && !busy && (
+              <button type="button" className="s-ask-review" onClick={() => goTo('/assistant/review')} data-testid="ask-review">
+                <span>
+                  {proposals.length === 1 ? t('1 change ready') : t('{{count}} changes ready', { count: proposals.length })}
+                </span>
+                <span className="s-ask-review-go">
+                  {t('Review')} <Icon name="chevronRight" size={14} />
+                </span>
+              </button>
+            )}
+
+            {items.length === 0 && (
+              <div className="s-ask-suggest">
+                {suggestions(screen, t).map(s => (
+                  <Chip key={s} onClick={() => send(s)}>
+                    {s}
+                  </Chip>
+                ))}
+              </div>
+            )}
+
+            <form
+              className="s-ask-input"
+              onSubmit={e => {
+                e.preventDefault();
+                send(text);
+              }}
+            >
+              <input
+                className="s-input"
+                value={text}
+                onChange={e => setText(e.target.value)}
+                placeholder={t('Ask about your budget')}
+                aria-label={t('Question')}
+                enterKeyHint="send"
+                data-testid="ask-input"
+              />
+              <IconButton icon="arrowUp" label={t('Send')} type="submit" disabled={busy || !text.trim()} data-testid="ask-send" />
+            </form>
+            {assistant.costUsd > 0 && (
+              <p className="s-hint s-ask-cost">{t('This chat: ${{cost}}', { cost: assistant.costUsd.toFixed(assistant.costUsd < 0.01 ? 4 : 2) })}</p>
+            )}
+          </>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function ContextChip({ screen }: { screen: ScreenContext }) {
+  const { t } = useTranslation();
+  const label = screen.label
+    ? screen.label
+    : screen.kind === 'budget'
+      ? t('This month’s budget')
+      : screen.kind === 'category'
+        ? t('This category')
+        : screen.kind === 'account'
+          ? t('This account')
+          : screen.kind === 'transaction'
+            ? t('This transaction')
+            : t('Your budget');
+  return (
+    <span className="s-ask-context" data-testid="ask-context">
+      <Icon name="eye" size={12} /> {label}
+    </span>
+  );
+}

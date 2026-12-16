@@ -9,6 +9,7 @@ class MainViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppLockPlugin())
         bridge?.registerPluginInstance(ServerCertificatePlugin())
+        bridge?.registerPluginInstance(SecretStorePlugin())
     }
 
 }
@@ -133,6 +134,75 @@ class ServerCertificatePlugin: CAPPlugin, CAPBridgedPlugin {
         }
         let data = SecCertificateCopyData(certificate) as Data
         return SHA256.hash(data: data).map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
+
+}
+
+// Keeps small secrets (the assistant's API key) in the iOS Keychain, out of
+// the web view's storage. Items are readable only on this device and only
+// after it has been unlocked once since starting.
+@objc(SecretStorePlugin)
+class SecretStorePlugin: CAPPlugin, CAPBridgedPlugin {
+
+    let identifier = "SecretStorePlugin"
+    let jsName = "SecretStore"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "get", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)
+    ]
+
+    private static let service = "app.budgetier.secrets"
+
+    private func query(_ key: String) -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecAttrAccount as String: key
+        ]
+    }
+
+    @objc func get(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), !key.isEmpty else {
+            call.reject("\"key\" is required")
+            return
+        }
+        var search = query(key)
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(search as CFDictionary, &item)
+        if status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) {
+            call.resolve(["value": value])
+        } else {
+            call.resolve([:])
+        }
+    }
+
+    @objc func set(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), !key.isEmpty, let value = call.getString("value") else {
+            call.reject("\"key\" and \"value\" are required")
+            return
+        }
+        SecItemDelete(query(key) as CFDictionary)
+        var item = query(key)
+        item[kSecValueData as String] = Data(value.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let status = SecItemAdd(item as CFDictionary, nil)
+        if status == errSecSuccess {
+            call.resolve()
+        } else {
+            call.reject("Couldn't keep the value in the Keychain (\(status))")
+        }
+    }
+
+    @objc func remove(_ call: CAPPluginCall) {
+        guard let key = call.getString("key"), !key.isEmpty else {
+            call.reject("\"key\" is required")
+            return
+        }
+        SecItemDelete(query(key) as CFDictionary)
+        call.resolve()
     }
 
 }

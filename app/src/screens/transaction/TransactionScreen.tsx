@@ -41,6 +41,7 @@ import {
   isFutureTransaction,
 } from '@actual-app/web/src/util/schedule-actions';
 import { ReceiptCard } from '../../receipts/ReceiptCard';
+import { AskButton } from '../../assistant/AskSheet';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
@@ -427,7 +428,12 @@ function Editor({
       testId="transaction-editor"
       header={
         <Header
-          left={<IconButton icon="x" label={t('Close')} onClick={() => navigate(-1)} />}
+          left={
+            <>
+              <IconButton icon="x" label={t('Close')} onClick={() => navigate(-1)} />
+              {!isAdding && <AskButton screen={{ kind: 'transaction', transactionId: parent.id, label: payeeName || t('This transaction') }} />}
+            </>
+          }
           title={isAdding ? t('New transaction') : t('Transaction')}
           right={
             <Button variant="primary" onClick={() => void save()} busy={saving} disabled={children.length > 0 && remaining !== 0} data-testid="save-transaction">

@@ -1,0 +1,240 @@
+// Holds the assistant's conversation and its suggestions while the budget is
+// open, so the Ask sheet can be opened from any screen and the Review screen
+// can apply what it suggested. Also finishes an OpenRouter sign-in when the
+// browser sends the app back.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
+
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+
+import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
+import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
+import { useDispatch } from '@actual-app/web/src/redux';
+
+import { runTurn, type ChatMessage } from './agent';
+import { applyProposals, undoApplied, type Applied } from './apply';
+import { codeFromReturn, finishSignIn, NATIVE_CALLBACK } from './openrouter';
+import { getSettings } from './settings';
+import type { BudgetType, Proposal, ScreenContext, ToolContext } from './tools';
+
+export type ChatItem = { id: number; role: 'user' | 'assistant'; text: string; activities?: string[]; error?: boolean; costUsd?: number };
+
+type AssistantState = {
+  open: boolean;
+  screen: ScreenContext;
+  items: ChatItem[];
+  busy: boolean;
+  activity: string | null;
+  proposals: Proposal[];
+  costUsd: number;
+  openAsk(screen: ScreenContext): void;
+  closeAsk(): void;
+  ask(question: string): Promise<void>;
+  stop(): void;
+  newChat(): void;
+  dismiss(ids: string[]): void;
+  apply(ids: string[]): Promise<number>;
+};
+
+const Context = createContext<AssistantState | null>(null);
+
+export function useAssistant() {
+  return useContext(Context);
+}
+
+const screenKey = (s: ScreenContext) => JSON.stringify(s);
+
+export function AssistantProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const [budgetTypePref] = useSyncedPref('budgetType');
+  const budgetType: BudgetType = budgetTypePref === 'tracking' ? 'tracking' : 'envelope';
+
+  const [open, setOpen] = useState(false);
+  const [screen, setScreen] = useState<ScreenContext>({ kind: 'general' });
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [history, setHistory] = useState<ChatMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [costUsd, setCostUsd] = useState(0);
+  const abort = useRef<AbortController | null>(null);
+  const nextId = useRef(1);
+
+  const newChat = useCallback(() => {
+    abort.current?.abort();
+    setItems([]);
+    setHistory([]);
+    setCostUsd(0);
+    setBusy(false);
+    setActivity(null);
+  }, []);
+
+  const openAsk = useCallback(
+    (next: ScreenContext) => {
+      // A question about another screen starts a new conversation; coming
+      // back to the same screen carries on. Suggestions wait either way.
+      if (screenKey(next) !== screenKey(screen)) newChat();
+      setScreen(next);
+      setOpen(true);
+    },
+    [newChat, screen],
+  );
+
+  const ask = useCallback(
+    async (question: string) => {
+      const text = question.trim();
+      if (!text || busy) return;
+      const controller = new AbortController();
+      abort.current = controller;
+      setBusy(true);
+      setItems(list => [...list, { id: nextId.current++, role: 'user', text }]);
+      const ctx: ToolContext = {
+        budgetType,
+        sendNotes: getSettings().sendNotes,
+        proposals: [],
+        addProposal: p => setProposals(list => [...list, p]),
+      };
+      try {
+        const result = await runTurn({
+          history,
+          question: text,
+          screen,
+          settings: getSettings(),
+          ctx,
+          onActivity: label => setActivity(label),
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setHistory(h => [...h, ...result.messages]);
+        setCostUsd(c => c + result.costUsd);
+        setItems(list => [
+          ...list,
+          {
+            id: nextId.current++,
+            role: 'assistant',
+            text: result.text || t('Done.'),
+            activities: result.activities,
+            error: result.stopped === 'error' || result.stopped === 'limit',
+            costUsd: result.costUsd,
+          },
+        ]);
+      } finally {
+        if (abort.current === controller) {
+          setBusy(false);
+          setActivity(null);
+        }
+      }
+    },
+    [budgetType, busy, history, screen, t],
+  );
+
+  const stop = useCallback(() => {
+    abort.current?.abort();
+    setBusy(false);
+    setActivity(null);
+  }, []);
+
+  const dismiss = useCallback((ids: string[]) => {
+    setProposals(list => list.filter(p => !ids.includes(p.id)));
+  }, []);
+
+  const notify = useCallback(
+    (message: string, button?: { title: string; action: () => void | Promise<void> }) =>
+      dispatch(addNotification({ notification: { type: 'message', message, ...(button ? { button } : {}) } })),
+    [dispatch],
+  );
+
+  const apply = useCallback(
+    async (ids: string[]) => {
+      const chosen = proposals.filter(p => ids.includes(p.id));
+      const applied: Applied = await applyProposals(chosen, budgetType);
+      setProposals(list => list.filter(p => !ids.includes(p.id)));
+      const message = applied.count === 1 ? t('Applied 1 change.') : t('Applied {{count}} changes.', { count: applied.count });
+      setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: message }]);
+      notify(message, {
+        title: t('Undo'),
+        action: async () => {
+          await undoApplied(applied);
+          setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: t('Undid those changes.') }]);
+          notify(t('Changes undone.'));
+        },
+      });
+      return applied.count;
+    },
+    [budgetType, notify, proposals, t],
+  );
+
+  // ---- Coming back from OpenRouter's sign-in ----
+
+  const finishing = useRef(false);
+  const onReturn = useCallback(
+    async (url: string) => {
+      const code = codeFromReturn(url);
+      if (!code || finishing.current) return;
+      finishing.current = true;
+      try {
+        await finishSignIn(code);
+        notify(t('OpenRouter is connected.'));
+      } catch (e) {
+        dispatch(addNotification({ notification: { type: 'error', message: e instanceof Error ? e.message : String(e) } }));
+      } finally {
+        finishing.current = false;
+        navigate('/preferences/assistant');
+      }
+    },
+    [dispatch, navigate, notify, t],
+  );
+  const onReturnRef = useRef(onReturn);
+  onReturnRef.current = onReturn;
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      const listener = CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        if (url.startsWith(NATIVE_CALLBACK)) void onReturnRef.current(url);
+      });
+      // A cold start on Android hands the address over only when asked.
+      void CapacitorApp.getLaunchUrl()
+        .then(launch => {
+          if (launch?.url?.startsWith(NATIVE_CALLBACK)) void onReturnRef.current(launch.url);
+        })
+        .catch(() => undefined);
+      return () => {
+        void listener.then(handle => handle.remove());
+      };
+    }
+    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('code')) {
+      const url = location.href;
+      // Drop the code from the address bar so a reload doesn't use it twice.
+      window.history.replaceState(null, '', `${location.pathname}${location.hash}`);
+      void onReturnRef.current(url);
+    }
+    return undefined;
+  }, []);
+
+  const value = useMemo<AssistantState>(
+    () => ({
+      open,
+      screen,
+      items,
+      busy,
+      activity,
+      proposals,
+      costUsd,
+      openAsk,
+      closeAsk: () => setOpen(false),
+      ask,
+      stop,
+      newChat,
+      dismiss,
+      apply,
+    }),
+    [activity, apply, ask, busy, costUsd, dismiss, items, newChat, open, openAsk, proposals, screen, stop],
+  );
+
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}

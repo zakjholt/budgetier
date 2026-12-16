@@ -115,6 +115,10 @@ All of this is in the `/data` volume, encrypted with `BUDGETIER_SECRET`:
 - `gmail.enc`: the Gmail account's address and Google's sign-in.
 - `messages.enc`: receipt emails from the last 120 days, so the app doesn't
   have to read them from Gmail again.
+- `assistant.enc`: the assistant's OpenRouter key, once someone connects it in
+  Settings → Assistant. The browser never gets the key; the app's requests to
+  OpenRouter go through the helper. This needs only `BUDGETIER_SECRET` and
+  `ACTUAL_SERVER_URL`, not the Google settings.
 
 ## When something's off
 

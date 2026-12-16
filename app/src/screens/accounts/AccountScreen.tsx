@@ -85,6 +85,7 @@ function SingleAccount({ account }: { account: AccountEntity }) {
       previewBalances={runningBalances}
       runningBalances={showBalances === 'true'}
       addQuery={`account=${account.id}`}
+      askScreen={{ kind: 'account', accountId: account.id, label: account.name }}
     />
   );
 }
@@ -190,6 +191,7 @@ function CategoryInner({ categoryId, name, month }: { categoryId: string; name: 
       previews={previewTransactions}
       showAccount
       addQuery={`category=${categoryId}`}
+      askScreen={{ kind: 'category', categoryId, month, label: `${name} · ${monthUtils.format(month, 'MMMM', locale)}` }}
     />
   );
 }

@@ -17,6 +17,7 @@ import { pushModal, replaceModal } from '@actual-app/web/src/modals/modalsSlice'
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
+import { AskButton } from '../../assistant/AskSheet';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Header, IconButton, Label, Money, Screen, cx, toneFor } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
@@ -138,6 +139,7 @@ export function AccountsScreen() {
       }
       right={
         <>
+          <AskButton screen={{ kind: 'general' }} />
           <IconButton icon="grip" label={t('Reorder accounts')} onClick={() => navigate('/reorder/accounts')} data-testid="nav-reorder-accounts" />
           <IconButton icon="plus" label={t('Add account or group')} onClick={() => dispatch(pushModal({ modal: { name: 'add-account-menu' } }))} />
         </>

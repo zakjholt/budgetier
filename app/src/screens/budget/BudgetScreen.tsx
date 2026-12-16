@@ -19,6 +19,7 @@ import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
+import { AskButton } from '../../assistant/AskSheet';
 import { Button, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 
@@ -133,7 +134,12 @@ export function BudgetScreen() {
 
   const header = (
     <Header
-      left={<IconButton icon="menu" label={t('Budget menu')} onClick={() => setBudgetMenu(true)} />}
+      left={
+        <>
+          <IconButton icon="menu" label={t('Budget menu')} onClick={() => setBudgetMenu(true)} />
+          <AskButton screen={{ kind: 'budget', month, label: monthUtils.format(month, 'MMMM yyyy', locale) }} />
+        </>
+      }
       center={
         <div className="s-monthbar">
           <IconButton icon="chevronLeft" label={t('Previous month')} disabled={!canPrev} onClick={() => setMonth(monthUtils.subMonths(month, 1))} />

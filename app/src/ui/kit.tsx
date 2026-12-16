@@ -76,14 +76,13 @@ export function Header({
   return (
     <header className="s-header">
       <div className="s-header-side">
-        {onBack ? (
+        {onBack && (
           <button type="button" className="s-back" onClick={onBack} aria-label={backLabel ?? 'Back'}>
             <Icon name="chevronLeft" size={20} />
             {backLabel && <span>{backLabel}</span>}
           </button>
-        ) : (
-          left
         )}
+        {left}
       </div>
       <div className="s-header-center">
         {center ?? (title != null && <h1 className="s-title">{title}</h1>)}
