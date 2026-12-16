@@ -8,8 +8,9 @@
 //   server, encrypted with BUDGETIER_SECRET. The browser never holds it; its
 //   requests go through the helper, signed with the Actual sign-in.
 // - Otherwise, in this browser's storage, which the settings screen says.
-import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
+import { hasSecretStore, SecretStore } from '../platform/secretStore';
 import { actualToken, detectHelper } from '../receipts/gmail';
 
 export const OPENROUTER_API = 'https://openrouter.ai/api/v1';
@@ -19,13 +20,6 @@ const BROWSER_KEY = 'budgetier.assistant.key';
 const PKCE_KEY = 'budgetier.assistant.pkce';
 /** Where OpenRouter sends the phone apps back to, through the app's URL scheme. */
 export const NATIVE_CALLBACK = 'actualbudget://openrouter-cb';
-
-type SecretStorePlugin = {
-  get(options: { key: string }): Promise<{ value?: string | null }>;
-  set(options: { key: string; value: string }): Promise<void>;
-  remove(options: { key: string }): Promise<void>;
-};
-const SecretStore = registerPlugin<SecretStorePlugin>('SecretStore');
 
 export type KeyPlace = 'device' | 'server' | 'browser';
 
@@ -55,7 +49,7 @@ let placeCache: Promise<KeyPlace> | null = null;
 
 export function keyPlace(): Promise<KeyPlace> {
   placeCache ??= (async () => {
-    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('SecretStore')) return 'device';
+    if (hasSecretStore()) return 'device';
     if (await detectHelper()) {
       try {
         const res = await helper('/status');

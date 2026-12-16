@@ -13,6 +13,8 @@
 // - It keeps the assistant's OpenRouter key (encrypted, like Gmail's sign-in)
 //   and passes the app's requests on to OpenRouter, so the browser never
 //   holds the key. Only BUDGETIER_SECRET and ACTUAL_SERVER_URL are needed.
+// - It keeps Home values' RentCast key the same way, and asks RentCast for a
+//   home's value estimate when the app sends an address.
 //
 // Written as plain TypeScript that Node runs directly (no build step).
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
@@ -48,6 +50,7 @@ type Status = { lastCheck: number | null; lastError: string | null; checking: bo
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const OPENROUTER = 'https://openrouter.ai/api/v1';
+const RENTCAST = 'https://api.rentcast.io/v1';
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 /** Emails older than this are dropped from what's kept. */
 const KEEP_DAYS = 120;
@@ -536,6 +539,50 @@ export function createHelper(config: HelperConfig) {
     return fail(404, 'Not found');
   }
 
+  // ---- Home values' RentCast key ----
+
+  type RentCastKey = { key: string; savedAt: number };
+  let rentCastKey: RentCastKey | null | undefined;
+  async function savedRentCastKey() {
+    if (rentCastKey === undefined) rentCastKey = await readSecret<RentCastKey>('rentcast.enc');
+    return rentCastKey;
+  }
+
+  async function homeValuesApi(req: IncomingMessage, res: ServerResponse, route: string) {
+    const fail = (code: number, message: string) => json(res, code, { error: { code, message } });
+    if (route === '/api/homevalues/status' && req.method === 'GET') {
+      return json(res, 200, { available: !!key && !!actualUrl, stored: !!key && !!(await savedRentCastKey()) });
+    }
+    if (!key) return fail(503, 'The server is missing BUDGETIER_SECRET (16 characters or more).');
+    if (route === '/api/homevalues/key' && req.method === 'POST') {
+      const body = await readJson(req, 10_000);
+      const value = typeof body.key === 'string' ? body.key.trim() : '';
+      if (!value || value.length > 200 || /\s/.test(value)) return fail(400, 'That doesn’t look like a RentCast API key.');
+      rentCastKey = { key: value, savedAt: Date.now() };
+      await writeSecret('rentcast.enc', rentCastKey);
+      log('RentCast key saved');
+      return json(res, 200, { stored: true });
+    }
+    if (route === '/api/homevalues/key/delete' && req.method === 'POST') {
+      rentCastKey = null;
+      await rm(file('rentcast.enc'), { force: true });
+      log('RentCast key removed');
+      return json(res, 200, { stored: false });
+    }
+    if (route === '/api/homevalues/value' && req.method === 'POST') {
+      const saved = await savedRentCastKey();
+      if (!saved) return fail(409, 'Add your RentCast API key first.');
+      const body = await readJson(req, 10_000);
+      const address = typeof body.address === 'string' ? body.address.trim() : '';
+      if (!address || address.length > 300) return fail(400, 'Enter the home’s address.');
+      const upstream = await doFetch(`${RENTCAST}/avm/value?${new URLSearchParams({ address })}`, {
+        headers: { 'X-Api-Key': saved.key, accept: 'application/json' },
+      });
+      return forward(res, upstream);
+    }
+    return fail(404, 'Not found');
+  }
+
   async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const route = url.pathname;
     // Lets the app know it is running on a server with the helper. Says nothing else.
@@ -557,6 +604,7 @@ export function createHelper(config: HelperConfig) {
     }
 
     if (route.startsWith('/api/assistant/')) return assistantApi(req, res, route);
+    if (route.startsWith('/api/homevalues/')) return homeValuesApi(req, res, route);
 
     if (route === '/api/gmail/status' && req.method === 'GET') {
       const current = await connection();

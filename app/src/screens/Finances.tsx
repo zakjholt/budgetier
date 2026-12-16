@@ -44,6 +44,9 @@ import { GoalsScreen } from '../goals/GoalsScreen';
 import { GoalLimitScreen } from '../goals/GoalLimitScreen';
 import { GoalPlanScreen } from '../goals/GoalPlanScreen';
 import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
+import { useHomeValueAutoCheck } from '../homevalues/useAutoCheck';
+import { HomeScreen } from './homevalues/HomeScreen';
+import { HomeValuesScreen } from './homevalues/HomeValuesScreen';
 
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
 import { ReorderAccountsScreen, ReorderCategoriesScreen } from './reorder/ReorderScreen';
@@ -181,6 +184,7 @@ export function Finances() {
   // into budget automations when goals are turned on; Budgetier leaves that
   // to desktop, so an older desktop or web app never loses sight of them.
   useReceiptAutoCheck();
+  useHomeValueAutoCheck();
 
   useEffect(() => {
     // Sync once the budget is open, as desktop Actual does.
@@ -228,6 +232,9 @@ export function Finances() {
             <Route path="/rules" element={<Guard><RulesScreen /></Guard>} />
             <Route path="/settings/rules" element={<Guard><RulesScreen /></Guard>} />
             <Route path="/connections" element={<Guard><ConnectionsScreen /></Guard>} />
+            <Route path="/home-values" element={<Guard><HomeValuesScreen /></Guard>} />
+            <Route path="/home-values/new" element={<Guard><HomeScreen /></Guard>} />
+            <Route path="/home-values/:accountId" element={<Guard><HomeScreen /></Guard>} />
             <Route path="/preferences" element={<Guard><SettingsScreen /></Guard>} />
             <Route path="/preferences/appearance" element={<Guard><AppearanceScreen /></Guard>} />
             <Route path="/preferences/format" element={<Guard><FormatScreen /></Guard>} />

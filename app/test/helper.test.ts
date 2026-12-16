@@ -73,6 +73,12 @@ function fakeGoogle() {
       const auth = ((init?.headers ?? {}) as Record<string, string>).authorization;
       return respond(200, { echo: url.slice('https://openrouter.ai/api/v1'.length), auth, body: init?.body ? JSON.parse(String(init.body)) : null });
     }
+    if (url.startsWith('https://api.rentcast.io/v1/avm/value?')) {
+      const key = ((init?.headers ?? {}) as Record<string, string>)['X-Api-Key'];
+      if (key !== 'rc-key') return respond(401, { message: 'Invalid API key' });
+      const address = new URL(url).searchParams.get('address');
+      return respond(200, { price: 412000, priceRangeLow: 380000, priceRangeHigh: 445000, subjectProperty: { formattedAddress: address } });
+    }
     return respond(500, { error: { message: `unexpected ${url}` } });
   }) as typeof fetch;
   return { calls, messages, state, fetch: doFetch };
@@ -308,4 +314,32 @@ test('the assistant’s OpenRouter key stays on the server, encrypted, and reque
 
   expect(await (await post('/key/delete')).json()).toEqual({ stored: false });
   expect(await (await fetch(`${base}/api/assistant/status`, { headers: signedIn })).json()).toEqual({ available: true, stored: false });
+});
+
+test('Home values’ RentCast key stays on the server, encrypted, and only value estimates go through it', async () => {
+  const post = (route: string, body?: unknown, headers: Record<string, string> = signedIn) =>
+    fetch(`${base}/api/homevalues${route}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+
+  expect((await fetch(`${base}/api/homevalues/status`)).status).toBe(401);
+  expect((await post('/key', { key: 'rc-key' }, {})).status).toBe(401);
+  expect(await (await fetch(`${base}/api/homevalues/status`, { headers: signedIn })).json()).toEqual({ available: true, stored: false });
+  expect((await post('/value', { address: '1 Main St, Austin, TX 78701' })).status).toBe(409);
+
+  expect((await post('/key', { key: 'not a key' })).status).toBe(400);
+  expect(await (await post('/key', { key: 'rc-key' })).json()).toEqual({ stored: true });
+  const saved = await readFile(path.join(dir, 'data', 'rentcast.enc'));
+  expect(saved.toString('latin1')).not.toContain('rc-key');
+
+  const answer = (await (await post('/value', { address: '1 Main St, Austin, TX 78701' })).json()) as { price: number; subjectProperty: { formattedAddress: string } };
+  expect(answer.price).toBe(412000);
+  expect(answer.subjectProperty.formattedAddress).toBe('1 Main St, Austin, TX 78701');
+  expect((await post('/value', {})).status).toBe(400);
+
+  // It survives a restart, and can be removed.
+  helper.stop();
+  await close();
+  await start();
+  expect((await post('/value', { address: '1 Main St' })).status).toBe(200);
+  expect(await (await post('/key/delete')).json()).toEqual({ stored: false });
+  expect((await post('/value', { address: '1 Main St' })).status).toBe(409);
 });

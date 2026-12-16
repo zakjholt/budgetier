@@ -34,6 +34,7 @@ const paths = {
   edit: 'M4 20h4L20 8l-4-4L4 16z',
   rules: 'M4 6h10 M4 12h16 M4 18h7 M18 4v4 M16 6h4',
   payee: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 20c1-4 4-6 8-6s7 2 8 6',
+  home: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h4.5v-6h4v6h4.5V9.5',
   bank: 'M3 9l9-5 9 5 M5 9v9 M19 9v9 M9.5 9v9 M14.5 9v9 M3 20h18',
   file: 'M6 3h8l4 4v14H6z M14 3v4h4',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',

@@ -1,9 +1,9 @@
 // The More tab holds your budget's own records and what's connected to it:
-// bills, rules, payees and tags; Gmail receipts, bank sync and the assistant;
-// which budget is open and which server you're on. Choices you set once live
-// in Settings. Each thing has one home: things that already live where you
-// use them (sync, undo, reordering) are not repeated here. Rows show a count
-// when something needs you.
+// bills, rules, payees and tags; Gmail receipts, bank sync, home values and
+// the assistant; which budget is open and which server you're on. Choices you
+// set once live in Settings. Each thing has one home: things that already live
+// where you use them (sync, undo, reordering) are not repeated here. Rows show
+// a count when something needs you.
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -70,6 +70,15 @@ export function MoreScreen() {
           onClick={() => navigate('/connections')}
           chevron
           testId="nav-bank"
+        />
+        <ListRow
+          icon="home"
+          title={t('Home values')}
+          subtitle={t('Keep your home’s account at its estimated value')}
+          right={needs.homes > 0 ? <Count testId="homes-count">{needs.homes === 1 ? t('1 needs you') : t('{{count}} need you', { count: needs.homes })}</Count> : undefined}
+          onClick={() => navigate('/home-values')}
+          chevron
+          testId="nav-home-values"
         />
         <ListRow
           icon="ask"

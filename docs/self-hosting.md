@@ -119,6 +119,9 @@ All of this is in the `/data` volume, encrypted with `BUDGETIER_SECRET`:
   More → Assistant. The browser never gets the key; the app's requests to
   OpenRouter go through the helper. This needs only `BUDGETIER_SECRET` and
   `ACTUAL_SERVER_URL`, not the Google settings.
+- `rentcast.enc`: Home values' RentCast key, once someone adds it in
+  More → Home values. Like the assistant's key, the browser never gets it; the
+  app sends a home's address and the helper asks RentCast for its estimate.
 
 ## When something's off
 
