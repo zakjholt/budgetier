@@ -1,7 +1,7 @@
 // The assistant's answers are markdown; markdown.ts reads them into a tree
 // that the Ask sheet draws. These check what models actually send.
 import { stepList } from '../src/assistant/agent';
-import { parseInline, parseMarkdown, type Block, type Inline } from '../src/assistant/markdown';
+import { parseInline, parseMarkdown, type Block, type Inline } from '../src/assistant/parseMarkdown';
 
 const text = (v: string): Inline => ({ t: 'text', v });
 const strong = (...c: Inline[]): Inline => ({ t: 'strong', c });

@@ -1,8 +1,8 @@
-// Draws an assistant answer from markdown.ts's tree. Everything is React
+// Draws an assistant answer from parseMarkdown.ts's tree. Everything is React
 // text, so nothing in an answer runs as HTML; colours come from the theme.
 import { Fragment, useMemo, type ReactNode } from 'react';
 
-import { parseMarkdown, type Block, type Inline } from './markdown';
+import { parseMarkdown, type Block, type Inline } from './parseMarkdown';
 
 function inline(nodes: Inline[]): ReactNode {
   return nodes.map((n, i) => {
