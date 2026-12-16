@@ -9,7 +9,9 @@ import { Sheet } from '../ui/Sheet';
 import { Icon } from '../ui/icons';
 import { Button, Chip, IconButton, Spinner } from '../ui/kit';
 
+import { stepList } from './agent';
 import { useAssistant } from './AssistantProvider';
+import { Markdown } from './Markdown';
 import { isConnected, subscribeConnection } from './openrouter';
 import { useAssistantSettings } from './settings';
 import { skillHints, skillsFor, type Skill, type SkillHints } from './skills';
@@ -175,14 +177,19 @@ export function AskSheet() {
                 <div key={item.id} className={`s-ask-msg s-ask-${item.role}${item.error ? ' s-ask-error' : ''}`} data-testid={`ask-${item.role}`}>
                   {item.activities && item.activities.length > 0 && (
                     <div className="s-ask-steps">
-                      {item.activities.map((a, i) => (
-                        <span key={i}>
-                          <Icon name="check" size={12} /> {a}
+                      {stepList(item.activities).map(step => (
+                        <span key={step.label} data-testid="ask-step">
+                          <Icon name="check" size={12} />{' '}
+                          {step.count > 1 ? t('{{step}} ({{count}} times)', { step: step.label, count: step.count }) : step.label}
                         </span>
                       ))}
                     </div>
                   )}
-                  <div className="s-ask-text">{item.text}</div>
+                  {item.role === 'assistant' ? (
+                    <Markdown text={item.text} className="s-ask-text" testId="ask-answer" />
+                  ) : (
+                    <div className="s-ask-text">{item.text}</div>
+                  )}
                 </div>
               ))}
               {busy && (

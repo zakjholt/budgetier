@@ -23,6 +23,21 @@ export type TurnResult = {
   stopped?: 'limit' | 'steps' | 'error';
 };
 
+/**
+ * The steps to show under an answer: each one once, in the order it first
+ * happened, with how many times the model did it. Models often look the same
+ * thing up more than once (bills for 30 days, then 14).
+ */
+export function stepList(activities: string[]) {
+  const steps: Array<{ label: string; count: number }> = [];
+  for (const label of activities) {
+    const seen = steps.find(s => s.label === label);
+    if (seen) seen.count++;
+    else steps.push({ label, count: 1 });
+  }
+  return steps;
+}
+
 let lastSent: { at: number; body: unknown } | null = null;
 
 /** Exactly what was last sent to OpenRouter from this device, for the settings screen. */

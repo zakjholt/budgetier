@@ -619,6 +619,32 @@
 .s-ask-assistant { align-self: flex-start; background: var(--panel-2); color: var(--text); }
 .s-ask-error { box-shadow: inset 0 0 0 1px var(--flare); }
 .s-ask-text { white-space: pre-wrap; word-break: break-word; }
+/* Answers drawn from markdown (assistant/Markdown.tsx). Theme colours only. */
+.s-md.s-ask-text { white-space: normal; }
+.s-md > :first-child { margin-top: 0; }
+.s-md > :last-child { margin-bottom: 0; }
+.s-md p { margin: 0 0 8px; }
+.s-md strong { font-weight: 700; color: var(--text); }
+.s-md em { font-style: italic; }
+.s-md del { color: var(--dim); }
+.s-md code { padding: 1px 5px; border-radius: calc(5px * var(--round)); background: var(--panel); font-family: var(--mono); font-size: .9em; word-break: break-word; }
+.s-md pre { margin: 0 0 8px; padding: 8px 10px; overflow-x: auto; border-radius: calc(8px * var(--round)); background: var(--panel); font-size: 12px; line-height: 1.4; }
+.s-md pre code { padding: 0; background: none; white-space: pre; word-break: normal; }
+.s-md ul, .s-md ol { margin: 0 0 8px; padding-left: 20px; }
+.s-md li { margin: 3px 0; padding-left: 2px; }
+.s-md li::marker { color: var(--dim); }
+.s-md li > p { margin: 0; }
+.s-md li > ul, .s-md li > ol { margin: 3px 0 0; }
+.s-md-h { margin: 10px 0 4px; font-weight: 700; color: var(--text); }
+.s-md-h1 { font-size: 16px; }
+.s-md-h2 { font-size: 15px; }
+.s-md blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 3px solid var(--rule-strong); color: var(--text-2); }
+.s-md hr { margin: 10px 0; border: 0; border-top: 1px solid var(--rule-strong); }
+.s-md-table { margin: 0 0 8px; overflow-x: auto; }
+.s-md table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.s-md th, .s-md td { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--rule-strong); text-align: left; vertical-align: top; }
+.s-md th { color: var(--dim); font-weight: 600; }
+.s-md tr:last-child td { border-bottom: 0; }
 .s-ask-steps { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; color: var(--dim); font-size: 11px; }
 .s-ask-steps span { display: inline-flex; align-items: center; gap: 4px; }
 .s-ask-working { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 13px; }

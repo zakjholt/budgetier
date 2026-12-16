@@ -149,7 +149,22 @@ const readTools: ToolSpec[] = [
     label: args => {
       if (args.uncategorized) return 'Looked for uncategorized transactions';
       if (str(args.payee_search)) return `Searched transactions for “${str(args.payee_search)}”`;
-      return 'Looked through transactions';
+      // Say what was looked at, so two lookups don't read as the same step.
+      const where = str(args.category_id) ? ' in a category' : str(args.account_id) ? ' in an account' : '';
+      const month = str(args.month);
+      const start = str(args.start_date);
+      const end = str(args.end_date);
+      const day = (d: string) => monthUtils.format(d, 'MMM d');
+      const when = isMonth(month)
+        ? ` from ${monthName(month)}`
+        : isDate(start) && isDate(end)
+          ? ` from ${day(start)} to ${day(end)}`
+          : isDate(start)
+            ? ` since ${day(start)}`
+            : isDate(end)
+              ? ` up to ${day(end)}`
+              : '';
+      return `Looked through transactions${where}${when}`;
     },
     async run(args, ctx) {
       const look = await lookups();
@@ -204,7 +219,7 @@ const readTools: ToolSpec[] = [
       },
       required: ['start_month'],
     },
-    label: () => 'Added up spending by category',
+    label: args => (isMonth(str(args.start_month)) ? `Added up spending by category since ${monthName(str(args.start_month)!)}` : 'Added up spending by category'),
     async run(args) {
       const end = isMonth(str(args.end_month)) ? str(args.end_month)! : monthUtils.currentMonth();
       let start = isMonth(str(args.start_month)) ? str(args.start_month)! : monthUtils.subMonths(end, 2);
@@ -271,7 +286,7 @@ const readTools: ToolSpec[] = [
     name: 'upcoming_bills',
     description: 'Scheduled transactions (bills, paychecks) due in the next days.',
     parameters: { type: 'object', properties: { days: { type: 'number', description: 'Default 30, at most 90' } } },
-    label: () => 'Looked at upcoming bills',
+    label: args => `Looked at bills due in the next ${Math.min(Math.max(Math.round(num(args.days) ?? 30), 1), 90)} days`,
     async run(args) {
       const days = Math.min(Math.max(Math.round(num(args.days) ?? 30), 1), 90);
       const today = monthUtils.currentDay();

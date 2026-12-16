@@ -294,6 +294,47 @@ test('skills: chips start one with its steps, and the model can read one', async
   }
 });
 
+test('answers show their markdown formatted, and repeated steps show once', async () => {
+  await openAsk();
+  if (screen.queryByTestId('ask-new')) await app.user.click(screen.getByTestId('ask-new'));
+  script = [
+    () => toolCall('upcoming_bills', {}, 'b1'),
+    () => toolCall('find_transactions', { month: currentMonth() }, 't1'),
+    () => toolCall('upcoming_bills', {}, 'b2'),
+    () => toolCall('find_transactions', { month: currentMonth() }, 't2'),
+    () =>
+      answer(
+        [
+          'Watch these for the rest of the month:',
+          '- **Groceries** is *already* over.',
+          '- **Dining out** has [little left](https://example.com).',
+          '',
+          '<b>Bills</b> still to come: **$120.00**',
+        ].join('\n'),
+      ),
+  ];
+  await ask('What should I be careful **with**?');
+  const answered = await screen.findByTestId('ask-answer', {}, T);
+  // The bold and the list are drawn, not shown as asterisks and dashes.
+  expect(answered.textContent).not.toMatch(/\*\*|^- /m);
+  expect([...answered.querySelectorAll('strong')].map(b => b.textContent)).toEqual(['Groceries', 'Dining out', '$120.00']);
+  expect(answered.querySelector('em')?.textContent).toBe('already');
+  expect([...answered.querySelectorAll('ul > li')].map(li => li.textContent)).toEqual(['Groceries is already over.', 'Dining out has little left.']);
+  // No links to tap and no HTML from the model.
+  expect(answered.querySelector('a')).toBeNull();
+  expect(answered.querySelector('b')).toBeNull();
+  expect(answered.textContent).toContain('<b>Bills</b> still to come');
+  // The person's own question stays exactly as they typed it.
+  expect(screen.getAllByTestId('ask-user').at(-1)!.textContent).toBe('What should I be careful **with**?');
+  // Two lookups of each kind show as one step each, with a count.
+  const steps = screen.getAllByTestId('ask-step').map(s => s.textContent?.trim());
+  expect(steps).toEqual([
+    'Looked at bills due in the next 30 days (2 times)',
+    expect.stringMatching(/^Looked through transactions from \w+ \d{4} \(2 times\)$/),
+  ]);
+  await closeAsk();
+});
+
 test('a question stops at the step limit', async () => {
   updateSettings({ maxSteps: 4 });
   await openAsk();
