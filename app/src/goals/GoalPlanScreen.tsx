@@ -85,7 +85,7 @@ export function GoalPlanScreen() {
             how: methodText(limitInfo.settings.method),
           });
 
-  const priorityLabel = (p: number) => (p === 0 ? t('No priority · always filled, even past the limit') : t('Priority {{n}}', { n: p }));
+  const priorityLabel = (p: number) => (p === 0 ? t('Top priority · always filled, even past the limit') : t('Priority {{n}}', { n: p }));
   // Sections of the list, each its own drag list. A goal dragged into another
   // section takes that section's priority. The limit line can split a section.
   const segments: Segment[] = [];

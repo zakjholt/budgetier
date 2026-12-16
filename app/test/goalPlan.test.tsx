@@ -50,7 +50,8 @@ test('the goals screen lines goals up against the monthly limit', async () => {
   expect(screen.getAllByTestId('goal-plan-row').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   expect(screen.queryAllByTestId('goal-plan-other').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   const names = () => screen.getAllByTestId('goal-plan-row').map(r => r.textContent ?? '');
-  // No priority first, then priority 1, then 2.
+  // Top priority first, then priority 1, then 2.
+  expect(screen.getByText(/Top priority/)).toBeTruthy();
   expect(names()[0]).toContain(always.name);
   expect(names()[1]).toContain(first.name);
   expect(names()[2]).toContain(second.name);

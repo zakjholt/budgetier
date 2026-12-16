@@ -557,16 +557,16 @@ function GoalEditor({
                 className={cx('s-goal-prio-opt', form.priority === p && 's-goal-prio-on')}
                 onClick={() => set({ priority: p })}
               >
-                {p === 0 ? t('None') : p}
+                {p === 0 ? t('Top') : p}
               </button>
             ))}
           </div>
           <span className="s-hint">
             {usedPriorities.length
-              ? t('Lower numbers fill first, and goals with no number fill before all of them. Your goals use {{list}}.', {
+              ? t('Top goals fill first, even past your goal limit, then lower numbers before higher ones. Your goals use {{list}}.', {
                   list: usedPriorities.join(', '),
                 })
-              : t('Lower numbers fill first, and goals with no number fill before all of them.')}
+              : t('Top goals fill first, even past your goal limit, then lower numbers before higher ones.')}
           </span>
         </div>
       )}

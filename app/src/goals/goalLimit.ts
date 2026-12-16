@@ -97,7 +97,7 @@ export type GoalRow = {
   key: string;
   categoryId: string;
   name: string;
-  /** 0 is "no priority": Actual fills it first and never stops it at the limit. */
+  /** 0 is the top priority (a #template line with no number): Actual fills it first and never stops it at the limit. */
   priority: number;
   /** What the goals at this priority ask for this month, in cents. */
   amount: number;
