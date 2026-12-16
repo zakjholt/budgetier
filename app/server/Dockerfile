@@ -1,6 +1,8 @@
 # Budgetier's web app and Gmail helper, for your own server. Built in CI after
 # `npm run build` (app/dist); context is app/. See docs/self-hosting.md.
-FROM node:24-alpine
+# Node's official image, from Amazon's public mirror of Docker Hub's official
+# images: CI runners often hit Docker Hub's pull limits.
+FROM public.ecr.aws/docker/library/node:24-alpine
 WORKDIR /app
 COPY server/helper.ts server/main.ts ./server/
 COPY src/receipts/query.ts ./src/receipts/query.ts
