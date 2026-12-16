@@ -1,4 +1,4 @@
-// Settings › Assistant: connect OpenRouter, pick a model, and set the limits
+// More › Connections › Assistant: connect OpenRouter, pick a model, and set the limits
 // and privacy choices. Everything here is kept on this device.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -142,7 +142,7 @@ export function AssistantSettingsScreen() {
   const currentModel = models?.find(m => m.id === settings.model) ?? null;
 
   return (
-    <Screen testId="assistant-settings" header={<Header back backLabel={t('Settings')} title={t('Assistant')} />}>
+    <Screen testId="assistant-settings" header={<Header back backLabel={t('More')} title={t('Assistant')} />}>
       <Section title={t('OpenRouter')}>
         {connected === null ? (
           <Loading />

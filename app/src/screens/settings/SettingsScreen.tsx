@@ -1,14 +1,19 @@
-// One plain Settings screen: the switches people change, in everyday words,
-// with a link to Actual's full settings for everything else.
+// One plain Settings screen: choices you set once, in everyday words, split by
+// what they reach. This phone's look stays on this phone; hide amounts, number
+// format and budget type are saved in the budget, so every device that opens
+// it changes too. Each row opens that exact setting. Records you keep adding
+// to (bills, rules, payees, connections) live in More, not here.
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
+import { numberFormats } from '@actual-app/core/shared/util';
 
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
+import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useDispatch } from '@actual-app/web/src/redux';
 
 import { Header, ListRow, Screen, Section } from '../../ui/kit';
@@ -27,10 +32,17 @@ export function SettingsScreen() {
   const [budgetName] = useMetadataPref('budgetName');
   const [privacy, setPrivacy] = useSyncedPref('isPrivacyEnabled');
   const [hideFraction, setHideFraction] = useSyncedPref('hideFraction');
+  const [numberFormat] = useSyncedPref('numberFormat');
+  const [budgetType] = useSyncedPref('budgetType');
+  const [encryptKeyId] = useMetadataPref('encryptKeyId');
+  const [groupId] = useMetadataPref('groupId');
+  const serverURL = useServerURL();
   const [exporting, setExporting] = useState(false);
   const appearance = useAppearanceLabel();
   const privacyOn = String(privacy) === 'true';
   const decimalsHidden = String(hideFraction) === 'true';
+  const format = numberFormats.find(f => f.value === (numberFormat || 'comma-dot')) ?? numberFormats[0];
+  const formatLabel = decimalsHidden ? format.labelNoFraction : format.label;
 
   const onExport = async () => {
     setExporting(true);
@@ -49,7 +61,7 @@ export function SettingsScreen() {
 
   return (
     <Screen testId="settings-screen" header={<Header back backLabel={t('More')} title={t('Settings')} />}>
-      <Section title={t('Display')}>
+      <Section title={t('This phone')}>
         <ListRow
           icon="palette"
           title={t('Appearance')}
@@ -59,6 +71,10 @@ export function SettingsScreen() {
           chevron
           testId="nav-appearance"
         />
+      </Section>
+      <p className="s-hint s-settings-hint">{t('Only this phone. Anyone else using this budget keeps their own.')}</p>
+
+      <Section title={t('Everyone using this budget')}>
         <ListRow
           icon={privacyOn ? 'eyeOff' : 'eye'}
           title={t('Hide amounts')}
@@ -75,19 +91,26 @@ export function SettingsScreen() {
           onClick={() => setHideFraction(decimalsHidden ? 'false' : 'true')}
           testId="hide-fraction"
         />
-        <ListRow icon="settings" title={t('Currency and number format')} onClick={() => navigate('/settings')} chevron />
-      </Section>
-
-      <Section title={t('Assistant')}>
         <ListRow
-          icon="ask"
-          title={t('Assistant')}
-          subtitle={t('Ask about your budget with your OpenRouter account')}
-          onClick={() => navigate('/preferences/assistant')}
+          icon="settings"
+          title={t('Number and date format')}
+          subtitle={t('Separators, dates and the first day of the week')}
+          right={<span className="t-dim s-label">{formatLabel}</span>}
+          onClick={() => navigate('/preferences/format')}
           chevron
-          testId="nav-assistant"
+          testId="nav-format"
+        />
+        <ListRow
+          icon="budget"
+          title={t('Budget type')}
+          subtitle={t('Envelope or tracking')}
+          right={<span className="t-dim s-label">{budgetType === 'tracking' ? t('Tracking') : t('Envelope')}</span>}
+          onClick={() => navigate('/preferences/budget-type')}
+          chevron
+          testId="nav-budget-type"
         />
       </Section>
+      <p className="s-hint s-settings-hint">{t('Saved in the budget, so every phone and computer that opens it changes too.')}</p>
 
       <Section title={t('Safety')}>
         <ListRow
@@ -97,11 +120,28 @@ export function SettingsScreen() {
           onClick={() => void onExport()}
           testId="export-budget"
         />
-        <ListRow icon="lock" title={t('Encryption')} subtitle={t('Set or change your budget’s password')} onClick={() => navigate('/settings')} chevron />
+        {serverURL && groupId && (
+          <ListRow
+            icon="lock"
+            title={t('Encryption')}
+            subtitle={t('Set or change your budget’s password')}
+            right={<OnOff on={Boolean(encryptKeyId)} />}
+            onClick={() => navigate('/preferences/encryption')}
+            chevron
+            testId="nav-encryption"
+          />
+        )}
       </Section>
 
       <Section>
-        <ListRow icon="more" title={t('All of Actual’s settings')} onClick={() => navigate('/settings')} chevron testId="nav-actual-settings" />
+        <ListRow
+          icon="more"
+          title={t('All of Actual’s settings')}
+          subtitle={t('Language, app lock, repair and experiments')}
+          onClick={() => navigate('/settings')}
+          chevron
+          testId="nav-actual-settings"
+        />
       </Section>
     </Screen>
   );

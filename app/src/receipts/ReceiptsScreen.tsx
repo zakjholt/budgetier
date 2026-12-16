@@ -1,4 +1,4 @@
-// More → Receipts: connect Gmail, see what was matched, and link the
+// More › Receipts from Gmail: connect Gmail, see what was matched, and link the
 // receipts that couldn't be matched on their own.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -1,6 +1,9 @@
-// The More tab, grouped by job: bills and rules, connections, this budget
-// and your server. Things that already live where you use them (sync, undo,
-// adding or reordering accounts) are not repeated here.
+// The More tab holds your budget's own records and what's connected to it:
+// bills, rules, payees and tags; Gmail receipts, bank sync and the assistant;
+// which budget is open and which server you're on. Choices you set once live
+// in Settings. Each thing has one home: things that already live where you
+// use them (sync, undo, reordering) are not repeated here. Rows show a count
+// when something needs you.
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -10,7 +13,20 @@ import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { signOut } from '@actual-app/web/src/users/usersSlice';
 
+import { useConnected } from '../../assistant/AskSheet';
+import { useDeviceState } from '../../receipts/useOpenReceipts';
 import { Header, ListRow, Screen, Section } from '../../ui/kit';
+import { useNextBill } from '../bills/BillsScreen';
+
+import { useNeedsYou } from './needsYou';
+
+function Count({ children, testId }: { children: string; testId?: string }) {
+  return (
+    <span className="s-count" data-testid={testId}>
+      {children}
+    </span>
+  );
+}
 
 export function MoreScreen() {
   const { t } = useTranslation();
@@ -22,18 +38,47 @@ export function MoreScreen() {
   const serverVersion = useServerVersion();
   const multiuser = useMultiuserEnabled();
   const user = useSelector(state => state.user.data);
+  const needs = useNeedsYou();
+  const gmail = useDeviceState();
+  const assistant = useConnected();
+  const nextBill = useNextBill();
 
   return (
     <Screen testId="more" header={<Header title={t('More')} />}>
       <Section title={t('Money in and out')}>
-        <ListRow icon="calendar" title={t('Bills')} subtitle={t('What’s coming up, and repeating charges')} onClick={() => navigate('/bills')} chevron testId="nav-bills" />
+        <ListRow icon="calendar" title={t('Bills')} subtitle={nextBill ?? t('What’s coming up, and repeating charges')} onClick={() => navigate('/bills')} chevron testId="nav-bills" />
         <ListRow icon="rules" title={t('Rules')} subtitle={t('Where charges go on their own')} onClick={() => navigate('/rules')} chevron testId="nav-rules" />
         <ListRow icon="payee" title={t('Payees')} onClick={() => navigate('/payees')} chevron testId="nav-payees" />
         <ListRow icon="tag" title={t('Tags')} subtitle={t('Labels you add to transactions')} onClick={() => navigate('/tags')} chevron testId="nav-tags" />
       </Section>
 
       <Section title={t('Connections')}>
-        <ListRow icon="link" title={t('Receipts and bank sync')} subtitle={t('Gmail order emails and linked banks')} onClick={() => navigate('/connections')} chevron testId="nav-connections" />
+        <ListRow
+          icon="mail"
+          title={t('Receipts from Gmail')}
+          subtitle={gmail.connected ? (gmail.email ?? t('Connected')) : t('Match order emails to your charges')}
+          right={needs.receipts > 0 ? <Count testId="receipts-count">{t('{{count}} to match', { count: needs.receipts })}</Count> : undefined}
+          onClick={() => navigate('/receipts')}
+          chevron
+          testId="nav-receipts"
+        />
+        <ListRow
+          icon="bank"
+          title={t('Bank sync')}
+          subtitle={needs.linked === 0 ? t('Link a bank account') : needs.linked === 1 ? t('1 account linked') : t('{{count}} accounts linked', { count: needs.linked })}
+          right={needs.banks > 0 ? <Count testId="banks-count">{needs.banks === 1 ? t('1 needs you') : t('{{count}} need you', { count: needs.banks })}</Count> : undefined}
+          onClick={() => navigate('/connections')}
+          chevron
+          testId="nav-bank"
+        />
+        <ListRow
+          icon="ask"
+          title={t('Assistant')}
+          subtitle={assistant ? t('Connected to OpenRouter') : t('Ask about your budget with your OpenRouter account')}
+          onClick={() => navigate('/preferences/assistant')}
+          chevron
+          testId="nav-assistant"
+        />
       </Section>
 
       <Section title={t('This budget')}>
@@ -46,7 +91,7 @@ export function MoreScreen() {
           testId="switch-budget"
         />
         <ListRow icon="history" title={t('Recent changes')} subtitle={t('Bulk changes, what each changed, and undo')} onClick={() => navigate('/changes')} chevron testId="nav-changes" />
-        <ListRow icon="settings" title={t('Settings')} subtitle={t('Display, backups and encryption')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
+        <ListRow icon="settings" title={t('Settings')} subtitle={t('Looks, number format, budget type and backups')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
       </Section>
 
       {serverURL && (

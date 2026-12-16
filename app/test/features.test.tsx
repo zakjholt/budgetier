@@ -181,12 +181,50 @@ test('settings: appearance switches this phone to Gumdrop and back', async () =>
   expect(document.documentElement.dataset.mode).toBe('dark');
 }, 240000);
 
-test('more: connections show Gmail and bank sync together', async () => {
+test('more: connections list Gmail, bank sync and the assistant', async () => {
   const { user } = await openApp('#/more');
-  await user.click(await screen.findByTestId('nav-connections', {}, T));
+  const more = await screen.findByTestId('more', {}, T);
+  for (const id of ['nav-receipts', 'nav-bank', 'nav-assistant']) {
+    expect(within(more).getByTestId(id)).toBeInTheDocument();
+  }
+  await user.click(within(more).getByTestId('nav-bank'));
   const page = await screen.findByTestId('connections-screen', {}, T);
-  expect(page.textContent).toMatch(/Receipts from Gmail/);
+  expect(page.textContent).not.toMatch(/Gmail/);
   expect(within(page).getByTestId('nav-bank-sync')).toBeInTheDocument();
+  await openApp('#/more');
+  await user.click(await screen.findByTestId('nav-assistant', {}, T));
+  await screen.findByTestId('assistant-settings', {}, T);
+}, 240000);
+
+test('settings: format and budget type open the exact setting', async () => {
+  const { user } = await openApp('#/preferences');
+  const plain = await screen.findByTestId('settings-screen', {}, T);
+  expect(plain.textContent).toMatch(/Everyone using this budget/);
+  expect(plain.textContent).not.toMatch(/Assistant/);
+  await user.click(within(plain).getByTestId('nav-format'));
+  const format = await screen.findByTestId('format-screen', {}, T);
+  await waitFor(() => expect(format.textContent).toMatch(/Number format/), T);
+  await openApp('#/preferences');
+  await user.click(await screen.findByTestId('nav-budget-type', {}, T));
+  const type = await screen.findByTestId('budget-type-screen', {}, T);
+  await waitFor(() => expect(type.textContent).toMatch(/Switch to (tracking|envelope) budgeting/), T);
+}, 240000);
+
+test('the tab bar keeps its tab lit on screens under it', async () => {
+  const tabs = [
+    ['#/bills', 'More'],
+    ['#/preferences', 'More'],
+    ['#/dashboards', 'Reports'],
+    ['#/reorder/categories', 'Budget'],
+  ];
+  for (const [hash, tab] of tabs) {
+    await openApp(hash);
+    await waitFor(() => {
+      const lit = document.querySelectorAll('.s-tab[aria-current="page"]');
+      expect(lit).toHaveLength(1);
+      expect(lit[0].textContent).toContain(tab);
+    }, T);
+  }
 }, 240000);
 
 test('rules read as plain sentences and open Actual’s editor', async () => {
@@ -255,9 +293,13 @@ test('the budget menu holds the budget-wide actions', async () => {
   await screen.findByTestId('budget-screen', {}, T);
   await user.click(screen.getByRole('button', { name: 'Budget menu' }));
   const menu = await screen.findByTestId('budget-menu', {}, T);
-  for (const label of ['Add a category group', 'Reorder categories', 'Hide amounts', 'Switch budget', 'Settings']) {
+  for (const label of ['Add a category group', 'Reorder categories', 'Hide amounts', 'Recent changes']) {
     expect(within(menu).getByRole('button', { name: label })).toBeInTheDocument();
   }
-  await user.click(within(menu).getByRole('button', { name: 'Settings' }));
-  await screen.findByTestId('settings-screen', {}, T);
+  // Switching budgets, Settings and signing out live in More only.
+  for (const label of ['Switch budget', 'Settings', 'Sign out']) {
+    expect(within(menu).queryByRole('button', { name: label })).toBeNull();
+  }
+  await user.click(within(menu).getByRole('button', { name: 'Recent changes' }));
+  await waitFor(() => expect(window.location.hash).toBe('#/changes'), T);
 }, 240000);

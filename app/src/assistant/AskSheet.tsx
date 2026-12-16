@@ -89,7 +89,7 @@ function suggestions(screen: ScreenContext, t: (s: string) => string) {
   }
 }
 
-function useConnected() {
+export function useConnected() {
   const [connected, setConnected] = useState<boolean | null>(null);
   const version = useSyncExternalStore(subscribeConnection, () => connectionVersion, () => connectionVersion);
   useEffect(() => {

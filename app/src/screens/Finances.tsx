@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
-import { Navigate, NavLink, Route, Routes, useHref, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { Link, Navigate, Route, Routes, useHref, useLocation, useNavigate, useNavigationType } from 'react-router';
 
 import * as undo from '@actual-app/core/platform/client/undo';
 
@@ -35,6 +35,7 @@ import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
 import { AppearanceScreen } from './settings/AppearanceScreen';
 import { AssistantSettingsScreen } from './settings/AssistantSettingsScreen';
+import { BudgetTypeScreen, EncryptionScreen, FormatScreen } from './settings/BudgetFileSettings';
 import { ModelPickerScreen } from './settings/ModelPickerScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { EmailScreen } from '../receipts/EmailScreen';
@@ -51,6 +52,7 @@ import { EdgeSwipeBack } from '../ui/EdgeSwipeBack';
 
 import { CoverScreen } from './budget/CoverScreen';
 import { MoreScreen } from './more/MoreScreen';
+import { useNeedsYou } from './more/needsYou';
 import { ReportsScreen } from './reports/ReportsScreen';
 import { TransactionScreen } from './transaction/TransactionScreen';
 
@@ -63,16 +65,18 @@ function UndoUrl() {
   return null;
 }
 
+// Each tab claims the screens you reach from it, so it stays lit (and moving
+// between them slides instead of fading) while you're inside.
 const tabs: Array<{ to: string; label: string; icon: IconName; match: RegExp }> = [
-  { to: '/budget', label: 'Budget', icon: 'budget', match: /^\/(budget|categories)/ },
-  { to: '/accounts', label: 'Accounts', icon: 'accounts', match: /^\/accounts/ },
+  { to: '/budget', label: 'Budget', icon: 'budget', match: /^\/(budget|categories|goals|reorder\/categories)/ },
+  { to: '/accounts', label: 'Accounts', icon: 'accounts', match: /^\/(accounts|reorder\/accounts)/ },
   { to: '/transactions/new', label: 'Add', icon: 'plus', match: /^\/transactions\/new/ },
-  { to: '/reports', label: 'Reports', icon: 'reports', match: /^\/reports/ },
+  { to: '/reports', label: 'Reports', icon: 'reports', match: /^\/(reports|dashboards)/ },
   {
     to: '/more',
     label: 'More',
     icon: 'more',
-    match: /^\/(more|receipts|settings|rules|schedules|payees|tags|bank-sync|notifications|user-)/,
+    match: /^\/(more|bills|schedules|rules|payees|tags|connections|receipts|email|bank-sync|changes|preferences|settings|notifications|user-)/,
   },
 ];
 
@@ -80,6 +84,7 @@ export function TabBar() {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
+  const needs = useNeedsYou();
   return (
     <nav className="s-tabbar" aria-label={t('Main')}>
       {tabs.map(tab => {
@@ -108,7 +113,7 @@ export function TabBar() {
           );
         }
         return (
-          <NavLink
+          <Link
             key={tab.to}
             to={tab.to}
             className="s-tab"
@@ -117,9 +122,12 @@ export function TabBar() {
               if (!active) haptic('tick');
             }}
           >
-            <Icon name={tab.icon} size={22} />
+            <span className="s-tab-icon">
+              <Icon name={tab.icon} size={22} />
+              {tab.to === '/more' && needs.any && <span className="s-tab-dot" data-testid="more-dot" />}
+            </span>
             {t(tab.label)}
-          </NavLink>
+          </Link>
         );
       })}
     </nav>
@@ -222,6 +230,9 @@ export function Finances() {
             <Route path="/connections" element={<Guard><ConnectionsScreen /></Guard>} />
             <Route path="/preferences" element={<Guard><SettingsScreen /></Guard>} />
             <Route path="/preferences/appearance" element={<Guard><AppearanceScreen /></Guard>} />
+            <Route path="/preferences/format" element={<Guard><FormatScreen /></Guard>} />
+            <Route path="/preferences/budget-type" element={<Guard><BudgetTypeScreen /></Guard>} />
+            <Route path="/preferences/encryption" element={<Guard><EncryptionScreen /></Guard>} />
             <Route path="/preferences/assistant" element={<Guard><AssistantSettingsScreen /></Guard>} />
             <Route path="/preferences/assistant/model" element={<Guard><ModelPickerScreen /></Guard>} />
             <Route path="/assistant/review" element={<Guard><ReviewScreen /></Guard>} />

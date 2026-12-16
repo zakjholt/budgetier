@@ -65,7 +65,7 @@ Each release also has an unsigned iPhone build, `Budgetier-<version>.ipa`. Insta
 
 #### Receipts from Gmail (Android)
 
-More → Receipts and bank sync → Receipts connects Gmail, read-only, with Google's own sign-in on the phone. The app then reads order confirmations and receipts from any store (and refunds), matches each one to the transaction it paid for by amount, date and payee, and shows it on that transaction: the store, total, order number, Amazon's item category and links to the order and the email. It checks by itself when the app opens, at most every 30 minutes. Receipts it can't match are listed there to link by hand.
+More → Receipts from Gmail connects Gmail, read-only, with Google's own sign-in on the phone. The app then reads order confirmations and receipts from any store (and refunds), matches each one to the transaction it paid for by amount, date and payee, and shows it on that transaction: the store, total, order number, Amazon's item category and links to the order and the email. It checks by itself when the app opens, at most every 30 minutes. Receipts it can't match are listed there to link by hand.
 
 The Gmail access token stays on the phone and is never saved. The links are saved in the budget as notes (`receipt:<transaction id>`), so they sync, encrypted when the budget is. Amazon's emails no longer name the items (since July 2026), only a category.
 
@@ -75,13 +75,13 @@ Google only lets an app read Gmail through a sign-in registered to it, so each p
 2. In the Google Cloud console, make a project and enable the Gmail API.
 3. Under Google Auth Platform, set up the consent screen as External, add the `gmail.readonly` scope under Data access, and under Audience either add yourself as a test user or publish the app. While it is in testing, Google may ask you to connect again every 7 days; once published, Google shows an "unverified app" warning that you can continue past for your own app.
 4. Under Clients, create an OAuth client of type Android with package name `app.budgetier` and the SHA-1 from step 1.
-5. Install the release, then More → Receipts and bank sync → Receipts → Connect Gmail.
+5. Install the release, then More → Receipts from Gmail → Connect Gmail.
 
 The iPhone app doesn't have the Gmail sign-in yet. On the web, run Budgetier on your own server with its Gmail helper: it keeps the Gmail sign-in on your server, encrypted, and checks for receipts in the background. See [docs/self-hosting.md](docs/self-hosting.md).
 
 #### Assistant (OpenRouter)
 
-An Ask button on the budget, accounts, categories, transactions and reports opens a sheet that already knows what that screen shows. It uses your own [OpenRouter](https://openrouter.ai) account: Settings → Assistant → Sign in with OpenRouter (or use a code, or paste an API key), then pick a model.
+An Ask button on the budget, accounts, categories, transactions and reports opens a sheet that already knows what that screen shows. It uses your own [OpenRouter](https://openrouter.ai) account: More → Assistant → Sign in with OpenRouter (or use a code, or paste an API key), then pick a model.
 
 - It reads the budget with a few tools (a month's budget, transactions, spending by category, accounts, upcoming bills). Payees, amounts, dates and categories are sent to the model; notes only if you turn that on.
 - It can't change anything itself. Its suggestions (categorize, set or move budgeted money, add a rule) wait on a Review screen; you apply the ones you tick, and one Undo puts them all back. There are no delete tools.

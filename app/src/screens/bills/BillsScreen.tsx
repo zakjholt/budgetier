@@ -25,6 +25,27 @@ export function groupFor(nextDate: string, today: string): GroupKey {
   return 'later';
 }
 
+/** The next unpaid bill, for More's Bills row: its name, day and whether it's late. */
+export function useNextBill() {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const query = useMemo(() => getSchedulesQuery(), []);
+  const { schedules, statuses, isLoading } = useSchedules({ query });
+  const { data: payees = [] } = usePayees();
+  const today = monthUtils.currentDay();
+  return useMemo(() => {
+    if (isLoading) return null;
+    const next = schedules
+      .filter(s => !s.completed && s.next_date && statuses.get(s.id) !== 'paid' && statuses.get(s.id) !== 'completed')
+      .sort((a, b) => (a.next_date < b.next_date ? -1 : 1))[0];
+    if (!next) return null;
+    const name = next.name || payees.find(p => p.id === next._payee)?.name || t('Bill');
+    return groupFor(next.next_date, today) === 'late'
+      ? t('{{name}} is late', { name })
+      : t('Next: {{name}}, {{day}}', { name, day: monthUtils.format(next.next_date, 'EEE MMM d', locale) });
+  }, [isLoading, schedules, statuses, payees, today, locale, t]);
+}
+
 export function BillsScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();

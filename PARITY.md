@@ -34,7 +34,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [~] Notes on months, groups and categories: opens Actual's notes editor; not tested
 - [x] Categories: add, hide, show hidden (`budget.test`)
 - [~] Rename and delete categories and groups, add a group: Actual's sheets; not tested
-- [x] Drag to reorder categories (within and across groups), groups and accounts, from Settings or the budget menu (`reorder.test`)
+- [x] Drag to reorder categories (within and across groups), groups and accounts, from the budget menu and the accounts screen (`reorder.test`)
 
 ## Accounts and transactions
 - [x] Accounts list: on budget, off budget, closed, net worth (`app.flow.test`, `accounts.test`)
@@ -78,7 +78,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Export an account's transactions as CSV, as filtered or searched (`files.test`)
 
 ## Settings and phone
-- [x] Hide amounts, from Settings or the budget menu (`files.test`)
+- [x] Hide amounts, from Settings or the budget menu (one switch for everyone on the budget) (`files.test`)
 - [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; number and date format tested (`actual-pages.test`), the rest not tested. Signal's own register shows dates in fixed friendly forms
 - [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. GitHub Actions builds a signed Android APK and an unsigned iPhone `.ipa` (for SideStore) on every push; the Android app is in use on a phone. Each native feature is not covered by an automated test
 
