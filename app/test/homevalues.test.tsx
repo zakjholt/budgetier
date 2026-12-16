@@ -10,6 +10,7 @@ import { q } from '@actual-app/core/shared/query';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { AUTO_CHECKS, balanceOf, loadHome, loadUsage, needsYou, PAYEE_NAME, saveHome, USAGE_ID } from '../src/homevalues/homes';
+import { setSearchTransportForTests, toSuggestions } from '../src/homevalues/addressSearch';
 import { isConnected, resetConnectionForTests, setTransportForTests, type ApiResponse } from '../src/homevalues/rentcast';
 import { checkDueHomes } from '../src/homevalues/useAutoCheck';
 
@@ -38,6 +39,7 @@ async function homeTransactions(account: string) {
 
 beforeAll(async () => {
   resetConnectionForTests();
+  setSearchTransportForTests(async () => ({ features: [] }));
   app = await renderApp('#/');
   const files = await screen.findByTestId('budget-files', {}, T);
   await app.user.click(within(files).getByRole('button', { name: /demo/i }));
@@ -48,6 +50,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   setTransportForTests(null);
+  setSearchTransportForTests(null);
   resetConnectionForTests();
   app?.unmount();
 });
@@ -163,6 +166,45 @@ test('a change over 10% waits for an OK; a small one is left out on its own', as
   await saveHome(house, { ...(await loadHome(house))!, checkedAt: null });
   await checkDueHomes();
   expect(asked.length).toBe(before + 1);
+});
+
+const photon = (props: Array<Record<string, string>>) => ({ features: props.map(properties => ({ type: 'Feature', properties })) });
+
+test('the address box suggests US addresses while typing, and a pick fills it in', async () => {
+  const searched: string[] = [];
+  setSearchTransportForTests(async text => {
+    searched.push(text);
+    return photon([
+      { housenumber: '12', street: 'Oak Street', city: 'Austin', state: 'Texas', postcode: '78701', county: 'Travis County', country: 'United States' },
+      { housenumber: '12', street: 'Oak Street', city: 'Austin', state: 'Texas', postcode: '78701' },
+      { housenumber: '12', street: 'Oakwood Drive', town: 'Round Rock', state: 'Texas', postcode: '78664' },
+      { name: 'Oak Hill', city: 'Austin', state: 'Texas' },
+    ]);
+  });
+  const { user } = app;
+  await go('#/home-values/new');
+  await screen.findByTestId('home-setup', {}, T);
+  const box = screen.getByTestId('home-address') as HTMLInputElement;
+  await user.type(box, '12 Oak');
+  const list = await screen.findByTestId('home-address-suggestions', {}, T);
+  // Whole addresses only, written the way RentCast reads them, without repeats.
+  expect(within(list).getAllByRole('button').map(b => b.querySelector('.s-suggest-label')?.textContent)).toEqual([
+    '12 Oak Street, Austin, TX 78701',
+    '12 Oakwood Drive, Round Rock, TX 78664',
+  ]);
+  // Typing is waited out, so one search for what was typed by the pause.
+  expect(searched).toEqual(['12 Oak']);
+  await user.click(within(list).getAllByRole('button')[1]);
+  expect(box.value).toBe('12 Oakwood Drive, Round Rock, TX 78664');
+  expect(screen.queryByTestId('home-address-suggestions')).toBeNull();
+  await new Promise(r => setTimeout(r, 400));
+  expect(searched).toEqual(['12 Oak']);
+  setSearchTransportForTests(async () => ({ features: [] }));
+
+  expect(toSuggestions(null)).toEqual([]);
+  expect(toSuggestions(photon([{ housenumber: '5', street: 'Elm St', city: 'Reno', state: 'Nevada', postcode: '89501;89502' }]))[0].label).toBe(
+    '5 Elm St, Reno, NV 89501',
+  );
 });
 
 test('a home kept by hand: your share of the value typed in, and a reminder after 3 months', async () => {

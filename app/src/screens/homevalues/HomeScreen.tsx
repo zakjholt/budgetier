@@ -30,6 +30,7 @@ import type { Estimate } from '../../homevalues/rentcast';
 import { useHomes } from '../../homevalues/useHomes';
 import { Banner, Button, Field, Header, Input, ListRow, Loading, Money, Screen, Section, Segmented, Select } from '../../ui/kit';
 
+import { AddressInput } from './AddressInput';
 import { shortDate, useRentCast } from './HomeValuesScreen';
 
 const NEW = '__new__';
@@ -100,9 +101,15 @@ function Settings({
           { value: 'manual', label: t('By hand') },
         ]}
       />
-      <Field label={t('Address')} hint={source === 'rentcast' ? t('Street, city, state and ZIP. Only this is sent to RentCast.') : t('For your own reference.')}>
-        <Input value={address} onChange={e => setAddress(e.target.value)} placeholder="123 Main St, Austin, TX 78701" autoComplete="off" data-testid="home-address" />
-      </Field>
+      <AddressInput
+        value={address}
+        onChange={setAddress}
+        hint={
+          source === 'rentcast'
+            ? t('Pick a suggestion from OpenStreetMap, or type street, city, state and ZIP. Only the address is sent to RentCast.')
+            : t('For your own reference.')
+        }
+      />
       <Field label={t('Your share, in percent')} hint={t('Less than 100 if you own part of it.')}>
         <Input value={share} onChange={e => setShare(e.target.value)} inputMode="decimal" data-testid="home-share" />
       </Field>

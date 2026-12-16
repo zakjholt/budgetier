@@ -97,6 +97,7 @@ More → Home values keeps an off-budget account at its home's estimated value. 
 - A change of more than 10% waits on the home's screen until you use it or keep the balance. On its own, a change under $100 is left out.
 - It uses your own RentCast API key (the free plan includes 50 checks a month, then RentCast charges for each). Checks on their own stop at 45 a month, counted across devices. Only the address is sent.
 - A home can also be kept by hand: type its value, and More shows a reminder after 3 months.
+- The address box suggests US addresses while you type, from [Photon](https://photon.komoot.io), a free OpenStreetMap search. What you type there is sent to Photon.
 - What's tracked is saved in the budget as notes, so every device sees it and only one checks each month. The key is kept like the assistant's: Keychain or Android Keystore, your Budgetier server's helper on the web, otherwise the browser's storage.
 
 `vendor/actual` is a pinned checkout of Actual. This app is linked into it as `packages/signal`, so it is built with Actual's own toolchain and can use its engine and data layer directly. To move to a newer Actual, change `ACTUAL_COMMIT` and run `YARN_ENABLE_IMMUTABLE_INSTALLS=false npm run setup`, then `npm run lock`.
