@@ -19,6 +19,7 @@ import { applyProposals, undoApplied, type Applied } from './apply';
 import { codeFromReturn, finishSignIn, NATIVE_CALLBACK, takeReturnedUrl } from './openrouter';
 import { getSettings } from './settings';
 import type { BudgetType, Proposal, ScreenContext, ToolContext } from './tools';
+import { skillById } from './skills';
 
 export type ChatItem = { id: number; role: 'user' | 'assistant'; text: string; activities?: string[]; error?: boolean; costUsd?: number };
 
@@ -32,7 +33,9 @@ type AssistantState = {
   costUsd: number;
   openAsk(screen: ScreenContext): void;
   closeAsk(): void;
-  ask(question: string): Promise<void>;
+  /** Asks a question; with a skill id, the skill's steps go along with it. */
+  ask(question: string, skillId?: string): Promise<void>;
+  budgetType: BudgetType;
   stop(): void;
   newChat(): void;
   dismiss(ids: string[]): void;
@@ -86,7 +89,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   );
 
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, skillId?: string) => {
       const text = question.trim();
       if (!text || busy) return;
       const controller = new AbortController();
@@ -106,6 +109,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           screen,
           settings: getSettings(),
           ctx,
+          skill: skillId ? skillById(skillId) : undefined,
           onActivity: label => setActivity(label),
           signal: controller.signal,
         });
@@ -234,12 +238,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       openAsk,
       closeAsk: () => setOpen(false),
       ask,
+      budgetType,
       stop,
       newChat,
       dismiss,
       apply,
     }),
-    [activity, apply, ask, busy, costUsd, dismiss, items, newChat, open, openAsk, proposals, screen, stop],
+    [activity, apply, ask, budgetType, busy, costUsd, dismiss, items, newChat, open, openAsk, proposals, screen, stop],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

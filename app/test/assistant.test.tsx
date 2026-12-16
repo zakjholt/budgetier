@@ -221,6 +221,79 @@ test('ask from the budget, review the suggestions, apply them, then undo', async
   expect(rulesAfter.some(r => r.conditions[0]?.value === payee)).toBe(false);
 });
 
+test('skills: chips start one with its steps, and the model can read one', async () => {
+  // Five new Costco Gas charges with no category; Costco Gas went to Food before.
+  const account = ((await aqlQuery(q('accounts').filter({ name: 'Bank of America' }).select('id'))).data as Array<{ id: string }>)[0].id;
+  const fresh = Array.from({ length: 5 }, () => crypto.randomUUID());
+  await send('transactions-batch-update', {
+    added: fresh.map((id, i) => ({ id, account, payee, category: null, amount: -3000 - i, date: currentDay() })),
+  } as never);
+  try {
+    window.location.hash = '#/budget';
+    await screen.findByTestId('to-budget', {}, T);
+    // The app noticed something a skill can help with.
+    await screen.findByTestId('ask-hint', {}, T);
+    const sheet = await openAsk();
+    if (within(sheet).queryByTestId('ask-new')) await app.user.click(within(sheet).getByTestId('ask-new'));
+    const chip = await within(sheet).findByTestId('ask-skill-categorize', {}, T);
+    await waitFor(() => expect(within(sheet).getByTestId('ask-skill-categorize').textContent).toMatch(/Categorize \d+ new transactions/), T);
+    expect(within(sheet).getByTestId('ask-skill-cover-overspending')).toBeTruthy();
+    expect(within(sheet).getByTestId('ask-skill-spending-questions')).toBeTruthy();
+    expect(within(sheet).getByTestId('ask-skill-month-end')).toBeTruthy();
+
+    let system = '';
+    script = [
+      body => {
+        system = body.messages[0].content ?? '';
+        return toolCall('find_transactions', { uncategorized: true, limit: 60 });
+      },
+      body => {
+        const found = lastTool(body).transactions as Array<{ id: string; payee_id: string }>;
+        expect(found.filter(t => (fresh as string[]).includes(t.id))).toHaveLength(5);
+        return toolCall('payee_history', { payee_ids: [...new Set(found.map(t => t.payee_id))] });
+      },
+      body => {
+        const history = lastTool(body).payees as Array<{ payee_id: string; categories: Array<{ category: string; count: number }> }>;
+        const gasHistory = history.find(p => p.payee_id === payee)!;
+        expect(gasHistory.categories[0]).toMatchObject({ category: 'Food', count: 2 });
+        return toolCall('list_rules', {});
+      },
+      body => {
+        const result = lastTool(body) as { rules: unknown[]; payees_with_category_rule: Array<{ payee_id: string }> };
+        expect(Array.isArray(result.rules)).toBe(true);
+        expect(result.payees_with_category_rule.some(p => p.payee_id === payee)).toBe(false);
+        return answer('Five Costco Gas charges look like Food, as before. Nothing suggested in this test.');
+      },
+    ];
+    await app.user.click(chip);
+    await screen.findByText(/Nothing suggested in this test/, {}, T);
+    expect(system).toMatch(/Follow these steps now/);
+    expect(system).toMatch(/payee_history/);
+    expect(screen.getByText(/Looked at how payees were categorized before/)).toBeTruthy();
+    expect(screen.getByText(/Looked at rules/)).toBeTruthy();
+
+    // A typed question: the model sees the list of skills and reads one.
+    await app.user.click(screen.getByTestId('ask-new'));
+    script = [
+      body => {
+        expect(body.messages[0].content).toMatch(/- cover-overspending:/);
+        expect(body.messages[0].content).not.toMatch(/Follow these steps now/);
+        return toolCall('use_skill', { name: 'cover-overspending' });
+      },
+      body => {
+        expect(String(lastTool(body).steps)).toMatch(/propose_move_money/);
+        return answer('Nothing is overspent.');
+      },
+    ];
+    await ask('Can you fix my overspending?');
+    await screen.findByText('Nothing is overspent.', {}, T);
+    expect(screen.getByText(/Followed the steps for “Cover overspending”/)).toBeTruthy();
+    await closeAsk();
+  } finally {
+    await send('transactions-batch-update', { deleted: fresh.map(id => ({ id })) } as never);
+  }
+});
+
 test('a question stops at the step limit', async () => {
   updateSettings({ maxSteps: 4 });
   await openAsk();

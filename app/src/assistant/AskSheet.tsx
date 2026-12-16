@@ -1,6 +1,7 @@
 // The Ask sheet: opened from any screen with the Ask button, it knows what
 // that screen shows. Suggestions it makes wait for the Review screen.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -11,19 +12,64 @@ import { Button, Chip, IconButton, Spinner } from '../ui/kit';
 import { useAssistant } from './AssistantProvider';
 import { isConnected, subscribeConnection } from './openrouter';
 import { useAssistantSettings } from './settings';
-import type { ScreenContext } from './tools';
+import { skillHints, skillsFor, type Skill, type SkillHints } from './skills';
+import type { BudgetType, ScreenContext } from './tools';
+
+/**
+ * What a skill could help with on this screen (uncategorized transactions,
+ * overspending, the turn of the month). Local queries only.
+ */
+function useSkillHints(screen: ScreenContext, budgetType: BudgetType, enabled: boolean) {
+  const [hints, setHints] = useState<SkillHints>({});
+  const key = JSON.stringify(screen);
+  useEffect(() => {
+    if (!enabled) {
+      setHints({});
+      return;
+    }
+    let cancelled = false;
+    skillHints(JSON.parse(key) as ScreenContext, budgetType)
+      .then(h => !cancelled && setHints(h))
+      .catch(() => !cancelled && setHints({}));
+    return () => {
+      cancelled = true;
+    };
+  }, [key, budgetType, enabled]);
+  return hints;
+}
+
+function skillChipLabel(skill: Skill, hints: SkillHints, t: TFunction) {
+  const count = hints[skill.id]?.count;
+  switch (skill.id) {
+    case 'categorize':
+      return count ? t('Categorize {{count}} new transactions', { count }) : t('Categorize new transactions');
+    case 'cover-overspending':
+      return count ? t('Cover {{count}} overspent categories', { count }) : t('Cover overspending');
+    case 'spending-questions':
+      return t('Explain my spending');
+    case 'month-end':
+      return t('Wrap up the month');
+  }
+}
 
 /** The Ask button for a screen's header. Hidden when turned off in Settings. */
 export function AskButton({ screen }: { screen: ScreenContext }) {
   const { t } = useTranslation();
   const assistant = useAssistant();
   const settings = useAssistantSettings();
+  const connected = useConnected();
+  const hints = useSkillHints(screen, assistant?.budgetType ?? 'envelope', !!assistant && settings.showButton && connected === true && !!settings.model);
   if (!assistant || !settings.showButton) return null;
   const waiting = assistant.proposals.length;
+  const helpful = Object.keys(hints).some(id => id !== 'month-end' || screen.kind === 'budget');
   return (
     <span className="s-ask-wrap">
       <IconButton icon="ask" label={t('Ask')} onClick={() => assistant.openAsk(screen)} data-testid="ask-button" />
-      {waiting > 0 && <span className="s-ask-dot" aria-hidden />}
+      {waiting > 0 ? (
+        <span className="s-ask-dot" aria-hidden />
+      ) : (
+        helpful && <span className="s-ask-dot s-ask-dot-hint" aria-hidden data-testid="ask-hint" />
+      )}
     </span>
   );
 }
@@ -31,11 +77,11 @@ export function AskButton({ screen }: { screen: ScreenContext }) {
 function suggestions(screen: ScreenContext, t: (s: string) => string) {
   switch (screen.kind) {
     case 'budget':
-      return [t('Why am I over this month?'), t('What can I move to cover overspending?'), t('How does this month compare to last?')];
+      return [t('Why am I over this month?'), t('How does this month compare to last?')];
     case 'category':
       return [t('What did I spend on this?'), t('Is this budget realistic?'), t('Anything miscategorized here?')];
     case 'account':
-      return [t('Anything unusual here?'), t('Find uncategorized transactions'), t('What are my biggest expenses?')];
+      return [t('Anything unusual here?'), t('What are my biggest expenses?')];
     case 'transaction':
       return [t('Categorize this like similar ones'), t('Have I paid this before?')];
     default:
@@ -68,6 +114,7 @@ export function AskSheet() {
   const assistant = useAssistant();
   const settings = useAssistantSettings();
   const connected = useConnected();
+  const hints = useSkillHints(assistant?.screen ?? { kind: 'general' }, assistant?.budgetType ?? 'envelope', !!assistant?.open && connected === true);
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
 
@@ -79,10 +126,12 @@ export function AskSheet() {
   if (!assistant?.open) return null;
   const { screen, items, busy, activity, proposals } = assistant;
 
-  const send = (question: string) => {
+  const send = (question: string, skillId?: string) => {
     setText('');
-    void assistant.ask(question);
+    void assistant.ask(question, skillId);
   };
+  // Skills the app noticed work for come first.
+  const skills = skillsFor(screen).sort((a, b) => Number(!!hints[b.id]) - Number(!!hints[a.id]));
   const goTo = (path: string) => {
     assistant.closeAsk();
     navigate(path);
@@ -160,6 +209,11 @@ export function AskSheet() {
 
             {items.length === 0 && (
               <div className="s-ask-suggest">
+                {skills.map(skill => (
+                  <Chip key={skill.id} icon={skill.icon} active={!!hints[skill.id]} onClick={() => send(skillChipLabel(skill, hints, t), skill.id)}>
+                    <span data-testid={`ask-skill-${skill.id}`}>{skillChipLabel(skill, hints, t)}</span>
+                  </Chip>
+                ))}
                 {suggestions(screen, t).map(s => (
                   <Chip key={s} onClick={() => send(s)}>
                     {s}

@@ -587,6 +587,7 @@
 /* The assistant: the Ask button, its sheet, and the Review screen. */
 .s-ask-wrap { position: relative; display: inline-flex; }
 .s-ask-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); pointer-events: none; }
+.s-ask-dot-hint { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); }
 .s-ask { display: flex; flex-direction: column; gap: 10px; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); min-height: 50vh; }
 .s-ask-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .s-ask-top .s-plain-button { width: auto; }

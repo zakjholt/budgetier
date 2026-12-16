@@ -9,6 +9,8 @@ import { amountToInteger, integerToAmount, integerToCurrency } from '@actual-app
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { skillById } from './skills';
+
 export type BudgetType = 'envelope' | 'tracking';
 
 export type Proposal =
@@ -295,6 +297,121 @@ const readTools: ToolSpec[] = [
           };
         }),
       };
+    },
+  },
+  {
+    name: 'payee_history',
+    description:
+      'For each payee, how its past transactions were categorized: the categories used with how many times each, newest first by last use. Use it to suggest categories from history.',
+    parameters: {
+      type: 'object',
+      properties: {
+        payee_ids: { type: 'array', items: { type: 'string' }, description: 'Up to 60 payee ids' },
+        months: { type: 'number', description: 'How far back to look, default 12, at most 24' },
+      },
+      required: ['payee_ids'],
+    },
+    label: () => 'Looked at how payees were categorized before',
+    async run(args) {
+      const ids = [...new Set((Array.isArray(args.payee_ids) ? args.payee_ids : []).map(str).filter((v): v is string => !!v))].slice(0, 60);
+      if (!ids.length) return { error: 'Give at least one payee_id.' };
+      const months = Math.min(Math.max(Math.round(num(args.months) ?? 12), 1), 24);
+      const since = monthUtils.firstDayOfMonth(monthUtils.subMonths(monthUtils.currentMonth(), months));
+      const look = await lookups();
+      const found = await rows<{ payee: string; category: string | null; date: string }>(
+        q('transactions')
+          .filter({ payee: { $oneof: ids }, date: { $gte: since }, category: { $ne: null }, transfer_id: null })
+          .options({ splits: 'inline' })
+          .orderBy({ date: 'desc' })
+          .limit(5000)
+          .select(['payee', 'category', 'date']),
+      );
+      const byPayee = new Map<string, Map<string, { count: number; last: string }>>();
+      for (const t of found) {
+        if (!t.category) continue;
+        const cats = byPayee.get(t.payee) ?? new Map<string, { count: number; last: string }>();
+        const entry = cats.get(t.category) ?? { count: 0, last: t.date };
+        entry.count += 1;
+        if (t.date > entry.last) entry.last = t.date;
+        cats.set(t.category, entry);
+        byPayee.set(t.payee, cats);
+      }
+      return {
+        since,
+        payees: ids.map(id => {
+          const cats = [...(byPayee.get(id)?.entries() ?? [])].sort((a, b) => b[1].count - a[1].count || b[1].last.localeCompare(a[1].last));
+          return {
+            payee_id: id,
+            payee: look.payees.get(id)?.name ?? null,
+            categorized: cats.reduce((sum, [, e]) => sum + e.count, 0),
+            categories: cats.map(([cid, e]) => ({ category_id: cid, category: look.categories.get(cid)?.name ?? 'Unknown', count: e.count, last: e.last })),
+          };
+        }),
+      };
+    },
+  },
+  {
+    name: 'list_rules',
+    description:
+      'The budget’s rules (not the ones that schedules make), each as conditions and actions with names filled in, plus the payees that already have a rule setting their category.',
+    parameters: { type: 'object', properties: {} },
+    label: () => 'Looked at rules',
+    async run() {
+      const look = await lookups();
+      const rules = (await send('rules-get')) as Array<{
+        id: string; stage: string | null; conditionsOp: string;
+        conditions: Array<{ field: string; op: string; value: unknown }>;
+        actions: Array<{ field?: string; op: string; value: unknown }>;
+      }>;
+      const nameOf = (field: string | undefined, value: unknown): unknown => {
+        const one = (v: unknown) => {
+          if (typeof v !== 'string') return v;
+          if (field === 'payee') return look.payees.get(v)?.name ?? v;
+          if (field === 'category') return look.categories.get(v)?.name ?? v;
+          if (field === 'account') return look.accounts.get(v)?.name ?? v;
+          return v;
+        };
+        if (field === 'amount' && typeof value === 'number') return money(value);
+        return Array.isArray(value) ? value.map(one) : one(value);
+      };
+      const own = rules.filter(r => !r.actions.some(a => a.op === 'link-schedule'));
+      const payeesWithCategoryRule = new Set<string>();
+      for (const r of own) {
+        if (!r.actions.some(a => a.op === 'set' && a.field === 'category')) continue;
+        for (const c of r.conditions) {
+          if (c.field !== 'payee') continue;
+          if (c.op === 'is' && typeof c.value === 'string') payeesWithCategoryRule.add(c.value);
+          if (c.op === 'oneOf' && Array.isArray(c.value)) for (const v of c.value) if (typeof v === 'string') payeesWithCategoryRule.add(v);
+        }
+      }
+      return {
+        rules: own.slice(0, 200).map(r => ({
+          id: r.id,
+          match: r.conditionsOp === 'or' ? 'any' : 'all',
+          conditions: r.conditions.map(c => ({ field: c.field, op: c.op, value: nameOf(c.field, c.value) })),
+          actions: r.actions.map(a => ({ op: a.op, field: a.field, value: nameOf(a.field, a.value) })),
+        })),
+        payees_with_category_rule: [...payeesWithCategoryRule].map(id => ({ payee_id: id, payee: look.payees.get(id)?.name ?? null })),
+      };
+    },
+  },
+  {
+    name: 'use_skill',
+    description:
+      'Read the steps for one of the skills listed in your instructions, then follow them. Use it when a request matches a skill.',
+    parameters: {
+      type: 'object',
+      properties: { name: { type: 'string', description: 'The skill’s id, like categorize' } },
+      required: ['name'],
+    },
+    label: args => {
+      const skill = skillById(str(args.name) ?? '');
+      return skill ? `Followed the steps for “${skill.name}”` : 'Looked for a skill';
+    },
+    async run(args) {
+      const skill = skillById(str(args.name) ?? '');
+      if (!skill) return { error: 'No skill by that name.' };
+      return { skill: skill.id, name: skill.name, steps: skill.steps };
     },
   },
 ];
