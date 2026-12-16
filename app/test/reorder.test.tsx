@@ -55,8 +55,9 @@ test('move a category down within its group', async () => {
   const before = await categoryOrder('Usual Expenses');
   expect(before.length).toBeGreaterThan(3);
   await go('#/reorder/categories');
-  const list = await screen.findByRole('grid', { name: 'Usual Expenses categories' }, T);
-  expect(rowNames(list)).toEqual(before);
+  await screen.findByRole('grid', { name: 'Usual Expenses categories' }, T);
+  // The list can show its empty drop spot for a moment while it loads.
+  await waitFor(() => expect(rowNames(screen.getByRole('grid', { name: 'Usual Expenses categories' }))).toEqual(before), T);
   await keyboardDrag(before[0], 2);
   const expected = [before[1], before[2], before[0], ...before.slice(3)];
   await waitFor(async () => expect(await categoryOrder('Usual Expenses')).toEqual(expected), T);
