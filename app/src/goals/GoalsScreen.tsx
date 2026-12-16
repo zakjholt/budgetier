@@ -16,13 +16,8 @@ import { useNotes } from '@actual-app/web/src/hooks/useNotes';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { haptic } from '../ui/haptics';
-import {
-  GoalLinesError,
-  automationsAsNote,
-  latestAutomationsNote,
-  removeAutomationLine,
-  saveAutomations,
-} from './automationGoals';
+import { GoalLinesError, automationsAsNote, removeAutomationLine } from './automationGoals';
+import { latestGoalsNote, writeGoalsNote } from './goalStore';
 import { Icon, type IconName } from '../ui/icons';
 import { Banner, Button, Empty, Header, Input, Label, Screen, Select, cx } from '../ui/kit';
 
@@ -194,18 +189,12 @@ export function GoalsScreen() {
       return;
     }
     setError(null);
-    if (fromAutomations) {
-      try {
-        await saveAutomations(category.id, next);
-      } catch (e) {
-        if (!(e instanceof GoalLinesError)) throw e;
-        setError(t("Actual can't use this goal: {{lines}}", { lines: e.lines.join(', ') }));
-        return;
-      }
-    } else {
-      await send('notes-save', { id: category.id, note: next });
-      // Refresh what Actual has read from the notes, as desktop does before it fills.
-      await send('budget/store-note-templates');
+    try {
+      await writeGoalsNote(category.id, fromAutomations, next);
+    } catch (e) {
+      if (!(e instanceof GoalLinesError)) throw e;
+      setError(t("Actual can't use this goal: {{lines}}", { lines: e.lines.join(', ') }));
+      return;
     }
     await checkProblems(category);
     haptic('confirm');
@@ -213,9 +202,7 @@ export function GoalsScreen() {
   }
 
   async function latestNote() {
-    if (fromAutomations) return latestAutomationsNote(id);
-    const { data } = (await aqlQuery(q('notes').filter({ id }).select('note'))) as { data: Array<{ note: string | null }> };
-    return data[0]?.note ?? '';
+    return latestGoalsNote(id, fromAutomations);
   }
 
   async function save(form: GoalForm, editing?: NoteGoal) {
@@ -461,10 +448,25 @@ function PriorityPicker({ priority, used, onChange }: { priority: number; used: 
   );
 }
 
-function AmountInput({ value, onChange, label }: { value: number; onChange: (v: number | null) => void; label: string }) {
+export function AmountInput({
+  value,
+  onChange,
+  label,
+  autoFocus,
+  testId,
+}: {
+  value: number;
+  onChange: (v: number | null) => void;
+  label: string;
+  autoFocus?: boolean;
+  testId?: string;
+}) {
   const [text, setText] = useState(value > 0 ? formatAmount(value) : '');
   return (
     <Input
+      autoFocus={autoFocus}
+      data-testid={testId}
+      onFocus={autoFocus ? e => e.currentTarget.select() : undefined}
       className="s-goal-input"
       inputMode="decimal"
       aria-label={label}

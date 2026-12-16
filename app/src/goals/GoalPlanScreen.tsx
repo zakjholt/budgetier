@@ -1,25 +1,32 @@
 // Every category's goals on one screen, in the order Actual fills them, under
 // a monthly limit for goals. A line marks where a normal month's money runs
 // out, so goals that overcommit the budget show before the month does.
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import { Button as AriaButton, GridList, GridListItem, type ItemDropTarget } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
 import * as monthUtils from '@actual-app/core/shared/months';
+import { q } from '@actual-app/core/shared/query';
 
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
+import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { haptic } from '../ui/haptics';
 import { Icon } from '../ui/icons';
-import { Empty, Header, Label, Loading, Screen, cx } from '../ui/kit';
+import { Button, Empty, Header, Label, Loading, Screen, cx } from '../ui/kit';
+import { Sheet } from '../ui/Sheet';
 import { useListDnd } from '../ui/Reorderable';
 
 import { fillFromLeft, priorityChanges, splitPlan, waterline, type IncomeMethod, type WaterRow } from './goalLimit';
-import { useSentence } from './GoalsScreen';
+import { GoalLinesError } from './automationGoals';
+import type { NoteGoal } from './goalLines';
+import { goalsFromAutomations, latestGoalsNote, writeGoalsNote } from './goalStore';
+import { AmountInput, useSentence } from './GoalsScreen';
 import { setGoalPriorities } from './movePriority';
+import { noteWithAmount, quickGoal, type QuickForm } from './quickAmount';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 
 export function useMethodText() {
@@ -47,6 +54,8 @@ export function GoalPlanScreen() {
   const plan = useGoalPlan(month, limitInfo.normal, sentence);
   const money = (cents: number) => format(cents, 'financial');
   const whole = (cents: number) => format(cents, 'financial-no-decimals');
+  // The row whose amount is being changed in place.
+  const [quick, setQuick] = useState<{ row: WaterRow; goal: NoteGoal & { form: QuickForm } } | null>(null);
 
   const header = <Header back backLabel={t('Back')} title={t('Goals')} />;
   if (plan.loading || limitInfo.income == null) {
@@ -62,6 +71,12 @@ export function GoalPlanScreen() {
   const line = waterline(split.main, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
   const leftover = fillFromLeft(split.leftover, limit != null ? limit - line.total : Number.MAX_SAFE_INTEGER, plan.order);
   const open = (id: string) => navigate(`/categories/${id}/goals?month=${month}`);
+  const editAmount = (row: WaterRow) => {
+    const goal = quickGoal(row.goals ?? []);
+    if (!goal) return open(row.categoryId);
+    haptic('tap');
+    setQuick({ row, goal });
+  };
   // The bar runs to whichever is bigger, the goals or the limit: green for
   // goals that fit, orange for the part past the limit, a tick at the limit.
   const scale = Math.max(line.total, limit ?? 0, 1);
@@ -204,7 +219,7 @@ export function GoalPlanScreen() {
               <Fragment key={seg.key}>
                 {seg.lineBefore && limit != null && <LimitLine limit={limit} />}
                 {seg.title && <div className="s-plan-prio">{seg.title}</div>}
-                <GoalList segment={seg} money={money} known={limit != null} onOpen={open} onMove={move} />
+                <GoalList segment={seg} money={money} known={limit != null} onOpen={open} onEditAmount={editAmount} onMove={move} />
               </Fragment>
             ))}
           </div>
@@ -237,7 +252,23 @@ export function GoalPlanScreen() {
           ))}
         </>
       )}
-      <p className="s-hint s-plan-foot">{t("Tap a goal to change it. Press and hold a goal, then drag it to where it should be filled. Goals stay as lines in each category's notes, so desktop Actual uses them too.")}</p>
+      <p className="s-hint s-plan-foot">
+        {t(
+          "Tap an amount to change it, or tap a goal for everything else about it. Press and hold a goal, then drag it to where it should be filled. Goals stay as lines in each category's notes, so desktop Actual uses them too.",
+        )}
+      </p>
+      {quick && (
+        <QuickAmountSheet
+          key={quick.row.key}
+          row={quick.row}
+          goal={quick.goal}
+          onClose={() => setQuick(null)}
+          onMore={() => {
+            setQuick(null);
+            open(quick.row.categoryId);
+          }}
+        />
+      )}
     </Screen>
   );
 }
@@ -257,12 +288,14 @@ function GoalList({
   money,
   known,
   onOpen,
+  onEditAmount,
   onMove,
 }: {
   segment: Segment;
   money: (n: number) => string;
   known: boolean;
   onOpen: (categoryId: string) => void;
+  onEditAmount: (row: WaterRow) => void;
   onMove: (rowKey: string, segment: Segment, target: ItemDropTarget) => void;
 }) {
   const { t } = useTranslation();
@@ -284,7 +317,11 @@ function GoalList({
       className="s-reorder-list"
     >
       {(row: WaterRow) =>
-        segment.kind === 'leftover' ? <LeftoverRow row={row} money={money} known={known} /> : <PlanRow row={row} money={money} />
+        segment.kind === 'leftover' ? (
+          <LeftoverRow row={row} money={money} known={known} onEditAmount={onEditAmount} />
+        ) : (
+          <PlanRow row={row} money={money} onEditAmount={onEditAmount} />
+        )
       }
     </GridList>
   );
@@ -310,7 +347,27 @@ function Num({ priority }: { priority: number }) {
   );
 }
 
-function PlanRow({ row, money }: { row: WaterRow; money: (n: number) => string }) {
+/**
+ * The amount at the end of a row. When one goal line with one amount stands
+ * behind the row, tapping it changes that amount right here; otherwise it is
+ * plain text and the row opens the full editor.
+ */
+function Amount({ row, className, children, onEditAmount }: { row: WaterRow; className?: string; children: ReactNode; onEditAmount: (row: WaterRow) => void }) {
+  const { t } = useTranslation();
+  if (!quickGoal(row.goals ?? [])) return <span className={cx('s-plan-amt', className)}>{children}</span>;
+  return (
+    <AriaButton
+      className={cx('s-plan-amt', 's-plan-amt-edit', className)}
+      aria-label={t('Change the amount for {{name}}', { name: row.name })}
+      onPress={() => onEditAmount(row)}
+      data-testid="goal-plan-amount"
+    >
+      {children}
+    </AriaButton>
+  );
+}
+
+function PlanRow({ row, money, onEditAmount }: { row: WaterRow; money: (n: number) => string; onEditAmount: (row: WaterRow) => void }) {
   const { t } = useTranslation();
   const short = row.state !== 'in';
   return (
@@ -327,18 +384,28 @@ function PlanRow({ row, money }: { row: WaterRow; money: (n: number) => string }
         <span>{row.name}</span>
         {row.detail && <span className="t-dim">{row.detail}</span>}
       </span>
-      <span className={cx('s-plan-amt', short && 't-flare')}>
+      <Amount row={row} className={short ? 't-flare' : undefined} onEditAmount={onEditAmount}>
         {row.state === 'partial'
           ? t('{{got}} of {{amount}}', { got: money(row.got), amount: money(row.amount) })
           : row.state === 'out'
             ? t('0 of {{amount}}', { amount: money(row.amount) })
             : money(row.amount)}
-      </span>
+      </Amount>
     </GridListItem>
   );
 }
 
-function LeftoverRow({ row, money, known }: { row: WaterRow; money: (n: number) => string; known: boolean }) {
+function LeftoverRow({
+  row,
+  money,
+  known,
+  onEditAmount,
+}: {
+  row: WaterRow;
+  money: (n: number) => string;
+  known: boolean;
+  onEditAmount: (row: WaterRow) => void;
+}) {
   const { t } = useTranslation();
   return (
     <GridListItem id={row.key} textValue={row.name} className="s-plan-row" data-testid="goal-plan-leftover" data-state={row.state}>
@@ -354,7 +421,9 @@ function LeftoverRow({ row, money, known }: { row: WaterRow; money: (n: number) 
               : t('Gets {{got}} of the {{amount}} it needs to reach its cap', { got: money(row.got), amount: money(row.amount) })}
         </span>
       </span>
-      <span className="s-plan-amt">{money(known ? row.got : row.amount)}</span>
+      <Amount row={row} onEditAmount={onEditAmount}>
+        {money(known ? row.got : row.amount)}
+      </Amount>
     </GridListItem>
   );
 }
@@ -368,4 +437,123 @@ function LimitLine({ limit }: { limit: number }) {
       <span>{t("Goals below don't fit a normal month")}</span>
     </div>
   );
+}
+
+/**
+ * Changes one goal's amount in place: the goal reads as a sentence with the
+ * amount to type in, and saving rewrites only that goal's line, in Actual's
+ * own template language.
+ */
+function QuickAmountSheet({
+  row,
+  goal,
+  onClose,
+  onMore,
+}: {
+  row: WaterRow;
+  goal: NoteGoal & { form: QuickForm };
+  onClose: () => void;
+  onMore: () => void;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const format = useFormat();
+  const money = (n: number) => format(Math.round(n * 100), 'financial');
+  const [amount, setAmount] = useState<number | null>(goal.form.amount);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { form } = goal;
+  const valid = amount != null && amount > 0;
+  const unchanged = amount === form.amount;
+
+  const input = <AmountInput value={form.amount} label={t('Amount')} onChange={setAmount} autoFocus testId="goal-quick-input" />;
+  let sentence: ReactNode;
+  switch (form.kind) {
+    case 'monthly':
+      sentence = (
+        <>
+          {t('Set aside')} {input} {t('every month')}
+        </>
+      );
+      break;
+    case 'upTo':
+      sentence = (
+        <>
+          {t('Top it up to')} {input} {form.hold ? t('each month, keeping anything above it') : t('each month')}
+        </>
+      );
+      break;
+    case 'build':
+      sentence = (
+        <>
+          {t('Put')} {input}{' '}
+          {form.hold
+            ? t('in every month until it reaches {{target}}, keeping anything above it', { target: money(form.target) })
+            : t('in every month until it reaches {{target}}', { target: money(form.target) })}
+        </>
+      );
+      break;
+    case 'by': {
+      const when = monthUtils.format(form.month, 'MMMM yyyy', locale);
+      sentence = (
+        <>
+          {t('Save')} {input} {form.yearly ? t('by {{month}}, then again every year', { month: when }) : t('by {{month}}', { month: when })}
+        </>
+      );
+      break;
+    }
+  }
+
+  async function save(e?: FormEvent) {
+    e?.preventDefault();
+    if (!valid || busy) return;
+    if (unchanged) return onClose();
+    setBusy(true);
+    setError(null);
+    try {
+      const fromAutomations = goalsFromAutomations(await categorySettings(row.categoryId));
+      const current = await latestGoalsNote(row.categoryId, fromAutomations);
+      const next = noteWithAmount(current, goal, amount);
+      if (next == null) {
+        setError(t('This goal changed since the list was shown. Close this and try again.'));
+        return;
+      }
+      await writeGoalsNote(row.categoryId, fromAutomations, next);
+      haptic('confirm');
+      onClose();
+    } catch (err) {
+      if (!(err instanceof GoalLinesError)) throw err;
+      setError(t("Actual can't use this goal: {{lines}}", { lines: err.lines.join(', ') }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={row.name} onClose={onClose} testId="goal-quick">
+      <form className="s-goal-quick" onSubmit={e => void save(e)}>
+        <p className="s-goal-sentence">{sentence}</p>
+        {!valid && <span className="s-error">{t('Type an amount above zero.')}</span>}
+        {error && (
+          <span className="s-error" role="alert" data-testid="goal-quick-error">
+            {error}
+          </span>
+        )}
+        <Button type="submit" variant="primary" block busy={busy} disabled={!valid} data-testid="goal-quick-save">
+          {t('Save')}
+        </Button>
+        <Button variant="ghost" block onClick={onMore} data-testid="goal-quick-more">
+          {t('More options')}
+        </Button>
+      </form>
+    </Sheet>
+  );
+}
+
+/** A category's goal settings, read fresh: where its goals are kept can change on another device. */
+async function categorySettings(categoryId: string) {
+  const { data } = (await aqlQuery(q('categories').filter({ id: categoryId }).select(['template_settings']))) as {
+    data: Array<{ template_settings?: { source?: string } | string | null }>;
+  };
+  return data[0];
 }

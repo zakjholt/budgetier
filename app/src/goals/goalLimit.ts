@@ -2,6 +2,8 @@
 // and which goals a normal month reaches when Actual fills them in its own
 // order. Amounts are in cents, the way Actual keeps them.
 
+import type { NoteGoal } from './goalLines';
+
 export type IncomeMethod = 'median6' | 'avg12' | 'low3';
 
 export type LimitSettings = {
@@ -105,6 +107,8 @@ export type GoalRow = {
   detail: string;
   /** Every goal behind this row tops the balance up to a cap. */
   refill?: boolean;
+  /** The goal lines behind this row, as stored, so one can be changed in place. */
+  goals?: NoteGoal[];
 };
 
 export type WaterRow = GoalRow & {

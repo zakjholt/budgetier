@@ -14,7 +14,10 @@ import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { LIMIT_PREF, formatLimitSettings, normalIncome, parseLimitSettings, suggestedLimit, type GoalRow, type LimitSettings } from './goalLimit';
+import { automationsAsNote } from './automationGoals';
 import { noteGoals, type GoalForm } from './goalLines';
+import { goalsFromAutomations } from './goalStore';
+import { goalsAtPriority } from './quickAmount';
 
 type BudgetType = 'envelope' | 'tracking';
 
@@ -139,6 +142,15 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
         data: Array<{ id: string; note: string | null }>;
       };
       const notes = new Map(data.map(n => [n.id, n.note ?? '']));
+      // Goals kept as automations are read as the goal lines desktop Actual would write for them.
+      for (const c of categories) {
+        if (!goalsFromAutomations(c as never)) continue;
+        try {
+          notes.set(c.id, await automationsAsNote((c as { goal_def?: string | null }).goal_def));
+        } catch {
+          notes.set(c.id, '');
+        }
+      }
       if (!cancelled) setProjected({ key, byCategory, notes });
     })();
     return () => {
@@ -171,13 +183,23 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
         byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + share);
         onlyRefill.set(priorityOf(t), false);
       }
-      const forms = noteGoals(projected.notes.get(c.id) ?? '').map(g => g.form);
+      const note = projected.notes.get(c.id) ?? '';
+      const forms = noteGoals(note).map(g => g.form);
       for (const [priority, amount] of [...byPriority].sort((a, b) => a[0] - b[0])) {
         const detail = forms
           .filter(f => f.kind !== 'goal' && f.kind !== 'remainder' && ('priority' in f ? f.priority : 0) === priority)
           .map(sentence)
           .join(' · ');
-        rows.push({ key: `${c.id}:${priority}`, categoryId: c.id, name: c.name, priority, amount, detail, refill: !!onlyRefill.get(priority) });
+        rows.push({
+          key: `${c.id}:${priority}`,
+          categoryId: c.id,
+          name: c.name,
+          priority,
+          amount,
+          detail,
+          refill: !!onlyRefill.get(priority),
+          goals: goalsAtPriority(note, priority),
+        });
       }
       if (!byPriority.size) {
         const kind = all.some(t => t.type === 'remainder') ? 'remainder' : all.some(t => t.directive === 'goal') ? 'long' : 'none';

@@ -516,6 +516,13 @@
   border-radius: calc(6px * var(--round)); background: var(--panel-2); color: var(--text-2); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 .s-plan-amt { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 14px; }
 .s-plan-add { font-size: 13px; font-weight: 500; }
+.s-plan-amt-edit { background: none; border: 0; margin: -8px -8px -8px 0; padding: 8px; color: inherit; cursor: pointer;
+  text-decoration: underline dotted var(--dim); text-underline-offset: 4px; border-radius: calc(8px * var(--round)); }
+.s-plan-amt-edit:not(.t-flare) { color: var(--text); }
+.s-plan-amt-edit[data-pressed] { background: var(--panel-2); }
+.s-plan-amt-edit[data-focus-visible] { outline: 2px solid var(--link); outline-offset: -2px; }
+.s-goal-quick { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; }
+.s-goal-quick .s-goal-sentence { margin: 0 0 4px; }
 .s-plan-line { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px dashed var(--flare);
   border-top: 1px dashed var(--flare); background: var(--flare-bg); color: var(--flare); font-size: 12px; }
 .s-plan-line .s-money { font-weight: 600; }
