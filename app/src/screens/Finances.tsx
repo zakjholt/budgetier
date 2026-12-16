@@ -43,6 +43,8 @@ import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
 import { DashboardEditScreen, DashboardsScreen } from './dashboards/DashboardsScreen';
 import { ReorderAccountsScreen, ReorderCategoriesScreen } from './reorder/ReorderScreen';
 import { BudgetScreen } from './budget/BudgetScreen';
+import { EdgeSwipeBack } from '../ui/EdgeSwipeBack';
+
 import { CoverScreen } from './budget/CoverScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { ReportsScreen } from './reports/ReportsScreen';
@@ -182,6 +184,7 @@ export function Finances() {
     <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
       <MobilePageHeaderProvider>
         <UndoUrl />
+        <EdgeSwipeBack />
         <div className="s-app-body" ref={scrollableRef}>
           <div key={motion.key} className={`s-motion s-motion-${motion.motion}`}>
           <Routes>

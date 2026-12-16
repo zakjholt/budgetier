@@ -146,6 +146,45 @@ test('serves the web app with the headers Actual needs, and its own pages', asyn
   expect((await fetch(`${base}/..%2f..%2fetc%2fpasswd`)).status).toBe(404);
 });
 
+test('sends the app\'s files compressed when the browser accepts it', async () => {
+  const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
+  const { get } = await import('node:http');
+  // fetch() unpacks responses by itself, so read the raw bytes instead.
+  const raw = (route: string, accept: string) =>
+    new Promise<{ headers: Record<string, string | string[] | undefined>; body: Buffer }>((resolve, reject) => {
+      get(`${base}${route}`, { headers: { 'accept-encoding': accept } }, res => {
+        const parts: Buffer[] = [];
+        res.on('data', (c: Buffer) => parts.push(c));
+        res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(parts) }));
+      }).on('error', reject);
+    });
+  const big = 'const budget = 1;\n'.repeat(2000);
+  await writeFile(path.join(dir, 'dist', 'static', 'big-Ef56Gh78.js'), big);
+  await writeFile(path.join(dir, 'dist', 'icon.png'), Buffer.alloc(4096, 1));
+
+  const br = await raw('/static/big-Ef56Gh78.js', 'gzip, br');
+  expect(br.headers['content-encoding']).toBe('br');
+  expect(br.headers.vary).toBe('accept-encoding');
+  expect(br.headers['cross-origin-embedder-policy']).toBe('require-corp');
+  expect(br.body.length).toBeLessThan(big.length / 10);
+  expect(Number(br.headers['content-length'])).toBe(br.body.length);
+  expect(brotliDecompressSync(br.body).toString()).toBe(big);
+
+  const gz = await raw('/static/big-Ef56Gh78.js', 'gzip;q=1, br;q=0');
+  expect(gz.headers['content-encoding']).toBe('gzip');
+  expect(gunzipSync(gz.body).toString()).toBe(big);
+
+  const plain = await fetch(`${base}/static/big-Ef56Gh78.js`, { headers: { 'accept-encoding': 'identity' } });
+  expect(plain.headers.get('content-encoding')).toBeNull();
+  expect(await plain.text()).toBe(big);
+
+  // Pictures are already compressed, and tiny files aren't worth it.
+  const icon = await fetch(`${base}/icon.png`, { headers: { 'accept-encoding': 'br' } });
+  expect(icon.headers.get('content-encoding')).toBeNull();
+  const small = await fetch(`${base}/static/index-Ab12Cd34.js`, { headers: { 'accept-encoding': 'br' } });
+  expect(small.headers.get('content-encoding')).toBeNull();
+});
+
 test('only people signed in to the Actual server can use Gmail', async () => {
   expect(await (await fetch(`${base}/api/gmail/helper`)).json()).toEqual({ helper: true });
   for (const [route, method] of [

@@ -9,6 +9,7 @@ import { build, defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 
 import { forceNarrowLayout, sharedAliases } from './config/shared.mts';
+import { writeServiceWorker } from './tools/serviceWorker.ts';
 
 // The app lives in this repo's app/ folder and is linked into a pinned
 // checkout of Actual (vendor/actual/packages/signal), so it can use Actual's
@@ -55,6 +56,15 @@ async function stageBackend(mode: 'production' | 'development') {
   await cp(lootCoreOutDir, path.join(publicDir, 'kcab'), { recursive: true });
   return match[1];
 }
+
+// The web build fills in its service worker with every file it needs.
+const serviceWorker = (outDir: string): Plugin => ({
+  name: 'budgetier-service-worker',
+  apply: 'build',
+  async closeBundle() {
+    await writeServiceWorker(path.resolve(appDir, outDir));
+  },
+});
 
 const injectShims = (): Plugin[] => {
   const buildShims = path.join(desktopClientDir, 'src/build-shims.js');
@@ -125,7 +135,13 @@ export default defineConfig(async ({ command, mode }) => {
       tsconfigPaths: true,
       alias: sharedAliases,
     },
-    plugins: [forceNarrowLayout(), injectShims(), peggyLoader(), react()],
+    plugins: [
+      forceNarrowLayout(),
+      injectShims(),
+      peggyLoader(),
+      react(),
+      ...(mode === 'mobile' ? [] : [serviceWorker('dist')]),
+    ],
     test: {
       include: ['src/**/*.test.{ts,tsx}'],
       environment: 'node',

@@ -10,7 +10,7 @@
 .s-app-body { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 
 .s-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--night); }
-.s-screen-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 24px; overscroll-behavior-y: contain; }
+.s-screen-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 24px; overscroll-behavior: none; }
 .s-pull { display: flex; align-items: center; justify-content: center; overflow: hidden; transition: height .22s ease; }
 .s-pull-ring { display: inline-block; border: 2px solid var(--rule-strong); border-top-color: var(--link); border-radius: 50%; }
 
@@ -623,3 +623,12 @@
 .s-review-title { font-weight: 600; }
 .s-review-detail { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
 .s-review-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+
+/* No stretch or bounce past the ends of a list, as in the phone apps. The
+   pull-to-refresh spinner is drawn by the app, not the browser. */
+.s-sheet-body, .s-onboard, .s-actual { overscroll-behavior: none; }
+
+/* The arrow that follows a swipe in from the left edge. */
+.s-edge-back { position: fixed; left: 0; top: 50%; z-index: 60; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--panel-2); color: var(--text-2); box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; transform: translate(-40px, -50%) scale(.7); }
+.s-edge-back-ready { background: var(--accent); color: var(--on-accent); }

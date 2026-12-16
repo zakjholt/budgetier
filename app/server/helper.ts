@@ -20,6 +20,8 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
 
 import { receiptQuery } from '../src/receipts/query.ts';
 
@@ -67,6 +69,23 @@ const MIME: Record<string, string> = {
   '.ttf': 'font/ttf',
   '.map': 'application/json',
 };
+
+/** Files worth compressing: text, and the engine's WebAssembly and SQLite files. */
+const COMPRESSIBLE = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.wasm', '.txt', '.sql', '.sqlite']);
+const brotli = promisify(brotliCompress);
+const gzipped = promisify(gzip);
+
+/** Picks br, then gzip, from what the browser says it accepts. */
+export function pickEncoding(accept: string | string[] | undefined): 'br' | 'gzip' | null {
+  const listed = (Array.isArray(accept) ? accept.join(',') : (accept ?? ''))
+    .split(',')
+    .map(part => part.trim().split(';'))
+    .filter(([, q]) => !q || Number(q.trim().replace(/^q=/, '')) > 0)
+    .map(([name]) => name.trim().toLowerCase());
+  if (listed.includes('br')) return 'br';
+  if (listed.includes('gzip')) return 'gzip';
+  return null;
+}
 
 /** Actual's engine runs SQLite with shared memory, which needs these on every page. */
 const ISOLATION = {
@@ -605,15 +624,44 @@ export function createHelper(config: HelperConfig) {
     const name = path.basename(target);
     // Built files with a content hash in their name never change.
     const hashed = /[-.][A-Za-z0-9_-]{8,}\.[a-z0-9]+$/.test(name) && name !== 'index.html';
-    res.writeHead(200, {
+    const headers: Record<string, string> = {
       ...ISOLATION,
       'content-type': MIME[ext] ?? 'application/octet-stream',
-      'content-length': String(info.size),
       'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
       'x-content-type-options': 'nosniff',
-    });
+    };
+    const encoding = COMPRESSIBLE.has(ext) && info.size > 1024 ? pickEncoding(req.headers['accept-encoding']) : null;
+    if (COMPRESSIBLE.has(ext)) headers.vary = 'accept-encoding';
+    if (encoding) {
+      const body = await compressed(target, info.mtimeMs, encoding);
+      res.writeHead(200, { ...headers, 'content-encoding': encoding, 'content-length': String(body.length) });
+      return res.end(req.method === 'HEAD' ? undefined : body);
+    }
+    res.writeHead(200, { ...headers, 'content-length': String(info.size) });
     if (req.method === 'HEAD') return res.end();
     createReadStream(target).pipe(res);
+  }
+
+  // Compressed copies are made once per file and kept in memory: the web
+  // app's own files come to a few megabytes this way.
+  const packed = new Map<string, { mtime: number; body: Promise<Buffer> }>();
+  function compressed(file: string, mtime: number, encoding: 'br' | 'gzip') {
+    const key = `${encoding}:${file}`;
+    const kept = packed.get(key);
+    if (kept && kept.mtime === mtime) return kept.body;
+    const body = readFile(file).then(raw =>
+      encoding === 'br'
+        ? brotli(raw, {
+            params: {
+              [zlib.BROTLI_PARAM_QUALITY]: 9,
+              [zlib.BROTLI_PARAM_SIZE_HINT]: raw.length,
+            },
+          })
+        : gzipped(raw, { level: 9 }),
+    );
+    body.catch(() => packed.delete(key));
+    packed.set(key, { mtime, body });
+    return body;
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
