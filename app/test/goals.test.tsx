@@ -191,3 +191,76 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
     else expect(num(within(row(cat.name)).getByTestId('goal'))).toBeCloseTo(500 - budgeted, 2);
   }, T);
 }, 240000);
+
+test('goals kept as budget automations open in the same editor, and save back as automations', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const defsOf = async (id: string) => {
+    const { data } = await aqlQuery(q('categories').filter({ id }).select(['goal_def', 'template_settings']));
+    const c = (data as { goal_def: string | null; template_settings: { source?: string } | null }[])[0];
+    return { templates: JSON.parse(c.goal_def ?? '[]') as Array<Record<string, unknown>>, source: c.template_settings?.source };
+  };
+
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(7), T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
+  const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
+  const cat = cats[6];
+  await act(async () => {
+    await send('notes-save', { id: cat.id, note: 'Just a note' });
+    await send('budget/set-category-automations' as never, {
+      categoriesWithTemplates: [
+        {
+          id: cat.id,
+          templates: [
+            { type: 'simple', monthly: 300, priority: 1, directive: 'template', description: 'Weekly shop' },
+            { type: 'refill', priority: 3, directive: 'template' },
+            { type: 'limit', amount: 2000, hold: false, period: 'monthly', priority: null, directive: 'template' },
+          ],
+        },
+      ],
+      settings: { source: 'ui' },
+    } as never);
+  });
+
+  window.location.hash = `#/categories/${cat.id}/goals`;
+  const goalsScreen = await screen.findByTestId('goals-screen', {}, T);
+  const rows = await within(goalsScreen).findAllByTestId('goal-row', {}, T);
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toMatch(/300\.00/);
+  expect(rows[1].textContent).toMatch(/2,?000/);
+  expect(within(goalsScreen).queryByRole('button', { name: 'Open budget automations' })).toBeNull();
+  expect(within(goalsScreen).getByText(/saved as budget automations/)).toBeTruthy();
+
+  // Editing a goal saves the automations, keeping its description and the other goal.
+  await user.click(rows[0]);
+  const amount = await screen.findByRole('textbox', { name: 'Amount' }, T);
+  await user.clear(amount);
+  await user.type(amount, '350');
+  await user.click(screen.getByRole('button', { name: 'Save goal' }));
+  await waitFor(async () => {
+    const { templates, source } = await defsOf(cat.id);
+    expect(source).toBe('ui');
+    // Saved the way desktop Actual's automations editor keeps them.
+    expect(templates).toHaveLength(3);
+    expect(templates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'periodic', amount: 350, priority: 1, description: 'Weekly shop' }),
+        expect.objectContaining({ type: 'refill', priority: 3 }),
+        expect.objectContaining({ type: 'limit', amount: 2000 }),
+      ]),
+    );
+  }, T);
+  const { data: notes } = await aqlQuery(q('notes').filter({ id: cat.id }).select('note'));
+  expect((notes as { note: string }[])[0].note).toBe('Just a note');
+
+  // Removing it takes its description with it.
+  await waitFor(() => expect(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')[0].textContent).toMatch(/350/), T);
+  await user.click(within(screen.getByTestId('goals-screen')).getAllByTestId('goal-row')[0]);
+  await user.click(await screen.findByRole('button', { name: 'Remove goal' }, T));
+  await waitFor(async () => {
+    const { templates } = await defsOf(cat.id);
+    expect(templates.map(t => t.type).sort()).toEqual(['limit', 'refill']);
+    expect(templates.some(t => t.description)).toBe(false);
+  }, T);
+}, 240000);

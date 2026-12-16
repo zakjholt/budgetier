@@ -2,6 +2,7 @@ import { cp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { peggyLoader } from '@actual-app/vite-plugin-peggy';
 import inject from '@rollup/plugin-inject';
 import react from '@vitejs/plugin-react';
 import { build, defineConfig } from 'vite';
@@ -124,7 +125,7 @@ export default defineConfig(async ({ command, mode }) => {
       tsconfigPaths: true,
       alias: sharedAliases,
     },
-    plugins: [forceNarrowLayout(), injectShims(), react()],
+    plugins: [forceNarrowLayout(), injectShims(), peggyLoader(), react()],
     test: {
       include: ['src/**/*.test.{ts,tsx}'],
       environment: 'node',

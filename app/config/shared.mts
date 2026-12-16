@@ -19,6 +19,12 @@ export const sharedAliases: Alias[] = [
   // {{placeholders}}.
   { find: /^i18next$/, replacement: path.join(vendorDir, 'node_modules/i18next') },
   { find: /^react-i18next$/, replacement: path.join(vendorDir, 'node_modules/react-i18next') },
+  // The grammar Actual reads goal lines with. Core's package exports map
+  // server files to .ts, so the .pegjs file needs its own name.
+  {
+    find: /^#goal-template-grammar$/,
+    replacement: path.join(packagesDir, 'loot-core/src/server/budget/goal-template.pegjs'),
+  },
 ];
 
 // Signal is a phone app. Actual's components pick their narrow (phone)

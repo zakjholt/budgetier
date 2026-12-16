@@ -13,11 +13,16 @@ import type { CategoryEntity } from '@actual-app/core/types/models';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useNotes } from '@actual-app/web/src/hooks/useNotes';
-import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
-import { useDispatch } from '@actual-app/web/src/redux';
 
 import { haptic } from '../ui/haptics';
+import {
+  GoalLinesError,
+  automationsAsNote,
+  latestAutomationsNote,
+  removeAutomationLine,
+  saveAutomations,
+} from './automationGoals';
 import { Icon, type IconName } from '../ui/icons';
 import { Banner, Button, Empty, Header, Input, Label, Screen, Select, cx } from '../ui/kit';
 
@@ -119,13 +124,24 @@ export function useSentence() {
 export function GoalsScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const dispatch = useDispatch();
   const { id = '' } = useParams();
   const [params] = useSearchParams();
   const month = params.get('month') ?? monthUtils.currentMonth();
   const { data: { list = [] } = { list: [] } } = useCategories();
   const category = list.find(c => c.id === id);
-  const note = useNotes(id);
+  const fromAutomations = category?.template_settings?.source === 'ui';
+  const notesText = useNotes(id);
+  // Goals kept as budget automations are shown as goal lines too, and saved back as automations.
+  const [automationsText, setAutomationsText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fromAutomations) return;
+    let live = true;
+    void automationsAsNote(category?.goal_def).then(text => live && setAutomationsText(text));
+    return () => {
+      live = false;
+    };
+  }, [fromAutomations, category?.goal_def]);
+  const note = fromAutomations ? automationsText : notesText;
   const goals = useMemo(() => noteGoals(note ?? ''), [note]);
   const sentence = useSentence();
   const kindText = useKindText();
@@ -148,8 +164,6 @@ export function GoalsScreen() {
     return [...set].sort((a, b) => a - b);
   }, [list]);
 
-  const fromAutomations = category?.template_settings?.source === 'ui';
-
   async function checkProblems(c: CategoryEntity) {
     const result = (await send('budget/check-templates')) as { pre?: string } | null;
     const lines = (result?.pre ?? '').split('\n\n').filter(p => p.startsWith(`${c.name}: `));
@@ -159,7 +173,7 @@ export function GoalsScreen() {
   useEffect(() => {
     if (category && goals.length) void checkProblems(category);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [category?.id]);
+  }, [category?.id, goals.length > 0]);
 
   async function write(next: string | null) {
     if (!category) return;
@@ -168,15 +182,26 @@ export function GoalsScreen() {
       return;
     }
     setError(null);
-    await send('notes-save', { id: category.id, note: next });
-    // Refresh what Actual has read from the notes, as desktop does before it fills.
-    await send('budget/store-note-templates');
+    if (fromAutomations) {
+      try {
+        await saveAutomations(category.id, next);
+      } catch (e) {
+        if (!(e instanceof GoalLinesError)) throw e;
+        setError(t("Actual can't use this goal: {{lines}}", { lines: e.lines.join(', ') }));
+        return;
+      }
+    } else {
+      await send('notes-save', { id: category.id, note: next });
+      // Refresh what Actual has read from the notes, as desktop does before it fills.
+      await send('budget/store-note-templates');
+    }
     await checkProblems(category);
     haptic('confirm');
     setMode({ step: 'list' });
   }
 
   async function latestNote() {
+    if (fromAutomations) return latestAutomationsNote(id);
     const { data } = (await aqlQuery(q('notes').filter({ id }).select('note'))) as { data: Array<{ note: string | null }> };
     return data[0]?.note ?? '';
   }
@@ -188,7 +213,8 @@ export function GoalsScreen() {
   }
 
   async function remove(editing: NoteGoal) {
-    await write(removeGoalLine(await latestNote(), editing.index, editing.line));
+    const current = await latestNote();
+    await write((fromAutomations ? removeAutomationLine : removeGoalLine)(current, editing.index, editing.line));
   }
 
   const back = () => (mode.step === 'list' ? navigate(-1) : setMode(mode.step === 'edit' && !mode.editing ? { step: 'pick' } : { step: 'list' }));
@@ -211,20 +237,7 @@ export function GoalsScreen() {
 
       {mode.step === 'list' && (
         <div className="s-step-in">
-          {fromAutomations ? (
-            <div className="s-goals-pad">
-              <Banner tone="wire">
-                {t("This category's goals are kept as budget automations, so goals in its notes would be ignored.")}
-              </Banner>
-              <Button
-                block
-                onClick={() => dispatch(pushModal({ modal: { name: 'category-automations-edit', options: { categoryId: category.id, month } } } as never))}
-              >
-                {t('Open budget automations')}
-              </Button>
-            </div>
-          ) : (
-            <>
+          <>
               {problems.length > 0 && (
                 <div className="s-goals-pad">
                   <Banner tone="flare" icon="alert">
@@ -234,7 +247,7 @@ export function GoalsScreen() {
                   </Banner>
                 </div>
               )}
-              {goals.length === 0 ? (
+              {note == null ? null : goals.length === 0 ? (
                 <Empty icon="budget" title={t('No goals yet')}>
                   {t('A goal tells the budget how much this category needs, and fills it for you.')}
                 </Empty>
@@ -268,10 +281,13 @@ export function GoalsScreen() {
                   {t('Add a goal')}
                 </Button>
                 {error && <p className="s-error">{error}</p>}
-                <p className="s-hint">{t('Goals are saved as lines in this category\'s notes, so desktop Actual uses them too.')}</p>
+                <p className="s-hint">
+                  {fromAutomations
+                    ? t("This category's goals are saved as budget automations, so desktop Actual uses them too.")
+                    : t("Goals are saved as lines in this category's notes, so desktop Actual uses them too.")}
+                </p>
               </div>
             </>
-          )}
         </div>
       )}
 
