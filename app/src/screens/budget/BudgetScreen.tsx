@@ -22,6 +22,10 @@ import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/
 import { AskButton } from '../../assistant/AskSheet';
 import { Button, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
+import { ViewChips, ViewEditor, ViewPanel } from '../../views/BudgetViews';
+import { useSelectedView, useViews } from '../../views/useViews';
+import type { BudgetView } from '../../views/views';
+import { pinViewWidget } from '../../views/widgets';
 
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
@@ -112,6 +116,23 @@ export function BudgetScreen() {
   const [budgetMenu, setBudgetMenu] = useState(false);
   const [math, setMath] = useState(false);
   const openCategory = openId ? menus.categories.find(c => c.id === openId) : undefined;
+  const [views, saveViews] = useViews();
+  const [selectedId, setSelectedId] = useSelectedView();
+  const selectedView = views.find(v => v.id === selectedId) ?? null;
+  const [editing, setEditing] = useState<BudgetView | 'new' | null>(null);
+
+  const saveView = (view: BudgetView, addWidget: boolean) => {
+    const exists = views.some(v => v.id === view.id);
+    saveViews(exists ? views.map(v => (v.id === view.id ? view : v)) : [...views, view]);
+    setSelectedId(view.id);
+    setEditing(null);
+    if (addWidget) void pinViewWidget(view.id);
+  };
+  const deleteView = (id: string) => {
+    saveViews(views.filter(v => v.id !== id));
+    setSelectedId(null);
+    setEditing(null);
+  };
 
   useEffect(() => {
     if (!bounds) return;
@@ -171,9 +192,33 @@ export function BudgetScreen() {
   return (
     <Screen onRefresh={syncNow} header={header} testId="budget-screen">
       <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
-        {budgetType === 'envelope' ? <EnvelopeStats onSummary={() => setMath(true)} /> : <TrackingStats onSummary={() => setMath(true)} />}
-        <NextStep month={month} budgetType={budgetType} menus={menus} />
-        <BudgetTable month={month} budgetType={budgetType} menus={menus} onOpen={(c: CategoryEntity) => setOpenId(c.id)} />
+        <ViewChips views={views} selected={selectedView?.id ?? null} onSelect={setSelectedId} onNew={() => setEditing('new')} />
+        {selectedView ? (
+          <ViewPanel
+            view={selectedView}
+            month={month}
+            budgetType={budgetType}
+            categories={menus.categories}
+            onOpen={(c: CategoryEntity) => setOpenId(c.id)}
+            onEdit={() => setEditing(selectedView)}
+          />
+        ) : (
+          <>
+            {budgetType === 'envelope' ? <EnvelopeStats onSummary={() => setMath(true)} /> : <TrackingStats onSummary={() => setMath(true)} />}
+            <NextStep month={month} budgetType={budgetType} menus={menus} />
+            <BudgetTable month={month} budgetType={budgetType} menus={menus} onOpen={(c: CategoryEntity) => setOpenId(c.id)} />
+          </>
+        )}
+        {editing && (
+          <ViewEditor
+            view={editing === 'new' ? null : editing}
+            groups={menus.groups}
+            showHidden={menus.showHidden}
+            onSave={saveView}
+            onDelete={deleteView}
+            onClose={() => setEditing(null)}
+          />
+        )}
         {openCategory && (
           <CategorySheet
             key={openCategory.id}
@@ -186,11 +231,13 @@ export function BudgetScreen() {
         )}
         {math && <BudgetMath month={month} budgetType={budgetType} onClose={() => setMath(false)} />}
         {budgetMenu && <BudgetMenuSheet showHidden={menus.showHidden} onToggleHidden={menus.toggleHidden} onAddGroup={menus.openNewGroup} onClose={() => setBudgetMenu(false)} />}
-        <div style={{ padding: 16 }}>
-          <Button variant="ghost" icon="plus" block onClick={menus.openNewGroup}>
-            {t('Add a category group')}
-          </Button>
-        </div>
+        {!selectedView && (
+          <div style={{ padding: 16 }}>
+            <Button variant="ghost" icon="plus" block onClick={menus.openNewGroup}>
+              {t('Add a category group')}
+            </Button>
+          </div>
+        )}
       </SheetNameProvider>
     </Screen>
   );

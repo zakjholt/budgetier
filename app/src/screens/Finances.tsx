@@ -27,6 +27,7 @@ import type { IconName } from '../ui/icons';
 import { AccountScreen } from './accounts/AccountScreen';
 import { AccountsScreen } from './accounts/AccountsScreen';
 import { ActualRoutes } from './actual/ActualRoutes';
+import { WidgetBridge, widgetsSupported } from '../views/widgets';
 import { BillsScreen } from './bills/BillsScreen';
 import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
@@ -185,6 +186,7 @@ export function Finances() {
       <MobilePageHeaderProvider>
         <UndoUrl />
         <EdgeSwipeBack />
+        {widgetsSupported() && <WidgetBridge />}
         <div className="s-app-body" ref={scrollableRef}>
           <div key={motion.key} className={`s-motion s-motion-${motion.motion}`}>
           <Routes>

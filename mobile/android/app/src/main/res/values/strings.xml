@@ -4,4 +4,20 @@
     <string name="title_activity_main">Budgetier</string>
     <string name="package_name">app.budgetier</string>
     <string name="custom_url_scheme">app.budgetier</string>
+    <!-- Home screen widget for saved budget views. -->
+    <string name="widget_label">Budget view</string>
+    <string name="widget_description">A saved budget view, with what\'s left in each category</string>
+    <string name="widget_loading">Open Budgetier to show your view</string>
+    <string name="widget_empty">Save a view on the Budget screen to show it here</string>
+    <string name="widget_removed">This view was removed. Tap to pick another.</string>
+    <string name="widget_stale">Open Budgetier to update this for the new month</string>
+    <string name="widget_updated">Updated %s</string>
+    <string name="widget_more">%d more</string>
+    <string name="widget_config_title">Budget view widget</string>
+    <string name="widget_config_pick">Show this view</string>
+    <string name="widget_config_hide">Hide amounts</string>
+    <string name="widget_config_add">Add widget</string>
+    <string name="widget_config_save">Save</string>
+    <string name="widget_config_empty">Open Budgetier and save a view on the Budget screen first. The widget can show it after that.</string>
+    <string name="widget_config_open">Open Budgetier</string>
 </resources>

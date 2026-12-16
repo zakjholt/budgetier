@@ -632,3 +632,23 @@
 .s-edge-back { position: fixed; left: 0; top: 50%; z-index: 60; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
   background: var(--panel-2); color: var(--text-2); box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; transform: translate(-40px, -50%) scale(.7); }
 .s-edge-back-ready { background: var(--accent); color: var(--on-accent); }
+
+/* Saved budget views */
+.s-view-chips { padding-top: 2px; padding-bottom: 6px; }
+.s-chip-new { color: var(--dim); border-style: dashed; }
+.s-view-note { padding: 0 16px 10px; font-size: 12px; color: var(--dim); }
+.s-view-note .s-money { color: var(--text-2); }
+.s-view-list { border-top: 1px solid var(--rule); }
+.s-view-row .s-cat-main { gap: 4px; }
+.s-view-bar { display: block; height: 4px; margin-top: 3px; border-radius: calc(2px * var(--round)); background: var(--rule); overflow: hidden; }
+.s-view-fill { display: block; height: 100%; border-radius: inherit; background: var(--volt); }
+.s-view-fill-over { background: var(--flare); }
+.s-view-unit { margin-left: 2px; font-size: 11px; color: var(--dim); }
+.s-view-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 4px; }
+.s-view-pin-note { margin: 0; padding: 4px 16px 12px; font-size: 13px; color: var(--dim); }
+.s-view-editor { display: flex; flex-direction: column; gap: 14px; }
+.s-view-pick-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; }
+.s-view-pick { display: flex; flex-direction: column; gap: 12px; }
+.s-view-pick-group { border: 1px solid var(--rule); border-radius: calc(10px * var(--round)); overflow: hidden; }
+.s-view-pick-group-name { padding: 8px 14px; font-size: 12px; color: var(--dim); background: var(--panel-2); }
+.s-view-editor-foot { display: flex; flex-direction: column; gap: 8px; padding-bottom: 8px; }

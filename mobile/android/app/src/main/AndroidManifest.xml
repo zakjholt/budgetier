@@ -51,6 +51,31 @@
 
         </activity>
 
+        <!-- Home screen widget for a saved budget view. The app writes the
+             numbers it shows; see BudgetWidgetsPlugin. -->
+        <receiver
+            android:name=".BudgetViewWidget"
+            android:label="@string/widget_label"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/budget_view_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".BudgetWidgetConfigActivity"
+            android:label="@string/widget_config_title"
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog"
+            android:excludeFromRecents="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
