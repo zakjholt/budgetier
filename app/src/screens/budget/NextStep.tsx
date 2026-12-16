@@ -15,12 +15,12 @@ import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useOverspentCategories } from '@actual-app/web/src/hooks/useOverspentCategories';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useTransactions } from '@actual-app/web/src/hooks/useTransactions';
-import { useUndo } from '@actual-app/web/src/hooks/useUndo';
 import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
 import { uncategorizedTransactions } from '@actual-app/web/src/queries';
 import { useDispatch } from '@actual-app/web/src/redux';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
+import { useChanges } from '../../changes/ChangesProvider';
 import { Button, Label, Money, cx } from '../../ui/kit';
 import { ActionSheet, Sheet, type SheetAction } from '../../ui/Sheet';
 import { CategoryPicker } from '../transaction/CategoryPicker';
@@ -90,7 +90,7 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   const dispatch = useDispatch();
   const locale = useLocale();
   const format = useFormat();
-  const { showUndoNotification } = useUndo();
+  const changes = useChanges();
   const [tools, setTools] = useState(false);
   const [assign, setAssign] = useState(false);
 
@@ -118,10 +118,13 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   });
   const openTools = () => setTools(true);
 
-  const fill = (type: 'apply-goal-template' | 'copy-last', message: string) => {
-    menus.budgetAction({ month, type });
-    showUndoNotification({ message });
-  };
+  // Every change here shows what it will do first, and is kept in Recent changes.
+  const preview = (type: string, args: Record<string, unknown> | undefined, title: string, label: string, done: string) =>
+    void changes.runBudgetAction({ month, type, args }, { title, label, done, source: 'next-step', budgetType });
+  const fill = (type: 'apply-goal-template' | 'copy-last', message: string) =>
+    type === 'copy-last'
+      ? preview(type, undefined, t("Copy last month's budget into {{month}}?", { month: name }), t("Copy last month's budget · {{month}}", { month: name }), message)
+      : preview(type, undefined, t('Fill {{month}} from your goals?', { month: name }), t('Fill from goals · {{month}}', { month: name }), message);
 
   let card: ReactNode;
   if (step === 'overbudgeted') {
@@ -260,10 +263,15 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
               variant="ghost"
               block
               data-testid="next-hold"
-              onClick={() => {
-                menus.budgetAction({ month, type: 'hold', args: { amount: toBudget } });
-                showUndoNotification({ message: t('Held {{amount}} for {{month}}.', { amount: money(toBudget), month: nextName }) });
-              }}
+              onClick={() =>
+                preview(
+                  'hold',
+                  { amount: toBudget },
+                  t('Hold {{amount}} for {{month}}?', { amount: money(toBudget), month: nextName }),
+                  t('Hold for {{month}}', { month: nextName }),
+                  t('Held {{amount}} for {{month}}.', { amount: money(toBudget), month: nextName }),
+                )
+              }
             >
               {t('Hold it for {{month}}', { month: nextName })}
             </Button>
@@ -300,9 +308,14 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
           onSelect={id => {
             setAssign(false);
             if (!id) return;
-            menus.budgetAction({ month, type: 'transfer-available', args: { amount: toBudget, category: id } });
             const cat = menus.categories.find(c => c.id === id);
-            showUndoNotification({ message: t('Moved {{amount}} to {{name}}.', { amount: money(toBudget), name: cat?.name ?? '' }) });
+            preview(
+              'transfer-available',
+              { amount: toBudget, category: id },
+              t('Move {{amount}} to {{name}}?', { amount: money(toBudget), name: cat?.name ?? '' }),
+              t('Move to {{name}}', { name: cat?.name ?? '' }),
+              t('Moved {{amount}} to {{name}}.', { amount: money(toBudget), name: cat?.name ?? '' }),
+            );
           }}
         />
       )}
@@ -326,39 +339,47 @@ function MonthTools({
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
-  const { showUndoNotification } = useUndo();
+  const changes = useChanges();
   const name = monthUtils.format(month, 'MMMM', locale);
   const held = useSheetValue<'envelope-budget', 'buffered-selected'>(envelopeBudget.forNextMonth) ?? 0;
 
-  const run = (type: Parameters<Menus['budgetAction']>[0]['type'], message: string) => () => {
+  // Each tool shows its changes first. Checking goals changes nothing, so it runs straight away.
+  const run = (type: Parameters<Menus['budgetAction']>[0]['type'], message: string, label?: string, danger?: boolean) => () => {
     onClose();
-    menus.budgetAction({ month, type } as Parameters<Menus['budgetAction']>[0]);
-    showUndoNotification({ message });
+    if (type === 'check-templates') {
+      menus.budgetAction({ month, type } as Parameters<Menus['budgetAction']>[0]);
+      return;
+    }
+    const tool = label ?? message;
+    void changes.runBudgetAction(
+      { month, type },
+      { title: t('{{tool}}?', { tool }), label: t('{{tool}} · {{month}}', { tool, month: name }), done: message, source: 'month-tools', budgetType, danger },
+    );
   };
 
   const actions: SheetAction[] = [];
   if (hasGoals) {
-    actions.push({ key: 'goals', label: t('Fill from goals'), icon: 'budget', onSelect: run('apply-goal-template', t('Filled {{month}} from your goals.', { month: name })) });
+    actions.push({ key: 'goals', label: t('Fill from goals'), icon: 'budget', onSelect: run('apply-goal-template', t('Filled {{month}} from your goals.', { month: name }), t('Fill from goals')) });
     actions.push({
       key: 'overwrite',
       label: t('Refill everything from goals'),
       icon: 'repeat',
-      onSelect: run('overwrite-goal-template', t('Refilled {{month}} from your goals.', { month: name })),
+      onSelect: run('overwrite-goal-template', t('Refilled {{month}} from your goals.', { month: name }), t('Refill everything from goals')),
     });
   }
   actions.push(
-    { key: 'copy', label: t("Copy last month's budget"), icon: 'copy', onSelect: run('copy-last', t("Copied last month's budget into {{month}}.", { month: name })) },
-    { key: 'avg3', label: t('Use the 3 month average'), icon: 'calendar', onSelect: run('set-3-avg', t('Set {{month}} to the 3 month average.', { month: name })) },
-    { key: 'avg6', label: t('Use the 6 month average'), icon: 'calendar', onSelect: run('set-6-avg', t('Set {{month}} to the 6 month average.', { month: name })) },
-    { key: 'avg12', label: t('Use the 12 month average'), icon: 'calendar', onSelect: run('set-12-avg', t('Set {{month}} to the 12 month average.', { month: name })) },
-    { key: 'zero', label: t('Set every budget to zero'), icon: 'undo', danger: true, onSelect: run('set-zero', t('Set every budget in {{month}} to zero.', { month: name })) },
+    { key: 'copy', label: t("Copy last month's budget"), icon: 'copy', onSelect: run('copy-last', t("Copied last month's budget into {{month}}.", { month: name }), t("Copy last month's budget")) },
+    { key: 'avg3', label: t('Use the 3 month average'), icon: 'calendar', onSelect: run('set-3-avg', t('Set {{month}} to the 3 month average.', { month: name }), t('Use the 3 month average')) },
+    { key: 'avg6', label: t('Use the 6 month average'), icon: 'calendar', onSelect: run('set-6-avg', t('Set {{month}} to the 6 month average.', { month: name }), t('Use the 6 month average')) },
+    { key: 'avg12', label: t('Use the 12 month average'), icon: 'calendar', onSelect: run('set-12-avg', t('Set {{month}} to the 12 month average.', { month: name }), t('Use the 12 month average')) },
+    { key: 'zero', label: t('Set every budget to zero'), icon: 'undo', danger: true, onSelect: run('set-zero', t('Set every budget in {{month}} to zero.', { month: name }), t('Set every budget to zero'), true) },
   );
   if (budgetType === 'envelope' && held !== 0) {
-    actions.push({ key: 'reset-hold', label: t('Release the money held for next month'), icon: 'transfer', onSelect: run('reset-hold', t('Released the money held for next month.')) });
+    actions.push({ key: 'reset-hold', label: t('Release the money held for next month'), icon: 'transfer', onSelect: run('reset-hold', t('Released the money held for next month.'), t('Release the money held for next month')) });
   }
   if (hasGoals) {
     actions.push(
-      { key: 'cleanup', label: t('End of month cleanup'), icon: 'check', onSelect: run('cleanup-goal-template', t('Ran the end of month cleanup for {{month}}.', { month: name })) },
+      { key: 'cleanup', label: t('End of month cleanup'), icon: 'check', onSelect: run('cleanup-goal-template', t('Ran the end of month cleanup for {{month}}.', { month: name }), t('End of month cleanup')) },
       { key: 'check', label: t('Check goals for problems'), icon: 'alert', onSelect: run('check-templates', t('Checked your goals.')) },
     );
   }

@@ -78,6 +78,9 @@ async function monthTools(label: RegExp | string) {
   const sheet = await screen.findByTestId('month-tools-sheet', {}, T);
   await app.user.click(within(sheet).getByRole('button', { name: label }));
   await waitFor(() => expect(screen.queryByTestId('month-tools-sheet')).toBeNull(), T);
+  // Each tool shows its changes first.
+  await app.user.click(within(await screen.findByTestId('preview-sheet', {}, T)).getByTestId('preview-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('preview-sheet')).toBeNull(), T);
 }
 
 test('month tools: set budgets to zero, then to the 3-month average', async () => {

@@ -18,6 +18,21 @@ git -C "$VENDOR" checkout -q -- yarn.lock 2>/dev/null || true
 git -C "$VENDOR" fetch --depth 1 origin "$COMMIT" 2>/dev/null || true
 git -C "$VENDOR" checkout -q "$COMMIT"
 
+# Small changes to Actual that the app needs (see patches/actual/README.md).
+# Put the patched files back first, so running setup again (or a cached
+# vendor folder in CI) applies them cleanly.
+for patch in "$ROOT"/patches/actual/*.patch; do
+  [ -e "$patch" ] || continue
+  git -C "$VENDOR" apply --numstat "$patch" | cut -f3 | while read -r file; do
+    if git -C "$VENDOR" cat-file -e "HEAD:$file" 2>/dev/null; then
+      git -C "$VENDOR" checkout -q -- "$file"
+    else
+      rm -f "${VENDOR:?}/${file:?}"
+    fi
+  done
+  git -C "$VENDOR" apply "$patch"
+done
+
 ln -sfn "../../../app" "$VENDOR/packages/signal"
 # Keep the link out of Actual's git status: lage hashes untracked files and
 # fails on a symlinked folder.

@@ -45,6 +45,7 @@ export function MoreScreen() {
           onClick={() => void dispatch(closeBudget())}
           testId="switch-budget"
         />
+        <ListRow icon="history" title={t('Recent changes')} subtitle={t('Bulk changes, what each changed, and undo')} onClick={() => navigate('/changes')} chevron testId="nav-changes" />
         <ListRow icon="settings" title={t('Settings')} subtitle={t('Display, backups and encryption')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
       </Section>
 

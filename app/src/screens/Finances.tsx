@@ -27,6 +27,8 @@ import type { IconName } from '../ui/icons';
 import { AccountScreen } from './accounts/AccountScreen';
 import { AccountsScreen } from './accounts/AccountsScreen';
 import { ActualRoutes } from './actual/ActualRoutes';
+import { ChangeEntryScreen, RecentChangesScreen } from './changes/RecentChangesScreen';
+import { ChangesProvider } from '../changes/ChangesProvider';
 import { WidgetBridge, widgetsSupported } from '../views/widgets';
 import { BillsScreen } from './bills/BillsScreen';
 import { ConnectionsScreen } from './connections/ConnectionsScreen';
@@ -183,6 +185,7 @@ export function Finances() {
 
   return (
     <AssistantProvider>
+    <ChangesProvider>
     <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
       <MobilePageHeaderProvider>
         <UndoUrl />
@@ -203,6 +206,8 @@ export function Finances() {
             <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
             <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
             <Route path="/more" element={<Guard><MoreScreen /></Guard>} />
+            <Route path="/changes" element={<Guard><RecentChangesScreen /></Guard>} />
+            <Route path="/changes/:id" element={<Guard><ChangeEntryScreen /></Guard>} />
             <Route path="/reorder/categories" element={<Guard><ReorderCategoriesScreen /></Guard>} />
             <Route path="/reorder/accounts" element={<Guard><ReorderAccountsScreen /></Guard>} />
             <Route path="/dashboards" element={<Guard><DashboardsScreen /></Guard>} />
@@ -228,6 +233,7 @@ export function Finances() {
         <AskSheet />
       </MobilePageHeaderProvider>
     </ScrollProvider>
+    </ChangesProvider>
     </AssistantProvider>
   );
 }

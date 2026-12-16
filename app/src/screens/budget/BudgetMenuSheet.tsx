@@ -35,6 +35,7 @@ export function BudgetMenuSheet({
     { key: 'group', label: t('Add a category group'), icon: 'plus', onSelect: onAddGroup },
     { key: 'hidden', label: showHidden ? t('Hide hidden categories') : t('Show hidden categories'), icon: showHidden ? 'eyeOff' : 'eye', onSelect: onToggleHidden },
     { key: 'reorder', label: t('Reorder categories'), icon: 'grip', onSelect: () => navigate('/reorder/categories') },
+    { key: 'changes', label: t('Recent changes'), icon: 'history', onSelect: () => navigate('/changes') },
     { key: 'privacy', label: privacyOn ? t('Show amounts') : t('Hide amounts'), icon: privacyOn ? 'eye' : 'eyeOff', onSelect: () => setPrivacy(privacyOn ? 'false' : 'true') },
     { key: 'switch', label: t('Switch budget'), icon: 'file', onSelect: () => void dispatch(closeBudget()) },
     { key: 'settings', label: t('Settings'), icon: 'settings', onSelect: () => navigate('/preferences') },

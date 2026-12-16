@@ -17,7 +17,6 @@ import {
   useDeleteCategoryMutation,
   useSaveCategoryGroupMutation,
   useSaveCategoryMutation,
-  useSortCategoriesMutation,
 } from '@actual-app/web/src/budget';
 import { closeBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
@@ -28,6 +27,8 @@ import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
 import { useUndo } from '@actual-app/web/src/hooks/useUndo';
 import { collapseModals, pushModal } from '@actual-app/web/src/modals/modalsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
+
+import { useChanges } from '../../changes/ChangesProvider';
 
 export type BudgetType = 'envelope' | 'tracking';
 
@@ -40,6 +41,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
   const locale = useLocale();
   const format = useFormat();
   const { showUndoNotification } = useUndo();
+  const changes = useChanges();
   const goalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
   const { data: { list: categories, grouped: groups } = { list: [], grouped: [] } } = useCategories();
   const applyBudgetAction = useBudgetActions();
@@ -49,7 +51,6 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
   const createCategoryGroup = useCreateCategoryGroupMutation();
   const saveCategoryGroup = useSaveCategoryGroupMutation();
   const deleteCategoryGroup = useDeleteCategoryGroupMutation();
-  const sortCategories = useSortCategoriesMutation();
   const [showHidden, setShowHidden] = useLocalPref('budget.showHiddenCategories');
 
   const byId = useCallback((id: string) => categories.find(c => c.id === id) as CategoryEntity, [categories]);
@@ -124,16 +125,37 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
                 dispatch(collapseModals({ rootModalName: 'category-group-menu' }));
                 deleteCategoryGroup.mutate({ id: groupId, transferId });
               },
+              // Both show what they change first, and are kept in Recent changes.
               onApplyBudgetTemplatesInGroup: async (cats: string[]) => {
-                budgetAction({ month, type: 'apply-multiple-templates', args: { categories: cats } });
+                const monthName = monthUtils.format(month, 'MMMM', locale);
+                await changes.runBudgetAction(
+                  { month, type: 'apply-multiple-templates', args: { categories: cats } },
+                  {
+                    title: t('Overwrite {{group}} from goals?', { group: group.name }),
+                    label: t('Overwrite {{group}} from goals · {{month}}', { group: group.name, month: monthName }),
+                    done: t('Overwrote {{group}} from goals for {{month}}.', { group: group.name, month: monthName }),
+                    source: 'group-menu',
+                    budgetType,
+                  },
+                );
               },
-              onSortCategories: (groupId: string, direction: 'asc' | 'desc') => sortCategories.mutate({ groupId, direction } as never),
+              onSortCategories: (groupId: string, direction: 'asc' | 'desc') =>
+                void changes.runBudgetAction(
+                  { month, type: 'sort-categories', args: { groupId, direction } },
+                  {
+                    title: direction === 'asc' ? t('Sort {{group}} A to Z?', { group: group.name }) : t('Sort {{group}} Z to A?', { group: group.name }),
+                    label: direction === 'asc' ? t('Sort {{group}} A to Z', { group: group.name }) : t('Sort {{group}} Z to A', { group: group.name }),
+                    done: t('Sorted {{group}}.', { group: group.name }),
+                    source: 'group-menu',
+                    budgetType,
+                  },
+                ),
             },
           },
         } as never),
       );
     },
-    [applyBudgetAction, deleteCategoryGroup, dispatch, month, openNewCategory, openNotes, saveCategoryGroup, sortCategories],
+    [budgetType, changes, deleteCategoryGroup, dispatch, locale, month, openNewCategory, openNotes, saveCategoryGroup, t],
   );
 
   const openCategoryMenu = useCallback(
@@ -204,17 +226,24 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
               name: 'tracking-budget-menu',
               options: {
                 ...shared,
-                onCopyUntilYearEnd: () => {
-                  budgetAction({ month, type: 'copy-until-year-end', args: { category: category.id } });
-                  showUndoNotification({ message: t('{{name}} budget copied until the end of the year.', { name: category.name }) });
-                },
+                onCopyUntilYearEnd: () =>
+                  void changes.runBudgetAction(
+                    { month, type: 'copy-until-year-end', args: { category: category.id } },
+                    {
+                      title: t('Copy {{name}} to every month until the end of the year?', { name: category.name }),
+                      label: t('Copy {{name}} until the end of the year', { name: category.name }),
+                      done: t('{{name}} budget copied until the end of the year.', { name: category.name }),
+                      source: 'category-menu',
+                      budgetType,
+                    },
+                  ),
               },
             },
           } as never),
         );
       }
     },
-    [budgetAction, budgetType, dispatch, format, locale, month, openNotes, showUndoNotification, t],
+    [budgetAction, budgetType, changes, dispatch, format, locale, month, openNotes, showUndoNotification, t],
   );
 
   const openBalanceMenu = useCallback(

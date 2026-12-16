@@ -62,6 +62,8 @@ describe('on the demo budget', () => {
     expect(card.textContent).toMatch(/Nothing is budgeted for/);
 
     await user.click(within(screen.getByTestId('next-step')).getByTestId('next-fill'));
+    // It shows what it will fill first.
+    await user.click(within(await screen.findByTestId('preview-sheet', {}, T)).getByTestId('preview-confirm'));
     await waitFor(() => expect(screen.getByTestId('next-step').dataset.step).not.toBe('fill'), T);
     await waitFor(() => expect(num(screen.getAllByTestId('total-budgeted')[0])).not.toBe(0), T);
 

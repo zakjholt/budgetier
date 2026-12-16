@@ -1,0 +1,573 @@
+diff --git a/packages/desktop-client/src/components/modals/CategoryGroupMenuModal.tsx b/packages/desktop-client/src/components/modals/CategoryGroupMenuModal.tsx
+index 3ee2d0dd7..0c5865029 100644
+--- a/packages/desktop-client/src/components/modals/CategoryGroupMenuModal.tsx
++++ b/packages/desktop-client/src/components/modals/CategoryGroupMenuModal.tsx
+@@ -11,7 +11,6 @@ import { useDeleteCategoryFlow } from '#hooks/useDeleteCategoryFlow';
+ import { useFeatureFlag } from '#hooks/useFeatureFlag';
+ import { useNotes } from '#hooks/useNotes';
+ import { useSyncedPref } from '#hooks/useSyncedPref';
+-import { useUndo } from '#hooks/useUndo';
+ import type { Modal as ModalType } from '#modals/modalsSlice';
+ 
+ type CategoryGroupMenuModalProps = Extract<
+@@ -38,7 +37,6 @@ export function CategoryGroupMenuModal({
+     },
+   } = useCategories();
+   const notes = useNotes(groupId);
+-  const { showUndoNotification } = useUndo();
+   const isGoalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
+   const [budgetType = 'envelope'] = useSyncedPref('budgetType');
+   const categories = group?.categories ?? [];
+@@ -96,9 +94,8 @@ export function CategoryGroupMenuModal({
+                         categories.filter(c => !c.hidden).map(c => c.id),
+                       );
+                       close();
+-                      showUndoNotification({
+-                        message: t('budget templates have been applied.'),
+-                      });
++                      // Budgetier shows what this changes before it
++                      // happens, and its own undo once it has.
+                     }}
+                   />
+                 )}
+diff --git a/packages/desktop-client/src/hooks/useTransactionBatchActions.ts b/packages/desktop-client/src/hooks/useTransactionBatchActions.ts
+index 3c478ab6f..0073d9c6f 100644
+--- a/packages/desktop-client/src/hooks/useTransactionBatchActions.ts
++++ b/packages/desktop-client/src/hooks/useTransactionBatchActions.ts
+@@ -75,6 +75,19 @@ type BatchUnlinkScheduleProps = {
+   onSuccess?: (ids: Array<TransactionEntity['id']>) => void;
+ };
+ 
++// Budgetier: lets the app show what a batch change will do before it is
++// sent, and keep a record of it. Return false to cancel.
++export type TransactionBatchConfirm = (batch: {
++  kind: 'edit' | 'duplicate' | 'delete';
++  name?: keyof TransactionEntity;
++  changes: Diff<TransactionEntity>;
++  before: TransactionEntity[];
++}) => Promise<boolean>;
++let batchConfirm: TransactionBatchConfirm | null = null;
++export function setTransactionBatchConfirm(fn: TransactionBatchConfirm | null) {
++  batchConfirm = fn;
++}
++
+ export function useTransactionBatchActions() {
+   const dispatch = useDispatch();
+   const { t } = useTranslation();
+@@ -178,6 +191,17 @@ export function useTransactionBatchActions() {
+           : diff.added;
+       });
+ 
++      if (
++        batchConfirm &&
++        !(await batchConfirm({
++          kind: 'edit',
++          name,
++          changes,
++          before: transactions,
++        }))
++      ) {
++        return;
++      }
+       await send('transactions-batch-update', changes);
+ 
+       onSuccess?.(ids, name, value, mode);
+@@ -309,6 +333,16 @@ export function useTransactionBatchActions() {
+         ),
+       };
+ 
++      if (
++        batchConfirm &&
++        !(await batchConfirm({
++          kind: 'duplicate',
++          changes: { added: changes.added, deleted: [], updated: [] },
++          before: transactions,
++        }))
++      ) {
++        return;
++      }
+       await send('transactions-batch-update', changes);
+ 
+       onSuccess?.(ids);
+@@ -381,6 +415,16 @@ export function useTransactionBatchActions() {
+                     : diff.updated;
+                 });
+ 
++                if (
++                  batchConfirm &&
++                  !(await batchConfirm({
++                    kind: 'delete',
++                    changes,
++                    before: ungroupTransactions(data as TransactionEntity[]),
++                  }))
++                ) {
++                  return;
++                }
+                 await send('transactions-batch-update', changes);
+                 onSuccess?.(ids);
+               },
+diff --git a/packages/loot-core/src/server/budgetier/app.ts b/packages/loot-core/src/server/budgetier/app.ts
+new file mode 100644
+index 000000000..3a55396a3
+--- /dev/null
++++ b/packages/loot-core/src/server/budgetier/app.ts
+@@ -0,0 +1,356 @@
++// Budgetier: preview the exact changes a budget action would make, then
++// apply exactly those (or some of them) as one undo step.
++//
++// A preview runs Actual's own handler with its sync messages captured
++// instead of sent, so nothing is written. The captured messages are what
++// the action would write; applying them later writes the same values.
++import { getClock, Timestamp } from '@actual-app/crdt';
++
++import { createApp } from '#server/app';
++import * as db from '#server/db';
++import { app as mainApp } from '#server/main-app';
++import { mutator, withMutatorContext } from '#server/mutators';
++import { captureMessages, observeMessages, sendMessages } from '#server/sync';
++import type { Message } from '#server/sync';
++import { deserializeValue } from '#server/sync/serialization';
++import { undoable } from '#server/undo';
++
++import * as textTemplates from '../budget/text-templates';
++
++const PREVIEWABLE = new Set([
++  'budget/budget-amount',
++  'budget/copy-previous-month',
++  'budget/copy-single-month',
++  'budget/copy-group-previous-month',
++  'budget/set-zero',
++  'budget/set-3month-avg',
++  'budget/set-6month-avg',
++  'budget/set-12month-avg',
++  'budget/set-n-month-avg',
++  'budget/set-group-n-month-avg',
++  'budget/apply-goal-template',
++  'budget/apply-multiple-templates',
++  'budget/overwrite-goal-template',
++  'budget/apply-single-template',
++  'budget/hold-for-next-month',
++  'budget/reset-hold',
++  'budget/cover-overspending',
++  'budget/transfer-available',
++  'budget/cover-overbudgeted',
++  'budget/transfer-category',
++  'budget/copy-until-year-end',
++  'budget/copy-group-until-year-end',
++]);
++
++// Actions that read their own writes as they go, so a captured preview
++// would be wrong. These run for real and report exactly what changed.
++const RECORDED = new Set(['budget/cleanup-goal-template', 'categories-sort']);
++
++const TEMPLATE_ACTIONS = new Set([
++  'budget/apply-goal-template',
++  'budget/apply-multiple-templates',
++  'budget/overwrite-goal-template',
++  'budget/apply-single-template',
++]);
++
++// What a preview or an apply may touch, by table and column.
++const WRITABLE: Record<string, Set<string>> = {
++  zero_budgets: new Set(['month', 'category', 'amount', 'goal', 'long_goal', 'carryover']),
++  reflect_budgets: new Set(['month', 'category', 'amount', 'goal', 'long_goal', 'carryover']),
++  zero_budget_months: new Set(['buffered']),
++  categories: new Set(['sort_order', 'goal_def', 'cleanup_def']),
++  category_groups: new Set(['sort_order']),
++};
++const BUDGET_TABLES = new Set(['zero_budgets', 'reflect_budgets']);
++const IDENTITY = new Set(['month', 'category']);
++// A budget row that doesn't exist yet reads as these.
++const MISSING_DEFAULTS: Record<string, unknown> = {
++  amount: 0,
++  carryover: 0,
++  buffered: 0,
++};
++
++export type BudgetierCell = {
++  dataset: string;
++  row: string;
++  column: string;
++  value: unknown;
++};
++
++export type BudgetierChange = {
++  dataset: string;
++  row: string;
++  column: string;
++  before: unknown;
++  after: unknown;
++  // For budget rows: which month (YYYY-MM) and category the row is.
++  month?: string;
++  category?: string;
++  // month and category columns of a new row. Applied, never shown.
++  identity?: boolean;
++};
++
++export type BudgetierHandlers = {
++  'budgetier/preview': typeof preview;
++  'budgetier/apply': typeof apply;
++  'budgetier/run': typeof run;
++  'budgetier/read-cells': typeof readCells;
++  'budgetier/recent-messages': typeof recentMessages;
++};
++
++export type BudgetierSession = {
++  node: string;
++  start: number;
++  end: number;
++  count: number;
++  datasets: Record<string, number>;
++  budgets: Array<{ month?: string; category?: string; amount: unknown }>;
++};
++
++function allowed(dataset: string, column: string) {
++  return WRITABLE[dataset]?.has(column) ?? false;
++}
++
++function readRow(dataset: string, row: string): Record<string, unknown> | null {
++  if (!WRITABLE[dataset]) return null;
++  return db.firstSync<Record<string, unknown>>(
++    `SELECT * FROM ${dataset} WHERE id = ?`,
++    [row],
++  );
++}
++
++function monthFromDb(value: unknown): string | undefined {
++  if (value == null) return undefined;
++  const s = String(value);
++  return s.length === 6 ? `${s.slice(0, 4)}-${s.slice(4)}` : undefined;
++}
++
++function same(a: unknown, b: unknown) {
++  if (a == null && b == null) return true;
++  return String(a) === String(b);
++}
++
++// Turns messages into changes with what each cell holds now.
++function describe(
++  messages: BudgetierCell[],
++  known?: Map<string, Record<string, unknown> | null>,
++): BudgetierChange[] {
++  const rows = new Map<string, Record<string, unknown> | null>(known ?? []);
++  const pending = new Map<string, Record<string, unknown>>();
++  for (const m of messages) {
++    const key = `${m.dataset}/${m.row}`;
++    if (!rows.has(key)) rows.set(key, readRow(m.dataset, m.row));
++    const p = pending.get(key) ?? {};
++    p[m.column] = m.value;
++    pending.set(key, p);
++  }
++
++  // Keep only the last write to each cell.
++  const last = new Map<string, BudgetierCell>();
++  for (const m of messages) last.set(`${m.dataset}/${m.row}/${m.column}`, m);
++
++  const out: BudgetierChange[] = [];
++  for (const m of last.values()) {
++    const key = `${m.dataset}/${m.row}`;
++    const row = rows.get(key);
++    const before = row
++      ? row[m.column]
++      : (MISSING_DEFAULTS[m.column] ?? null);
++    const change: BudgetierChange = {
++      dataset: m.dataset,
++      row: m.row,
++      column: m.column,
++      before,
++      after: m.value,
++    };
++    if (BUDGET_TABLES.has(m.dataset)) {
++      const p = pending.get(key) ?? {};
++      change.month = monthFromDb(row?.month ?? p.month);
++      change.category = String(row?.category ?? p.category ?? '') || undefined;
++      if (IDENTITY.has(m.column)) {
++        if (row) continue; // already set on an existing row
++        change.identity = true;
++      }
++    } else if (m.dataset === 'zero_budget_months') {
++      change.month = m.row;
++    } else if (m.dataset === 'categories') {
++      change.category = m.row;
++    }
++    if (!change.identity && same(before, m.value)) continue;
++    out.push(change);
++  }
++  return out;
++}
++
++async function preview({
++  name,
++  args,
++}: {
++  name: string;
++  args?: unknown;
++}): Promise<{ changes: BudgetierChange[]; result: unknown }> {
++  if (!PREVIEWABLE.has(name)) {
++    throw new Error(`budgetier/preview: ${name} can't be previewed`);
++  }
++  // Template actions store each category's parsed note first. Do that for
++  // real (it's what Actual does on every run), so the capture below only
++  // holds the budget changes.
++  if (TEMPLATE_ACTIONS.has(name)) await textTemplates.refreshNoteTemplates();
++  if (name === 'budget/cleanup-goal-template') {
++    await textTemplates.refreshNoteCleanups();
++  }
++
++  const handler = (
++    mainApp.handlers as unknown as Record<string, (a: unknown) => Promise<unknown>>
++  )[name];
++  let result: unknown;
++  const captured = await captureMessages(() =>
++    withMutatorContext(
++      { undoListening: false, undoDisabled: true } as {
++        undoListening: boolean;
++      },
++      async () => {
++        result = await handler(args);
++      },
++    ),
++  );
++
++  const cells = captured
++    .filter(m => allowed(m.dataset, m.column))
++    .map(({ dataset, row, column, value }) => ({ dataset, row, column, value }));
++  return { changes: describe(cells), result };
++}
++
++async function apply({
++  cells,
++}: {
++  cells: BudgetierCell[];
++}): Promise<BudgetierChange[]> {
++  for (const c of cells) {
++    if (!allowed(c.dataset, c.column)) {
++      throw new Error(`budgetier/apply: ${c.dataset}.${c.column} isn't writable`);
++    }
++  }
++  const changes = describe(cells);
++  const messages: Message[] = changes.map(c => ({
++    dataset: c.dataset,
++    row: c.row,
++    column: c.column,
++    value: c.after as Message['value'],
++    timestamp: Timestamp.send(),
++  }));
++  if (messages.length > 0) await sendMessages(messages);
++  return changes;
++}
++
++// Runs an action that can't be previewed, recording what each cell held
++// just before it was first written and what it holds after.
++async function run({
++  name,
++  args,
++}: {
++  name: string;
++  args?: unknown;
++}): Promise<{ changes: BudgetierChange[]; result: unknown }> {
++  if (!RECORDED.has(name)) {
++    throw new Error(`budgetier/run: ${name} isn't recorded`);
++  }
++  if (name === 'budget/cleanup-goal-template') {
++    await textTemplates.refreshNoteCleanups();
++  }
++  const handler = (
++    mainApp.handlers as unknown as Record<string, (a: unknown) => Promise<unknown>>
++  )[name];
++  const firstRows = new Map<string, Record<string, unknown> | null>();
++  const writes: BudgetierCell[] = [];
++  let result: unknown;
++  await observeMessages(
++    async () => {
++      result = await handler(args);
++    },
++    messages => {
++      for (const m of messages) {
++        if (!allowed(m.dataset, m.column)) continue;
++        const key = `${m.dataset}/${m.row}`;
++        if (!firstRows.has(key)) firstRows.set(key, readRow(m.dataset, m.row));
++        writes.push({
++          dataset: m.dataset,
++          row: m.row,
++          column: m.column,
++          value: m.value,
++        });
++      }
++    },
++  );
++  return { changes: describe(writes, firstRows), result };
++}
++
++// What each cell holds now, to spot cells changed since a log entry.
++async function readCells({
++  cells,
++}: {
++  cells: Array<Pick<BudgetierCell, 'dataset' | 'row' | 'column'>>;
++}): Promise<unknown[]> {
++  return cells.map(c => {
++    if (!allowed(c.dataset, c.column)) return null;
++    const row = readRow(c.dataset, c.row);
++    return row ? row[c.column] : (MISSING_DEFAULTS[c.column] ?? null);
++  });
++}
++
++// Changes other devices made, from the sync history this device keeps,
++// grouped into sessions: one device, no more than two minutes apart.
++async function recentMessages({
++  since,
++  limit = 3000,
++}: {
++  since?: number;
++  limit?: number;
++} = {}): Promise<BudgetierSession[]> {
++  const me = getClock().timestamp.node();
++  const rows = db.runQuery<{
++    timestamp: string;
++    dataset: string;
++    row: string;
++    column: string;
++    value: string;
++  }>(
++    'SELECT timestamp, dataset, row, column, value FROM messages_crdt WHERE timestamp > ? ORDER BY timestamp DESC LIMIT ?',
++    [since ? new Date(since).toISOString() : '', limit],
++    true,
++  );
++  const sessions: BudgetierSession[] = [];
++  const open = new Map<string, BudgetierSession>();
++  for (const r of rows) {
++    const ts = Timestamp.parse(r.timestamp);
++    if (!ts) continue;
++    const node = ts.node();
++    if (node === me) continue;
++    const at = ts.millis();
++    let s = open.get(node);
++    if (!s || s.start - at > 2 * 60 * 1000) {
++      s = { node, start: at, end: at, count: 0, datasets: {}, budgets: [] };
++      open.set(node, s);
++      sessions.push(s);
++    }
++    s.start = at;
++    s.count++;
++    s.datasets[r.dataset] = (s.datasets[r.dataset] ?? 0) + 1;
++    if (BUDGET_TABLES.has(r.dataset) && r.column === 'amount' && s.budgets.length < 200) {
++      const row = readRow(r.dataset, r.row);
++      s.budgets.push({
++        month: monthFromDb(row?.month),
++        category: row?.category ? String(row.category) : undefined,
++        amount: deserializeValue(r.value),
++      });
++    }
++  }
++  return sessions.sort((a, b) => b.end - a.end);
++}
++
++export const app = createApp<BudgetierHandlers>();
++app.method('budgetier/recent-messages', recentMessages);
++app.method('budgetier/preview', mutator(preview));
++app.method('budgetier/apply', mutator(undoable(apply)));
++app.method('budgetier/read-cells', readCells);
++app.method('budgetier/run', mutator(run));
+diff --git a/packages/loot-core/src/server/main.ts b/packages/loot-core/src/server/main.ts
+index 047546df4..7bfb0bbdc 100644
+--- a/packages/loot-core/src/server/main.ts
++++ b/packages/loot-core/src/server/main.ts
+@@ -17,6 +17,7 @@ import { aqlQuery } from './aql';
+ import { app as authApp } from './auth/app';
+ import { app as budgetApp } from './budget/app';
+ import { app as budgetFilesApp } from './budgetfiles/app';
++import { app as budgetierApp } from './budgetier/app';
+ import { app as dashboardApp } from './dashboard/app';
+ import * as db from './db';
+ import * as encryption from './encryption';
+@@ -155,6 +156,7 @@ app.combine(
+   encryptionApp,
+   tagsApp,
+   storageApp,
++  budgetierApp,
+ );
+ 
+ export function getDefaultDocumentDir() {
+diff --git a/packages/loot-core/src/server/sync/index.ts b/packages/loot-core/src/server/sync/index.ts
+index 959018249..352c365d1 100644
+--- a/packages/loot-core/src/server/sync/index.ts
++++ b/packages/loot-core/src/server/sync/index.ts
+@@ -51,6 +51,8 @@ export { repairSync } from './repair';
+ 
+ const FULL_SYNC_DELAY = 1000;
+ let SYNCING_MODE = 'enabled';
++// Budgetier: see observeMessages.
++let _OBSERVER: ((messages: Message[]) => void) | null = null;
+ type SyncingMode = 'enabled' | 'offline' | 'disabled' | 'import';
+ 
+ export function setSyncingMode(mode: SyncingMode) {
+@@ -730,6 +732,7 @@ async function errorHandler(e: Error) {
+ }
+ 
+ async function _sendMessages(messages: Message[]): Promise<void> {
++  if (_OBSERVER) _OBSERVER(messages);
+   try {
+     await applyMessages(messages);
+   } catch (e) {
+@@ -767,6 +770,40 @@ export async function batchMessages(func: () => Promise<void>): Promise<void> {
+   }
+ }
+ 
++// Budgetier: runs func normally, and calls onSend with each set of
++// messages just before they are written, so the caller can read what the
++// cells held before. Used to record actions that read their own writes.
++export async function observeMessages(
++  func: () => Promise<unknown>,
++  onSend: (messages: Message[]) => void,
++): Promise<void> {
++  if (_OBSERVER) throw new Error('observeMessages: already observing');
++  _OBSERVER = onSend;
++  try {
++    await func();
++  } finally {
++    _OBSERVER = null;
++  }
++}
++
++// Budgetier: runs func with every message it would send held back, and
++// returns them unsent. Nothing is written. Used to preview an action.
++export async function captureMessages(
++  func: () => Promise<unknown>,
++): Promise<Message[]> {
++  if (IS_BATCHING) {
++    throw new Error('captureMessages: already batching');
++  }
++  IS_BATCHING = true;
++  try {
++    await func();
++    return _BATCHED;
++  } finally {
++    IS_BATCHING = false;
++    _BATCHED = [];
++  }
++}
++
+ export async function sendMessages(messages: Message[]) {
+   if (IS_BATCHING) {
+     _BATCHED = _BATCHED.concat(messages);
+diff --git a/packages/loot-core/src/types/handlers.ts b/packages/loot-core/src/types/handlers.ts
+index caa03e2cb..4baa8a0ec 100644
+--- a/packages/loot-core/src/types/handlers.ts
++++ b/packages/loot-core/src/types/handlers.ts
+@@ -4,6 +4,7 @@ import type { AdminHandlers } from '#server/admin/app';
+ import type { AuthHandlers } from '#server/auth/app';
+ import type { BudgetHandlers } from '#server/budget/app';
+ import type { BudgetFileHandlers } from '#server/budgetfiles/app';
++import type { BudgetierHandlers } from '#server/budgetier/app';
+ import type { DashboardHandlers } from '#server/dashboard/app';
+ import type { EncryptionHandlers } from '#server/encryption/app';
+ import type { FiltersHandlers } from '#server/filters/app';
+@@ -49,6 +50,7 @@ export type Handlers = {} & ServerHandlers &
+   EncryptionHandlers &
+   TagsHandlers &
+   StorageHandlers &
+-  AuthHandlers;
++  AuthHandlers &
++  BudgetierHandlers;
+ 
+ export type HandlerFunctions = Handlers[keyof Handlers];

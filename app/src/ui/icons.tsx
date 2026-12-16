@@ -37,6 +37,7 @@ const paths = {
   file: 'M6 3h8l4 4v14H6z M14 3v4h4',
   logout: 'M15 4h4v16h-4 M10 8l-4 4 4 4 M6 12h10',
   undo: 'M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3',
+  history: 'M3 12a9 9 0 1 0 3-6.7 M3 4v5h5 M12 7v5l3 2',
   redo: 'M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3',
   info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v5 M12 8h.01',
   alert: 'M12 3l10 18H2z M12 10v5 M12 18h.01',
