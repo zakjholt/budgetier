@@ -212,3 +212,32 @@ test('without a key, the sheet offers to set up the assistant', async () => {
   await screen.findByTestId('ask-connect', {}, T);
   await closeAsk();
 });
+
+test('without a key, Settings offers a code sign-in and pasting a key', async () => {
+  setTransportForTests(null);
+  const opened: string[] = [];
+  const tab = { location: { href: '' } };
+  const realOpen = window.open;
+  window.open = ((url?: string | URL) => {
+    if (url) opened.push(String(url));
+    return tab as unknown as Window;
+  }) as typeof window.open;
+  try {
+    window.location.hash = '#/preferences/assistant';
+    await app.user.click(await screen.findByTestId('assistant-use-code', {}, T));
+    await screen.findByTestId('assistant-code-steps', {}, T);
+    await waitFor(() => expect(tab.location.href).toMatch(/^https:\/\/openrouter\.ai\/auth\?/), T);
+    expect(new URL(tab.location.href).searchParams.has('callback_url')).toBe(false);
+    expect(screen.getByTestId('assistant-entry')).toBeTruthy();
+
+    await app.user.click(screen.getByTestId('assistant-paste-key'));
+    expect(screen.queryByTestId('assistant-code-steps')).toBeNull();
+    await app.user.click(screen.getByTestId('assistant-keys-page'));
+    await waitFor(() => expect(tab.location.href).toBe('https://openrouter.ai/settings/keys'), T);
+    await app.user.click(screen.getByTestId('assistant-entry-cancel'));
+    await screen.findByTestId('assistant-sign-in', {}, T);
+  } finally {
+    window.open = realOpen;
+    window.location.hash = '#/';
+  }
+});

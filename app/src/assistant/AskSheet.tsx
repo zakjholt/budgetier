@@ -102,7 +102,7 @@ export function AskSheet() {
 
         {connected === false ? (
           <div className="s-ask-empty">
-            <p>{t('Connect your OpenRouter account to ask questions about your budget. You choose the model and a monthly spending limit.')}</p>
+            <p>{t('Connect your OpenRouter account to ask questions about your budget: sign in with OpenRouter, or paste an API key. You choose the model and a monthly spending limit.')}</p>
             <Button variant="primary" onClick={() => goTo('/preferences/assistant')} data-testid="ask-connect">
               {t('Set up the assistant')}
             </Button>

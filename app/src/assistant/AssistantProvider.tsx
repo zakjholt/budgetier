@@ -16,7 +16,7 @@ import { useDispatch } from '@actual-app/web/src/redux';
 
 import { runTurn, type ChatMessage } from './agent';
 import { applyProposals, undoApplied, type Applied } from './apply';
-import { codeFromReturn, finishSignIn, NATIVE_CALLBACK } from './openrouter';
+import { codeFromReturn, finishSignIn, NATIVE_CALLBACK, takeReturnedUrl } from './openrouter';
 import { getSettings } from './settings';
 import type { BudgetType, Proposal, ScreenContext, ToolContext } from './tools';
 
@@ -174,11 +174,20 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const finishing = useRef(false);
   const onReturn = useCallback(
     async (url: string) => {
-      const code = codeFromReturn(url);
-      if (!code || finishing.current) return;
+      const result = codeFromReturn(url);
+      if (!result || finishing.current) return;
+      if ('error' in result) {
+        dispatch(
+          addNotification({
+            notification: { type: 'error', message: t('OpenRouter didn’t connect: {{reason}}', { reason: result.error }) },
+          }),
+        );
+        navigate('/preferences/assistant');
+        return;
+      }
       finishing.current = true;
       try {
-        await finishSignIn(code);
+        await finishSignIn(result.code);
         notify(t('OpenRouter is connected.'));
       } catch (e) {
         dispatch(addNotification({ notification: { type: 'error', message: e instanceof Error ? e.message : String(e) } }));
@@ -207,12 +216,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         void listener.then(handle => handle.remove());
       };
     }
-    if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('code')) {
-      const url = location.href;
-      // Drop the code from the address bar so a reload doesn't use it twice.
-      window.history.replaceState(null, '', `${location.pathname}${location.hash}`);
-      void onReturnRef.current(url);
-    }
+    // openrouter.ts took the code out of the address when the app loaded.
+    const returned = takeReturnedUrl();
+    if (returned) void onReturnRef.current(returned);
     return undefined;
   }, []);
 

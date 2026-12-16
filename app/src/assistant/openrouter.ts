@@ -267,24 +267,55 @@ function clearPending() {
   browserStorage()?.removeItem(PKCE_KEY);
 }
 
-/** Where OpenRouter should send this app back to, or null to show a code instead. */
+/**
+ * Where OpenRouter should send this app back to, or null to have OpenRouter
+ * show a code to paste instead.
+ *
+ * The phone apps always use the code: OpenRouter documents only https and
+ * localhost return addresses, and a return to the app's own actualbudget://
+ * address left people on OpenRouter's site. The web app comes back to itself
+ * when it is served over https or from this computer; over plain http on a
+ * home network, OpenRouter may refuse the address, so it uses the code too.
+ */
 export function callbackUrl(): string | null {
-  if (Capacitor.isNativePlatform()) return NATIVE_CALLBACK;
-  if (typeof location === 'undefined' || !/^https?:$/.test(location.protocol)) return null;
+  if (Capacitor.isNativePlatform()) return null;
+  if (typeof location === 'undefined') return null;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  if (location.protocol !== 'https:' && !(location.protocol === 'http:' && local)) return null;
+  // The app's screens live after the # in the address, which OpenRouter
+  // doesn't keep, so it comes back to the page the app is served from.
   return `${location.origin}${location.pathname}`;
 }
 
+export type SignIn = {
+  url: string;
+  /** 'return' when OpenRouter sends the browser back here; 'code' when it shows a code to paste. */
+  mode: 'return' | 'code';
+};
+
 /**
- * The address of OpenRouter's sign-in page. With `withCallback` false,
- * OpenRouter shows a code to copy back into the app instead of returning.
+ * Starts a sign-in: the address of OpenRouter's page and how it ends. With
+ * `useCode`, OpenRouter shows a code to copy back into the app even where it
+ * could come back by itself.
  */
-export async function startSignIn(withCallback: boolean) {
+export async function startSignIn(useCode = false): Promise<SignIn> {
   const { verifier, challenge } = await createPkce();
-  const callback = withCallback ? callbackUrl() : null;
+  const callback = useCode ? null : callbackUrl();
   savePending({ verifier, at: Date.now(), callback });
-  const params = new URLSearchParams({ code_challenge: challenge, code_challenge_method: 'S256' });
+  const params = new URLSearchParams({ code_challenge: challenge, code_challenge_method: 'S256', key_label: 'Budgetier' });
   if (callback) params.set('callback_url', callback);
-  return `${OPENROUTER_AUTH}?${params}`;
+  return { url: `${OPENROUTER_AUTH}?${params}`, mode: callback ? 'return' : 'code' };
+}
+
+/** Whether a sign-in that ends with a code to paste was started a little while ago. */
+export function waitingForCode(): boolean {
+  const pending = takePending();
+  return !!pending && pending.callback === null;
+}
+
+/** Forgets a sign-in that was started but not finished. */
+export function cancelSignIn() {
+  clearPending();
 }
 
 /** Trades the code OpenRouter gave for a key, and keeps the key. */
@@ -327,14 +358,56 @@ export async function finishSignIn(code: string) {
   notify();
 }
 
-/** The code in an address OpenRouter sent the app back to, if it is one. */
-export function codeFromReturn(url: string): string | null {
+/**
+ * What an address OpenRouter sent the app back to holds: the code to trade
+ * for a key, OpenRouter's reason it stopped, or null when it isn't one.
+ */
+export function codeFromReturn(url: string): { code: string } | { error: string } | null {
   if (!takePending()) return null;
   try {
     const parsed = new URL(url);
     const isNative = url.startsWith(NATIVE_CALLBACK);
     if (!isNative && parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    return parsed.searchParams.get('code');
+    const code = parsed.searchParams.get('code');
+    if (code) return { code };
+    const error = parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
+    if (error) {
+      clearPending();
+      return { error };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// On the web, OpenRouter comes back to the app's page with ?code=… in the
+// address. Take it out as soon as this file loads, before the app's routes can
+// move to another screen and drop it, and so a reload can't use it twice.
+const RETURN_KEY = 'budgetier.assistant.return';
+
+function captureReturn() {
+  if (Capacitor.isNativePlatform() || typeof location === 'undefined' || typeof window === 'undefined') return;
+  const params = new URLSearchParams(location.search);
+  if (!params.has('code') && !params.has('error')) return;
+  if (!browserStorage()?.getItem(PKCE_KEY)) return;
+  try {
+    sessionStorage.setItem(RETURN_KEY, location.href);
+  } catch {
+    return;
+  }
+  for (const name of ['code', 'error', 'error_description', 'state']) params.delete(name);
+  const rest = params.toString();
+  window.history.replaceState(window.history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
+}
+captureReturn();
+
+/** The address OpenRouter sent this browser back to, once. */
+export function takeReturnedUrl(): string | null {
+  try {
+    const url = sessionStorage.getItem(RETURN_KEY);
+    if (url) sessionStorage.removeItem(RETURN_KEY);
+    return url;
   } catch {
     return null;
   }

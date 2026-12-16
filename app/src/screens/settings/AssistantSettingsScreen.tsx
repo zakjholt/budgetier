@@ -13,8 +13,11 @@ import {
   keyInfo,
   keyPlace,
   saveKey,
+  callbackUrl,
+  cancelSignIn,
   startSignIn,
   subscribeConnection,
+  waitingForCode,
   toolModels,
   type KeyInfo,
   type KeyPlace,
@@ -38,7 +41,9 @@ export function AssistantSettingsScreen() {
   const [info, setInfo] = useState<KeyInfo | null>(null);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
-  const [entry, setEntry] = useState<'none' | 'code' | 'key'>('none');
+  // A sign-in that ends with a code is still waiting after a reload or when the
+  // phone app comes back from the browser.
+  const [entry, setEntry] = useState<'none' | 'code' | 'key'>(() => (waitingForCode() ? 'code' : 'none'));
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,20 +96,38 @@ export function AssistantSettingsScreen() {
     }
   };
 
-  const signIn = () =>
-    run(async () => {
-      const url = await startSignIn(true);
-      if (Capacitor.isNativePlatform()) window.Actual.openURLInBrowser(url);
-      else location.assign(url);
-    });
+  const native = Capacitor.isNativePlatform();
 
-  const signInWithCode = () =>
-    run(async () => {
-      const url = await startSignIn(false);
-      setEntry('code');
-      setValue('');
-      window.Actual.openURLInBrowser(url);
+  // Opens OpenRouter outside the app: the phone's browser in the apps, a new
+  // tab on the web. On the web the tab opens before any waiting, or the
+  // browser may block it.
+  const openOutside = (url: Promise<string> | string) => {
+    if (native) {
+      void Promise.resolve(url).then(u => window.Actual.openURLInBrowser(u));
+      return;
+    }
+    const tab = window.open('', '_blank');
+    void Promise.resolve(url).then(u => {
+      if (tab) tab.location.href = u;
+      else location.assign(u);
     });
+  };
+
+  const signIn = (useCode = false) => {
+    setError(null);
+    setValue('');
+    const started = startSignIn(useCode);
+    // Coming back by itself: leave for OpenRouter in this tab.
+    if (!useCode && callbackUrl() !== null) {
+      void run(async () => location.assign((await started).url));
+      return;
+    }
+    setEntry('code');
+    openOutside(started.then(s => s.url));
+    started.catch(e => setError(e instanceof Error ? e.message : String(e)));
+  };
+
+  const openKeysPage = () => openOutside('https://openrouter.ai/settings/keys');
 
   const submitEntry = () =>
     run(async () => {
@@ -150,24 +173,37 @@ export function AssistantSettingsScreen() {
               {t('The assistant uses your own OpenRouter account, so you choose the model and pay OpenRouter directly. Signing in creates a key just for Budgetier.')}
             </p>
             <p className="s-hint">{placeText}</p>
-            <Button variant="primary" block busy={busy && entry === 'none'} onClick={() => void signIn()} data-testid="assistant-sign-in">
-              {t('Sign in with OpenRouter')}
-            </Button>
-            <Button block onClick={() => void signInWithCode()} data-testid="assistant-use-code">
-              {t('Use a code instead')}
-            </Button>
-            <Button
-              block
-              variant="ghost"
-              onClick={() => {
-                setEntry('key');
-                setValue('');
-                setError(null);
-              }}
-              data-testid="assistant-paste-key"
-            >
-              {t('Paste an API key')}
-            </Button>
+            {entry !== 'code' && (
+              <Button variant="primary" block busy={busy && entry === 'none'} onClick={() => signIn()} data-testid="assistant-sign-in">
+                {t('Sign in with OpenRouter')}
+              </Button>
+            )}
+            {entry === 'code' && (
+              <ol className="s-steps" data-testid="assistant-code-steps">
+                <li>{t('Sign in on the OpenRouter page that opened. If it asks you to sign up, tap Sign in at the bottom to use your account.')}</li>
+                <li>{t('Tap Authorize. OpenRouter then shows a code.')}</li>
+                <li>{native ? t('Copy the code, come back to Budgetier and paste it below.') : t('Copy the code, come back to this tab and paste it below.')}</li>
+              </ol>
+            )}
+            {entry === 'none' && !native && callbackUrl() !== null && (
+              <Button block variant="ghost" onClick={() => signIn(true)} data-testid="assistant-use-code">
+                {t('Use a code instead')}
+              </Button>
+            )}
+            {entry !== 'key' && (
+              <Button
+                block
+                onClick={() => {
+                  cancelSignIn();
+                  setEntry('key');
+                  setValue('');
+                  setError(null);
+                }}
+                data-testid="assistant-paste-key"
+              >
+                {t('Paste an API key instead')}
+              </Button>
+            )}
             {entry !== 'none' && (
               <form
                 className="s-form s-form-tight"
@@ -180,8 +216,8 @@ export function AssistantSettingsScreen() {
                   label={entry === 'code' ? t('Code from OpenRouter') : t('OpenRouter API key')}
                   hint={
                     entry === 'code'
-                      ? t('After you sign in, OpenRouter shows a code. Copy it and paste it here.')
-                      : t('Make one at openrouter.ai under Keys. Give it a spending limit there too.')
+                      ? t('The code works once, for 10 minutes.')
+                      : t('Make one on OpenRouter under Keys, and give it a spending limit there too. It starts with sk-or-.')
                   }
                 >
                   <Input
@@ -196,6 +232,28 @@ export function AssistantSettingsScreen() {
                 </Field>
                 <Button variant="primary" type="submit" busy={busy} disabled={!value.trim()} data-testid="assistant-entry-save">
                   {entry === 'code' ? t('Connect') : t('Save key')}
+                </Button>
+                {entry === 'code' ? (
+                  <Button type="button" variant="ghost" onClick={() => signIn(true)} data-testid="assistant-reopen">
+                    {t('Open OpenRouter again')}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="ghost" onClick={openKeysPage} data-testid="assistant-keys-page">
+                    {t('Make a key on OpenRouter')}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    cancelSignIn();
+                    setEntry('none');
+                    setValue('');
+                    setError(null);
+                  }}
+                  data-testid="assistant-entry-cancel"
+                >
+                  {t('Cancel')}
                 </Button>
               </form>
             )}

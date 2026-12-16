@@ -1,5 +1,13 @@
 // The assistant's OpenRouter sign-in pieces and spending count, without a budget.
-import { codeFromReturn, createPkce, errorMessage, resetConnectionForTests, startSignIn } from '../src/assistant/openrouter';
+import {
+  callbackUrl,
+  codeFromReturn,
+  createPkce,
+  errorMessage,
+  resetConnectionForTests,
+  startSignIn,
+  waitingForCode,
+} from '../src/assistant/openrouter';
 import { addSpend, getSettings, getSpend, resetAssistantSettings, updateSettings } from '../src/assistant/settings';
 
 afterEach(() => {
@@ -18,22 +26,47 @@ test('the PKCE challenge is the SHA-256 of the verifier', async () => {
 });
 
 test('sign-in with a code leaves out the callback; the normal one comes back to this page', async () => {
-  const withCode = new URL(await startSignIn(false));
-  expect(withCode.origin + withCode.pathname).toBe('https://openrouter.ai/auth');
-  expect(withCode.searchParams.get('code_challenge_method')).toBe('S256');
-  expect(withCode.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-  expect(withCode.searchParams.has('callback_url')).toBe(false);
+  const withCode = await startSignIn(true);
+  expect(withCode.mode).toBe('code');
+  const codeUrl = new URL(withCode.url);
+  expect(codeUrl.origin + codeUrl.pathname).toBe('https://openrouter.ai/auth');
+  expect(codeUrl.searchParams.get('code_challenge_method')).toBe('S256');
+  expect(codeUrl.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(codeUrl.searchParams.get('key_label')).toBe('Budgetier');
+  expect(codeUrl.searchParams.has('callback_url')).toBe(false);
+  expect(waitingForCode()).toBe(true);
 
-  const back = new URL(await startSignIn(true));
-  expect(back.searchParams.get('callback_url')).toBe(`${location.origin}${location.pathname}`);
+  // The tests run on localhost, which OpenRouter accepts as a return address.
+  const back = await startSignIn();
+  expect(back.mode).toBe('return');
+  expect(new URL(back.url).searchParams.get('callback_url')).toBe(`${location.origin}${location.pathname}`);
+  expect(waitingForCode()).toBe(false);
+});
+
+test('only https and this computer get a return address on the web', () => {
+  const real = window.location;
+  const at = (href: string) => {
+    Object.defineProperty(window, 'location', { configurable: true, value: new URL(href) });
+    return callbackUrl();
+  };
+  try {
+    expect(at('https://budget.example/budget')).toBe('https://budget.example/budget');
+    expect(at('http://127.0.0.1:5173/')).toBe('http://127.0.0.1:5173/');
+    expect(at('http://192.168.1.20:5006/budget')).toBeNull();
+  } finally {
+    Object.defineProperty(window, 'location', { configurable: true, value: real });
+  }
 });
 
 test('a returning address only counts while a sign-in is waiting', async () => {
   expect(codeFromReturn('https://budget.example/?code=abc')).toBeNull();
-  await startSignIn(true);
-  expect(codeFromReturn('https://budget.example/?code=abc')).toBe('abc');
-  expect(codeFromReturn('actualbudget://openrouter-cb?code=xyz')).toBe('xyz');
+  await startSignIn();
+  expect(codeFromReturn('https://budget.example/?code=abc')).toEqual({ code: 'abc' });
+  expect(codeFromReturn('actualbudget://openrouter-cb?code=xyz')).toEqual({ code: 'xyz' });
   expect(codeFromReturn('javascript:alert(1)?code=x')).toBeNull();
+  expect(codeFromReturn('https://budget.example/?error=access_denied')).toEqual({ error: 'access_denied' });
+  // A refusal ends that sign-in.
+  expect(codeFromReturn('https://budget.example/?code=abc')).toBeNull();
 });
 
 test('OpenRouter errors read as plain sentences', () => {
