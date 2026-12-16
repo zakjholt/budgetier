@@ -56,16 +56,14 @@ export function AddressInput({ value, onChange, hint }: { value: string; onChang
           }}
           placeholder="123 Main St, Austin, TX 78701"
           autoComplete="off"
-          role="combobox"
-          aria-expanded={focused && suggestions.length > 0}
           aria-autocomplete="list"
           data-testid="home-address"
         />
       </Field>
       {focused && suggestions.length > 0 && (
-        <ul className="s-suggest" role="listbox" aria-label={t('Suggested addresses')} data-testid="home-address-suggestions">
+        <ul className="s-suggest" aria-label={t('Suggested addresses')} data-testid="home-address-suggestions">
           {suggestions.map(s => (
-            <li key={s.label} role="option" aria-selected={false}>
+            <li key={s.label}>
               <button
                 type="button"
                 // Picks before the box loses focus.
