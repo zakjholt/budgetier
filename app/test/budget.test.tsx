@@ -192,6 +192,11 @@ test('cover overspending from another category, then turn on rollover', async ()
   await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -3000 }));
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(0), T);
   const owed = -num(cell('Coffee', 'balance'));
+  // The demo budget's spending is random, so Food can be out of money by
+  // itself. Give it plenty, so it can cover Coffee whatever the day.
+  const food = ((await aqlQuery(q('categories').filter({ name: 'Food' }).select('id'))).data as { id: string }[])[0].id;
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: food, amount: 1000000 }));
+  await waitFor(() => expect(num(cell('Food', 'balance'))).toBeGreaterThan(owed), T);
   const foodBefore = num(cell('Food', 'balance'));
 
   await noDialogs();
