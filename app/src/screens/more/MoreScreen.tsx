@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { closeBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
-import { useServerURL, useServerVersion } from '@actual-app/web/src/components/ServerContext';
+import { useMultiuserEnabled, useServerURL, useServerVersion } from '@actual-app/web/src/components/ServerContext';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { signOut } from '@actual-app/web/src/users/usersSlice';
@@ -20,6 +20,7 @@ export function MoreScreen() {
   const [cloudFileId] = useMetadataPref('cloudFileId');
   const serverURL = useServerURL();
   const serverVersion = useServerVersion();
+  const multiuser = useMultiuserEnabled();
   const user = useSelector(state => state.user.data);
 
   return (
@@ -28,6 +29,7 @@ export function MoreScreen() {
         <ListRow icon="calendar" title={t('Bills')} subtitle={t('What’s coming up, and repeating charges')} onClick={() => navigate('/bills')} chevron testId="nav-bills" />
         <ListRow icon="rules" title={t('Rules')} subtitle={t('Where charges go on their own')} onClick={() => navigate('/rules')} chevron testId="nav-rules" />
         <ListRow icon="payee" title={t('Payees')} onClick={() => navigate('/payees')} chevron testId="nav-payees" />
+        <ListRow icon="tag" title={t('Tags')} subtitle={t('Labels you add to transactions')} onClick={() => navigate('/tags')} chevron testId="nav-tags" />
       </Section>
 
       <Section title={t('Connections')}>
@@ -43,7 +45,7 @@ export function MoreScreen() {
           onClick={() => void dispatch(closeBudget())}
           testId="switch-budget"
         />
-        <ListRow icon="settings" title={t('Settings')} subtitle={t('Display, budget, backups and your server')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
+        <ListRow icon="settings" title={t('Settings')} subtitle={t('Display, backups and encryption')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
       </Section>
 
       {serverURL && (
@@ -53,6 +55,12 @@ export function MoreScreen() {
             title={serverURL.replace(/^https?:\/\//, '')}
             subtitle={[user?.displayName, serverVersion ? t('Actual server {{version}}', { version: serverVersion }) : null].filter(Boolean).join(' · ') || undefined}
           />
+          {multiuser && (
+            <>
+              <ListRow icon="key" title={t('Who can open this budget')} onClick={() => navigate('/user-access')} chevron testId="nav-user-access" />
+              <ListRow icon="user" title={t('Users on this server')} onClick={() => navigate('/user-directory')} chevron testId="nav-users" />
+            </>
+          )}
           <ListRow icon="logout" title={t('Sign out')} danger onClick={() => void dispatch(signOut())} testId="sign-out" />
         </Section>
       )}

@@ -6,7 +6,6 @@ import { useNavigate } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 
-import { useMultiuserEnabled } from '@actual-app/web/src/components/ServerContext';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
@@ -28,8 +27,6 @@ export function SettingsScreen() {
   const [budgetName] = useMetadataPref('budgetName');
   const [privacy, setPrivacy] = useSyncedPref('isPrivacyEnabled');
   const [hideFraction, setHideFraction] = useSyncedPref('hideFraction');
-  const [budgetType] = useSyncedPref('budgetType');
-  const multiuser = useMultiuserEnabled();
   const [exporting, setExporting] = useState(false);
   const appearance = useAppearanceLabel();
   const privacyOn = String(privacy) === 'true';
@@ -81,19 +78,6 @@ export function SettingsScreen() {
         <ListRow icon="settings" title={t('Currency and number format')} onClick={() => navigate('/settings')} chevron />
       </Section>
 
-      <Section title={t('Budget')}>
-        <ListRow
-          icon="budget"
-          title={t('Budget type')}
-          right={<span className="t-dim s-label">{budgetType === 'tracking' ? t('Tracking') : t('Envelope')}</span>}
-          onClick={() => navigate('/settings')}
-          chevron
-        />
-        <ListRow icon="grip" title={t('Reorder categories')} onClick={() => navigate('/reorder/categories')} chevron testId="nav-reorder-categories" />
-        <ListRow icon="grip" title={t('Reorder accounts')} onClick={() => navigate('/reorder/accounts')} chevron testId="nav-reorder-accounts" />
-        <ListRow icon="tag" title={t('Tags')} onClick={() => navigate('/tags')} chevron testId="nav-tags" />
-      </Section>
-
       <Section title={t('Safety')}>
         <ListRow
           icon="download"
@@ -104,13 +88,6 @@ export function SettingsScreen() {
         />
         <ListRow icon="lock" title={t('Encryption')} subtitle={t('Set or change your budget’s password')} onClick={() => navigate('/settings')} chevron />
       </Section>
-
-      {multiuser && (
-        <Section title={t('People')}>
-          <ListRow icon="user" title={t('Users')} onClick={() => navigate('/user-directory')} chevron />
-          <ListRow icon="key" title={t('Who can open this budget')} onClick={() => navigate('/user-access')} chevron />
-        </Section>
-      )}
 
       <Section>
         <ListRow icon="more" title={t('All of Actual’s settings')} onClick={() => navigate('/settings')} chevron testId="nav-actual-settings" />

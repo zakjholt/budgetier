@@ -136,7 +136,12 @@ export function AccountsScreen() {
           <IconButton icon="sync" label={t('Sync all banks')} onClick={() => syncAndDownload.mutate({})} className={syncing ? 't-wire' : undefined} />
         ) : undefined
       }
-      right={<IconButton icon="plus" label={t('Add account or group')} onClick={() => dispatch(pushModal({ modal: { name: 'add-account-menu' } }))} />}
+      right={
+        <>
+          <IconButton icon="grip" label={t('Reorder accounts')} onClick={() => navigate('/reorder/accounts')} data-testid="nav-reorder-accounts" />
+          <IconButton icon="plus" label={t('Add account or group')} onClick={() => dispatch(pushModal({ modal: { name: 'add-account-menu' } }))} />
+        </>
+      }
     />
   );
 

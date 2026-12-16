@@ -101,7 +101,7 @@ test('move a category group', async () => {
 test('move an account', async () => {
   const before = await accountOrder(false);
   expect(before.length).toBeGreaterThan(2);
-  await go('#/preferences');
+  await go('#/accounts');
   await app.user.click(await screen.findByTestId('nav-reorder-accounts', {}, T));
   await screen.findByRole('grid', { name: 'On budget accounts' }, T);
   await keyboardDrag(before[0], 2);

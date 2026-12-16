@@ -3,7 +3,7 @@
 // shows a sentence to fill in. Saving changes only the one line it is about.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -125,8 +125,6 @@ export function GoalsScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { id = '' } = useParams();
-  const [params] = useSearchParams();
-  const month = params.get('month') ?? monthUtils.currentMonth();
   const { data: { list = [] } = { list: [] } } = useCategories();
   const category = list.find(c => c.id === id);
   const fromAutomations = category?.template_settings?.source === 'ui';
