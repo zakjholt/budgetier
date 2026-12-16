@@ -149,9 +149,13 @@ describe('on the demo budget', () => {
     const editor = await screen.findByTestId('view-editor', {}, T);
     await user.click(within(editor).getByTestId('view-save'));
     expect(within(editor).getByText('Give the view a name.')).toBeInTheDocument();
+    // The reason also shows beside the pinned Save button, and the name gets focus.
+    expect(within(editor).getByTestId('view-problem').textContent).toMatch(/add a name/i);
+    expect(document.activeElement).toBe(within(editor).getByTestId('view-name'));
     await user.type(within(editor).getByTestId('view-name'), 'Daily');
     await user.click(within(editor).getByTestId('view-save'));
     expect(within(editor).getByText('Pick at least one category.')).toBeInTheDocument();
+    expect(within(editor).getByTestId('view-problem').textContent).toMatch(/pick at least one category/i);
     await user.click(within(editor).getByTestId('view-pick-Food'));
     await user.click(within(editor).getByTestId('view-pick-General'));
     expect(within(editor).getByTestId('view-picked-count').textContent).toMatch(/2/);

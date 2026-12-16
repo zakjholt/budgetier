@@ -37,7 +37,16 @@ public class BudgetViewWidget extends AppWidgetProvider {
     static final String EXTRA_VIEW_ID = "view_id";
 
     private static final String HIDDEN = "•••";
-    private static final int MAX_ROWS = 6;
+    // Rows are drawn until the widget is full; this only keeps the update
+    // well under Android's size limit for a widget.
+    private static final int MAX_ROWS = 40;
+    // Room taken by the padding, caption and total, by the note under the
+    // total, by one row and by the "more" line, in dp (see widget_list and
+    // widget_row).
+    private static final int HEADER_DP = 102;
+    private static final int NOTE_DP = 16;
+    private static final int ROW_DP = 31;
+    private static final int MORE_DP = 22;
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -256,9 +265,12 @@ public class BudgetViewWidget extends AppWidgetProvider {
         if (layout == R.layout.widget_list) {
             JSONArray rows = view.optJSONArray("rows");
             int count = rows == null ? 0 : rows.length();
-            int room = Math.max(1, Math.min(MAX_ROWS, (height - 104) / 34));
-            int shown = count > room ? room - 1 : count;
-            if (shown < 1) shown = Math.min(1, count);
+            int space = height - HEADER_DP - (note.isEmpty() || hide ? 0 : NOTE_DP);
+            int room = Math.max(1, Math.min(MAX_ROWS, space / ROW_DP));
+            int shown = count;
+            if (count > room) {
+                shown = Math.max(1, Math.min(MAX_ROWS, (space - MORE_DP) / ROW_DP));
+            }
             rv.removeAllViews(R.id.widget_rows);
             float density = context.getResources().getDisplayMetrics().density;
             int barWidth = Math.max(40, Math.round((width - 32) * density));

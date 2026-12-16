@@ -1,6 +1,6 @@
 // Saved views on the Budget screen: a row of chips under the month, a panel
 // with just a view's categories, and the sheet that makes or edits a view.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -270,9 +270,23 @@ export function ViewEditor({
 
   const toggle = (id: string) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
 
+  const nameRef = useRef<HTMLInputElement>(null);
+  const problem = !trimmed
+    ? t('Add a name for this view to save it.')
+    : kept.length === 0
+      ? t('Pick at least one category to save this view.')
+      : null;
+
   const save = (addWidget: boolean) => {
     setTried(true);
-    if (!valid) return;
+    if (!valid) {
+      // The name is at the top of a long sheet, so bring it into view.
+      if (!trimmed) {
+        nameRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        nameRef.current?.focus();
+      }
+      return;
+    }
     const categories = order.filter(id => kept.includes(id));
     onSave({ id: view?.id ?? newViewId(), name: trimmed, categories, show }, addWidget);
   };
@@ -282,9 +296,10 @@ export function ViewEditor({
       <div className="s-view-editor">
         <Field label={t('Name')} error={tried && !trimmed ? t('Give the view a name.') : undefined}>
           <Input
+            ref={nameRef}
             value={name}
             onChange={e => setName(e.target.value)}
-            placeholder={t('Daily')}
+            placeholder={t('Name this view, like Daily')}
             maxLength={40}
             data-testid="view-name"
           />
@@ -337,25 +352,32 @@ export function ViewEditor({
             </div>
           ))}
         </div>
-        <div className="s-view-editor-foot">
-          <Button variant="primary" block onClick={() => save(false)} data-testid="view-save">
-            {t('Save view')}
-          </Button>
-          {widgetsSupported() && (
-            <Button block icon="device" onClick={() => save(true)} data-testid="view-save-widget">
-              {t('Save and add widget')}
+        {view &&
+          (confirmDelete ? (
+            <Button variant="danger" block icon="trash" onClick={() => onDelete(view.id)} data-testid="view-delete-confirm">
+              {t('Delete {{name}}', { name: view.name })}
             </Button>
+          ) : (
+            <Button variant="ghost" block icon="trash" onClick={() => setConfirmDelete(true)} data-testid="view-delete">
+              {t('Delete view')}
+            </Button>
+          ))}
+        <div className="s-view-editor-foot">
+          {tried && problem && (
+            <span className="s-error" role="alert" data-testid="view-problem">
+              {problem}
+            </span>
           )}
-          {view &&
-            (confirmDelete ? (
-              <Button variant="danger" block icon="trash" onClick={() => onDelete(view.id)} data-testid="view-delete-confirm">
-                {t('Delete {{name}}', { name: view.name })}
+          <div className="s-view-editor-buttons">
+            <Button variant="primary" block onClick={() => save(false)} data-testid="view-save">
+              {t('Save view')}
+            </Button>
+            {widgetsSupported() && (
+              <Button block icon="device" onClick={() => save(true)} data-testid="view-save-widget">
+                {t('Save and add widget')}
               </Button>
-            ) : (
-              <Button variant="ghost" block icon="trash" onClick={() => setConfirmDelete(true)} data-testid="view-delete">
-                {t('Delete view')}
-              </Button>
-            ))}
+            )}
+          </div>
         </div>
       </div>
     </Sheet>
