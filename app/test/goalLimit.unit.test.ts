@@ -9,6 +9,7 @@ import {
   waterline,
   splitPlan,
   fillFromLeft,
+  priorityChanges,
   type GoalRow,
 } from '../src/goals/goalLimit';
 
@@ -127,5 +128,99 @@ describe('refills at the last priority', () => {
       ['trip', k(100), 'partial'],
     ]);
     expect(fillFromLeft([row('fund', 4, 1000, true)], -k(50), order)[0]).toMatchObject({ got: 0, state: 'out' });
+  });
+});
+
+describe('refills at the end of the list', () => {
+  const row = (categoryId: string, priority: number, amount: number, refill = false): GoalRow => ({
+    key: `${categoryId}:${priority}`,
+    categoryId,
+    name: categoryId,
+    priority,
+    amount: k(amount),
+    detail: '',
+    refill,
+  });
+  const order = (id: string) => ['rent', 'food', 'fund', 'trip'].indexOf(id);
+
+  test('each with its own number, they still fill with what is left, in number order', () => {
+    const { main, leftover } = splitPlan([row('trip', 3, 300, true), row('rent', 1, 1500), row('fund', 4, 1000, true)], order);
+    expect(main.map(r => r.categoryId)).toEqual(['rent']);
+    expect(leftover.map(r => r.categoryId)).toEqual(['trip', 'fund']);
+    const r = fillFromLeft(leftover, k(500), order);
+    expect(r.map(x => [x.categoryId, x.got])).toEqual([
+      ['trip', k(300)],
+      ['fund', k(200)],
+    ]);
+  });
+
+  test('a refill with something after it stays in the list', () => {
+    expect(splitPlan([row('fund', 2, 100, true), row('trip', 3, 300)], order).leftover).toEqual([]);
+  });
+});
+
+describe('priorityChanges', () => {
+  const row = (categoryId: string, priority: number): GoalRow => ({
+    key: `${categoryId}:${priority}`,
+    categoryId,
+    name: categoryId,
+    priority,
+    amount: 0,
+    detail: '',
+  });
+  // Changes in a fixed order, so the tests read the same whatever order they come in.
+  const sorted = <T extends { categoryId: string; from: number }>(list: T[]) =>
+    [...list].sort((a, b) => a.categoryId.localeCompare(b.categoryId) || a.from - b.from);
+
+  test('a goal dropped between two others takes the number between them, and the rest move up one', () => {
+    const goals = [row('a', 1), row('b', 2), row('c', 3), row('d', 4)];
+    expect(sorted(priorityChanges(goals, 'd:4', { top: false, beforeKey: 'b:2' }))).toEqual(sorted([
+      { categoryId: 'b', from: 2, to: 3 },
+      { categoryId: 'c', from: 3, to: 4 },
+      { categoryId: 'd', from: 4, to: 2 },
+    ]));
+    // Down to the end.
+    expect(sorted(priorityChanges(goals, 'a:1', { top: false, beforeKey: null }))).toEqual(sorted([
+      { categoryId: 'b', from: 2, to: 1 },
+      { categoryId: 'c', from: 3, to: 2 },
+      { categoryId: 'd', from: 4, to: 3 },
+      { categoryId: 'a', from: 1, to: 4 },
+    ]));
+    // Dropped where it already is.
+    expect(sorted(priorityChanges(goals, 'b:2', { top: false, beforeKey: 'c:3' }))).toEqual([]);
+  });
+
+  test('goals that shared a number each get their own, in the order Actual filled them', () => {
+    // Two at 1 and two at 2, already in fill order (category order within a number).
+    const goals = [row('top', 0), row('a', 1), row('b', 1), row('c', 2), row('d', 2)];
+    expect(sorted(priorityChanges(goals, 'd:2', { top: false, beforeKey: 'b:1' }))).toEqual(sorted([
+      { categoryId: 'b', from: 1, to: 3 },
+      { categoryId: 'c', from: 2, to: 4 },
+      { categoryId: 'd', from: 2, to: 2 },
+    ].filter(c => c.from !== c.to)));
+  });
+
+  test('to and from the top, where goals have no number', () => {
+    const goals = [row('top', 0), row('a', 1), row('b', 2), row('c', 3)];
+    expect(sorted(priorityChanges(goals, 'b:2', { top: true }))).toEqual(sorted([
+      { categoryId: 'b', from: 2, to: 0 },
+      { categoryId: 'c', from: 3, to: 2 },
+    ]));
+    expect(sorted(priorityChanges(goals, 'top:0', { top: false, beforeKey: 'a:1' }))).toEqual(sorted([
+      { categoryId: 'top', from: 0, to: 1 },
+      { categoryId: 'a', from: 1, to: 2 },
+      { categoryId: 'b', from: 2, to: 3 },
+      { categoryId: 'c', from: 3, to: 4 },
+    ]));
+    expect(priorityChanges(goals, 'top:0', { top: true })).toEqual([]);
+  });
+
+  test('a category with goals at two numbers keeps them apart', () => {
+    const goals = [row('a', 1), row('b', 2), row('a', 3)];
+    expect(sorted(priorityChanges(goals, 'a:3', { top: false, beforeKey: 'a:1' }))).toEqual(sorted([
+      { categoryId: 'a', from: 1, to: 2 },
+      { categoryId: 'b', from: 2, to: 3 },
+      { categoryId: 'a', from: 3, to: 1 },
+    ]));
   });
 });

@@ -383,6 +383,84 @@ function useSchedules() {
   return names;
 }
 
+/** Lists numbers in use, folding runs: 1 to 6, 9. */
+function numberList(used: number[]) {
+  const parts: string[] = [];
+  for (let i = 0; i < used.length; i++) {
+    let j = i;
+    while (j + 1 < used.length && used[j + 1] === used[j] + 1) j++;
+    parts.push(j - i >= 2 ? `${used[i]}–${used[j]}` : used.slice(i, j + 1).join(', '));
+    i = j;
+  }
+  return parts.join(', ');
+}
+
+/** Top (no number), or a priority number of its own. */
+function PriorityPicker({ priority, used, onChange }: { priority: number; used: number[]; onChange: (p: number) => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState(priority > 0 ? String(priority) : '');
+  useEffect(() => setText(priority > 0 ? String(priority) : ''), [priority]);
+  const numbered = priority > 0;
+  const next = (used.length ? Math.max(...used) : 0) + 1;
+  return (
+    <div className="s-goal-priority">
+      <Label>{t('Priority')}</Label>
+      <div className="s-goal-prios" role="radiogroup" aria-label={t('Priority')}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={!numbered}
+          className={cx('s-goal-prio-opt', !numbered && 's-goal-prio-on')}
+          onClick={() => onChange(0)}
+          data-testid="goal-priority-top"
+        >
+          {t('Top')}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={numbered}
+          className={cx('s-goal-prio-opt', numbered && 's-goal-prio-on')}
+          onClick={() => !numbered && onChange(next)}
+          data-testid="goal-priority-numbered"
+        >
+          {t('Number')}
+        </button>
+        {numbered && (
+          <div className="s-goal-stepper">
+            <button type="button" aria-label={t('Lower number')} disabled={priority <= 1} onClick={() => onChange(Math.max(1, priority - 1))}>
+              <Icon name="minus" size={16} />
+            </button>
+            <input
+              className="s-mono"
+              inputMode="numeric"
+              aria-label={t('Priority number')}
+              data-testid="goal-priority-number"
+              value={text}
+              onChange={e => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                setText(digits);
+                if (Number(digits) > 0) onChange(Number(digits));
+              }}
+              onBlur={() => setText(String(priority))}
+            />
+            <button type="button" aria-label={t('Higher number')} disabled={priority >= 9999} onClick={() => onChange(priority + 1)}>
+              <Icon name="plus" size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+      <span className="s-hint">
+        {used.length
+          ? t('Top goals fill first, even past your goal limit, then lower numbers before higher ones. Your goals use {{list}}. Goals that share a number fill in category order.', {
+              list: numberList(used),
+            })
+          : t('Top goals fill first, even past your goal limit, then lower numbers before higher ones.')}
+      </span>
+    </div>
+  );
+}
+
 function AmountInput({ value, onChange, label }: { value: number; onChange: (v: number | null) => void; label: string }) {
   const [text, setText] = useState(value > 0 ? formatAmount(value) : '');
   return (
@@ -601,32 +679,7 @@ function GoalEditor({
         {sentence}
       </div>
 
-      {hasPriority && (
-        <div className="s-goal-priority">
-          <Label>{t('Priority')}</Label>
-          <div className="s-goal-prios" role="radiogroup" aria-label={t('Priority')}>
-            {[0, 1, 2, 3, 4, 5].map(p => (
-              <button
-                key={p}
-                type="button"
-                role="radio"
-                aria-checked={form.priority === p}
-                className={cx('s-goal-prio-opt', form.priority === p && 's-goal-prio-on')}
-                onClick={() => set({ priority: p })}
-              >
-                {p === 0 ? t('Top') : p}
-              </button>
-            ))}
-          </div>
-          <span className="s-hint">
-            {usedPriorities.length
-              ? t('Top goals fill first, even past your goal limit, then lower numbers before higher ones. Your goals use {{list}}.', {
-                  list: usedPriorities.join(', '),
-                })
-              : t('Top goals fill first, even past your goal limit, then lower numbers before higher ones.')}
-          </span>
-        </div>
-      )}
+      {hasPriority && <PriorityPicker priority={form.priority} used={usedPriorities} onChange={priority => set({ priority })} />}
 
       <div className="s-goal-line">
         <Label>{t('Saved in the notes as')}</Label>

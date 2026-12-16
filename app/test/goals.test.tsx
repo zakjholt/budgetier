@@ -159,7 +159,16 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
   await user.click(within(goalsScreen).getByRole('button', { name: 'Add a goal' }));
   await user.click(await screen.findByRole('button', { name: /Saving up by a date/ }, T));
   await user.type(screen.getByRole('textbox', { name: 'Amount' }), '600');
-  await user.click(screen.getByRole('radio', { name: '2' }));
+  // A goal can have any priority number: pick Number, then type it or step it.
+  await user.click(screen.getByRole('radio', { name: 'Number' }));
+  const priority = screen.getByRole('textbox', { name: 'Priority number' });
+  await user.clear(priority);
+  await user.type(priority, '12');
+  expect(screen.getByTestId('goal-line').textContent).toMatch(/^#template-12 /);
+  await user.click(screen.getByRole('button', { name: 'Lower number' }));
+  expect(screen.getByTestId('goal-line').textContent).toMatch(/^#template-11 /);
+  await user.clear(priority);
+  await user.type(priority, '2');
   const target = addMonths(month, 12);
   expect(screen.getByTestId('goal-line').textContent).toBe(`#template-2 600 by ${target}`);
   await user.click(screen.getByRole('button', { name: 'Add goal' }));

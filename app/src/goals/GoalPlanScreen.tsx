@@ -2,7 +2,7 @@
 // a monthly limit for goals. A line marks where a normal month's money runs
 // out, so goals that overcommit the budget show before the month does.
 import { Fragment, type ReactNode } from 'react';
-import { Button as AriaButton, GridList, GridListItem } from 'react-aria-components';
+import { Button as AriaButton, GridList, GridListItem, type ItemDropTarget } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
 
@@ -17,9 +17,9 @@ import { Icon } from '../ui/icons';
 import { Empty, Header, Label, Loading, Screen, cx } from '../ui/kit';
 import { useListDnd } from '../ui/Reorderable';
 
-import { fillFromLeft, splitPlan, waterline, type IncomeMethod, type WaterRow } from './goalLimit';
+import { fillFromLeft, priorityChanges, splitPlan, waterline, type IncomeMethod, type WaterRow } from './goalLimit';
 import { useSentence } from './GoalsScreen';
-import { moveGoalPriority } from './movePriority';
+import { setGoalPriorities } from './movePriority';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 
 export function useMethodText() {
@@ -58,7 +58,7 @@ export function GoalPlanScreen() {
   }
 
   const limit = limitInfo.limit;
-  const split = splitPlan(plan.rows);
+  const split = splitPlan(plan.rows, plan.order);
   const line = waterline(split.main, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
   const leftover = fillFromLeft(split.leftover, limit != null ? limit - line.total : Number.MAX_SAFE_INTEGER, plan.order);
   const open = (id: string) => navigate(`/categories/${id}/goals?month=${month}`);
@@ -85,43 +85,64 @@ export function GoalPlanScreen() {
             how: methodText(limitInfo.settings.method),
           });
 
-  const priorityLabel = (p: number) => (p === 0 ? t('Top priority · always filled, even past the limit') : t('Priority {{n}}', { n: p }));
-  // Sections of the list, each its own drag list. A goal dragged into another
-  // section takes that section's priority. The limit line can split a section.
+  // Sections of the list, each its own drag list: goals with no number at
+  // the top, then every numbered goal in order. The limit line can split the
+  // numbered goals. Refills Actual fills last come after them.
   const segments: Segment[] = [];
   line.rows.forEach((row, i) => {
     const prev = segments[segments.length - 1];
-    const newPriority = !prev || prev.priority !== row.priority || prev.kind !== 'main';
+    const kind: Segment['kind'] = row.priority === 0 ? 'top' : 'main';
+    const newKind = !prev || prev.kind !== kind;
     const lineHere = limit != null && i === line.lineAt;
-    if (newPriority || lineHere) {
+    if (newKind || lineHere) {
       segments.push({
-        key: `${row.priority}:${i}`,
-        kind: 'main',
-        priority: row.priority,
-        title: newPriority ? priorityLabel(row.priority) : null,
+        key: `${kind}:${i}`,
+        kind,
+        title: !newKind ? null : kind === 'top' ? t('Top priority · always filled, even past the limit') : t('In priority order'),
         lineBefore: lineHere && row.state === 'out',
         rows: [],
       });
     }
     segments[segments.length - 1].rows.push(row);
-    if (lineHere && row.state === 'partial') segments.push({ key: `line:${i}`, kind: 'main', priority: row.priority, title: null, lineBefore: true, rows: [] });
+    if (lineHere && row.state === 'partial') segments.push({ key: `line:${i}`, kind: 'main', title: null, lineBefore: true, rows: [] });
   });
   if (leftover.length > 0) {
     segments.push({
       key: 'leftover',
       kind: 'leftover',
-      priority: leftover[0].priority,
       title: t('Fills with what is left · up to its cap'),
       lineBefore: false,
       rows: leftover,
     });
   }
-  const move = (rowKey: string, to: number) => {
-    const at = rowKey.lastIndexOf(':');
-    const from = Number(rowKey.slice(at + 1));
-    if (from === to) return;
+  // Every goal in the order Actual fills them, and the numbered ones alone.
+  const ordered = [...line.rows, ...leftover];
+  const numbered = ordered.filter(r => r.priority > 0);
+  const shared = numbered.some((r, i) => i > 0 && numbered[i - 1].priority === r.priority);
+  const move = (rowKey: string, segment: Segment, target: ItemDropTarget) => {
+    // The numbered goal after `key`, leaving out the one being moved.
+    const after = (key: string) => {
+      const rest = numbered.filter(r => r.key !== rowKey);
+      const at = rest.findIndex(r => r.key === key);
+      if (at >= 0) return rest[at + 1]?.key ?? null;
+      // `key` is the goal being moved: it stays where it is.
+      const own = numbered.findIndex(r => r.key === key);
+      return own >= 0 ? (numbered.slice(own + 1)[0]?.key ?? null) : null;
+    };
+    let beforeKey: string | null;
+    const key = String(target.key);
+    if (key === '__end__') {
+      const last = segment.rows[segment.rows.length - 1];
+      beforeKey = last ? after(last.key) : null;
+    } else if (target.dropPosition === 'before' && key !== rowKey) {
+      beforeKey = key;
+    } else {
+      beforeKey = after(key);
+    }
+    const changes = priorityChanges(ordered, rowKey, segment.kind === 'top' ? { top: true } : { top: false, beforeKey });
+    if (!changes.length) return;
     haptic('confirm');
-    void moveGoalPriority(rowKey.slice(0, at), from, to);
+    void setGoalPriorities(changes);
   };
 
   const changeLimit = () => navigate(`/goals/limit?month=${month}`);
@@ -175,7 +196,9 @@ export function GoalPlanScreen() {
         </Empty>
       ) : (
         <>
-          <p className="s-plan-intro">{t('Goals are filled in this order, the same order Actual uses. A normal month runs out at the line.')}</p>
+          <p className="s-plan-intro">
+            {t('Goals are filled in this order, the same order Actual uses: lowest number first. A normal month runs out at the line.')}
+          </p>
           <div data-testid="goal-plan-list">
             {segments.map(seg => (
               <Fragment key={seg.key}>
@@ -185,9 +208,14 @@ export function GoalPlanScreen() {
               </Fragment>
             ))}
           </div>
+          {shared && (
+            <p className="s-hint s-plan-shared" data-testid="goal-plan-shared">
+              {t('Goals that share a number are filled in category order. Move any goal and each one gets its own number, in this same order.')}
+            </p>
+          )}
           {leftover.length > 0 && (
             <p className="s-hint s-plan-leftover-hint">
-              {t('Refills at your last priority get whatever the goals above leave, so they are not counted against the limit.')}
+              {t('Refills at the end of the list get whatever the goals above leave, so they are not counted against the limit.')}
             </p>
           )}
         </>
@@ -209,15 +237,14 @@ export function GoalPlanScreen() {
           ))}
         </>
       )}
-      <p className="s-hint s-plan-foot">{t("Tap a goal to change it. Press and hold a goal, then drag it into another priority to move it there. Goals stay as lines in each category's notes, so desktop Actual uses them too.")}</p>
+      <p className="s-hint s-plan-foot">{t("Tap a goal to change it. Press and hold a goal, then drag it to where it should be filled. Goals stay as lines in each category's notes, so desktop Actual uses them too.")}</p>
     </Screen>
   );
 }
 
 type Segment = {
   key: string;
-  kind: 'main' | 'leftover';
-  priority: number;
+  kind: 'top' | 'main' | 'leftover';
   title: string | null;
   lineBefore: boolean;
   rows: WaterRow[];
@@ -236,13 +263,13 @@ function GoalList({
   money: (n: number) => string;
   known: boolean;
   onOpen: (categoryId: string) => void;
-  onMove: (rowKey: string, priority: number) => void;
+  onMove: (rowKey: string, segment: Segment, target: ItemDropTarget) => void;
 }) {
   const { t } = useTranslation();
   const { dragAndDropHooks } = useListDnd({
     type: GOAL_TYPE,
     getId: key => segment.rows.find(r => r.key === key)?.key,
-    onMove: id => onMove(id, segment.priority),
+    onMove: (id, target) => onMove(id, segment, target),
   });
   if (segment.rows.length === 0) return null;
   return (
@@ -266,9 +293,20 @@ function GoalList({
 function Grip({ name }: { name: string }) {
   const { t } = useTranslation();
   return (
-    <AriaButton slot="drag" className="s-reorder-grip s-plan-grip" aria-label={t('Drag {{name}} to another priority', { name })}>
+    <AriaButton slot="drag" className="s-reorder-grip s-plan-grip" aria-label={t('Drag {{name}}', { name })}>
       <Icon name="grip" size={16} />
     </AriaButton>
+  );
+}
+
+/** The goal's priority number, as it is written in the notes. */
+function Num({ priority }: { priority: number }) {
+  const { t } = useTranslation();
+  if (priority <= 0) return null;
+  return (
+    <span className="s-plan-num" aria-label={t('Priority {{n}}', { n: priority })} data-testid="goal-plan-num">
+      {priority}
+    </span>
   );
 }
 
@@ -284,6 +322,7 @@ function PlanRow({ row, money }: { row: WaterRow; money: (n: number) => string }
       data-state={row.state}
     >
       <Grip name={row.name} />
+      <Num priority={row.priority} />
       <span className="s-plan-row-text">
         <span>{row.name}</span>
         {row.detail && <span className="t-dim">{row.detail}</span>}
@@ -304,6 +343,7 @@ function LeftoverRow({ row, money, known }: { row: WaterRow; money: (n: number) 
   return (
     <GridListItem id={row.key} textValue={row.name} className="s-plan-row" data-testid="goal-plan-leftover" data-state={row.state}>
       <Grip name={row.name} />
+      <Num priority={row.priority} />
       <span className="s-plan-row-text">
         <span>{row.name}</span>
         <span className="t-dim">

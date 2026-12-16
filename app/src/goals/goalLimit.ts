@@ -132,7 +132,7 @@ export type Waterline = {
  * no priority are filled even past the limit, as Actual does.
  */
 export function waterline(rows: GoalRow[], limit: number, order: (categoryId: string) => number): Waterline {
-  const sorted = [...rows].sort((a, b) => a.priority - b.priority || order(a.categoryId) - order(b.categoryId));
+  const sorted = fillOrder(rows, order);
   let running = 0;
   let lineAt = -1;
   const out: WaterRow[] = sorted.map((r, i) => {
@@ -156,29 +156,64 @@ export function waterline(rows: GoalRow[], limit: number, order: (categoryId: st
   };
 }
 
-/**
- * Splits off refills at the last priority. Actual fills them only after every
- * other goal, with whatever is left, so they don't count against the limit:
- * they show what a normal month leaves them instead.
- */
-export function splitPlan(rows: GoalRow[]): { main: GoalRow[]; leftover: GoalRow[] } {
-  const last = Math.max(0, ...rows.map(r => r.priority));
-  if (last === 0) return { main: rows, leftover: [] };
-  const isLeftover = (r: GoalRow) => r.priority === last && !!r.refill;
-  if (!rows.filter(r => r.priority === last).every(isLeftover)) return { main: rows, leftover: [] };
-  return { main: rows.filter(r => !isLeftover(r)), leftover: rows.filter(isLeftover) };
+/** The order Actual fills goals in: lowest priority number first, then category order. */
+export function fillOrder<T extends GoalRow>(rows: T[], order: (categoryId: string) => number): T[] {
+  return [...rows].sort((a, b) => a.priority - b.priority || order(a.categoryId) - order(b.categoryId));
 }
 
-/** Shares what is left over the refills in category order, the way Actual does. */
+/**
+ * Splits off the refills that Actual fills last. It fills them only after
+ * every other goal, with whatever is left, so they don't count against the
+ * limit: they show what a normal month leaves them instead.
+ */
+export function splitPlan(rows: GoalRow[], order: (categoryId: string) => number = () => 0): { main: GoalRow[]; leftover: GoalRow[] } {
+  const sorted = fillOrder(rows, order);
+  let at = sorted.length;
+  while (at > 0 && sorted[at - 1].priority > 0 && sorted[at - 1].refill) at--;
+  if (at === sorted.length) return { main: rows, leftover: [] };
+  const leftover = new Set(sorted.slice(at));
+  return { main: rows.filter(r => !leftover.has(r)), leftover: sorted.slice(at) };
+}
+
+/** Shares what is left over the refills in the order Actual fills them. */
 export function fillFromLeft(rows: GoalRow[], left: number, order: (categoryId: string) => number): WaterRow[] {
   let remaining = Math.max(0, left);
   let running = 0;
-  return [...rows]
-    .sort((a, b) => order(a.categoryId) - order(b.categoryId))
-    .map(r => {
-      const got = Math.min(r.amount, remaining);
-      remaining -= got;
-      running += got;
-      return { ...r, got, running, state: got >= r.amount ? 'in' : got > 0 ? 'partial' : 'out' };
-    });
+  return fillOrder(rows, order).map(r => {
+    const got = Math.min(r.amount, remaining);
+    remaining -= got;
+    running += got;
+    return { ...r, got, running, state: got >= r.amount ? 'in' : got > 0 ? 'partial' : 'out' };
+  });
+}
+
+/**
+ * New priority numbers after a goal is dragged. `ordered` is every goal in the
+ * order Actual fills them. The goal goes to the top (no number, filled even
+ * past the limit) or just before `beforeKey` (null for the end). Every goal
+ * with a number then gets its own, 1 upward, in the new order. Goals that
+ * shared a number were filled in category order, which this order keeps, so
+ * nothing changes for them except the number.
+ */
+export function priorityChanges(
+  ordered: GoalRow[],
+  movedKey: string,
+  to: { top: true } | { top: false; beforeKey: string | null },
+): Array<{ categoryId: string; from: number; to: number }> {
+  const moved = ordered.find(r => r.key === movedKey);
+  // Moving a top goal around the top changes nothing: they are all filled.
+  if (!moved || (to.top && moved.priority === 0)) return [];
+  const next = new Map<GoalRow, number>();
+  const numbered = ordered.filter(r => r.priority > 0 && r !== moved);
+  if (to.top) {
+    next.set(moved, 0);
+  } else {
+    const { beforeKey } = to as { beforeKey: string | null };
+    const at = beforeKey == null ? -1 : numbered.findIndex(r => r.key === beforeKey);
+    numbered.splice(at < 0 ? numbered.length : at, 0, moved);
+  }
+  numbered.forEach((r, i) => next.set(r, i + 1));
+  return [...next]
+    .filter(([r, p]) => r.priority !== p)
+    .map(([r, p]) => ({ categoryId: r.categoryId, from: r.priority, to: p }));
 }

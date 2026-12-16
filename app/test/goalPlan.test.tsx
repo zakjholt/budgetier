@@ -5,6 +5,7 @@ import { q } from '@actual-app/core/shared/query';
 import { saveSyncedPrefs } from '@actual-app/web/src/prefs/prefsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { pickUp } from './harness/dnd';
 import { act, renderApp, screen, waitFor, within } from './harness/render';
 
 const T = { timeout: 30000 };
@@ -30,7 +31,7 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
   const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
-  const [always, first, second, refill] = cats;
+  const [always, first, second, refill, extra] = cats;
   await act(async () => {
     await send('notes-save', { id: always.id, note: '#template 1000' });
     await send('notes-save', { id: first.id, note: '#template-1 500' });
@@ -75,18 +76,60 @@ test('the goals screen lines goals up against the monthly limit', async () => {
   expect(screen.getAllByTestId('goal-plan-row')[1].textContent).toMatch(/200.*of.*500/);
   expect(screen.getAllByTestId('goal-plan-line')).toHaveLength(1);
 
-  expect(screen.getByText('Priority 2')).toBeTruthy();
-  // Dragging the last goal into priority 1 moves its line there: and its
-  // section goes away.
-  const { moveGoalPriority } = await import('../src/goals/movePriority');
+  // Each numbered goal shows its own number; the top goal has none.
+  const numbers = () => screen.getAllByTestId('goal-plan-num').map(n => n.textContent);
+  expect(numbers()).toEqual(['1', '2', '3']);
+  expect(screen.queryByTestId('goal-plan-shared')).toBeNull();
+
+  const noteOf = async (id: string) => {
+    const { data: n } = await aqlQuery(q('notes').filter({ id }).select(['note']));
+    return (n as { note: string }[])[0].note;
+  };
+  const press = async (key: string, label: string) => {
+    for (let i = 0; i < 12 && document.activeElement?.getAttribute('aria-label') !== label; i++) await app.user.keyboard(key);
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(label);
+    await app.user.keyboard('{Enter}');
+    await waitFor(() => expect(document.querySelectorAll('[aria-roledescription="drop indicator"]')).toHaveLength(0), T);
+  };
+
+  // Drag priority 1 below priority 2, past the limit line: they swap numbers.
+  await pickUp(first.name);
+  await app.user.keyboard('{Tab}');
+  await press('{ArrowDown}', `Insert after ${second.name}`);
+  await waitFor(async () => expect(await noteOf(second.id)).toBe('#template-1 400'), T);
+  expect(await noteOf(first.id)).toBe('#template-2 500');
+  // The refill keeps its number and still fills with what is left.
+  expect(await noteOf(refill.id)).toBe('#template-3 up to 50\n#goal 50');
+  await waitFor(() => expect(names()[1]).toContain(second.name), T);
+  expect(names()[2]).toContain(first.name);
+
+  // Goals from desktop Actual can share a number. They show it, with a note,
+  // and the next move gives each goal its own number in the same order.
   await act(async () => {
-    await moveGoalPriority(second.id, 2, 1);
+    await send('notes-save', { id: extra.id, note: '#template-2 50' });
+    await send('budget/store-note-templates' as never);
   });
-  await waitFor(async () => {
-    const { data: n } = await aqlQuery(q('notes').filter({ id: second.id }).select(['note']));
-    expect((n as { note: string }[])[0].note).toBe('#template-1 400');
-  }, T);
-  await waitFor(() => expect(screen.queryByText('Priority 2')).toBeNull(), T);
+  await waitFor(() => expect(numbers()).toEqual(['1', '2', '2', '3']), T);
+  expect(screen.getByTestId('goal-plan-shared')).toBeTruthy();
+  expect(names()[3]).toContain(extra.name);
+  await pickUp(extra.name);
+  await press('{ArrowUp}', `Insert before ${first.name}`);
+  await waitFor(async () => expect(await noteOf(extra.id)).toBe('#template-2 50'), T);
+  await waitFor(async () => expect(await noteOf(first.id)).toBe('#template-3 500'), T);
+  expect(await noteOf(second.id)).toBe('#template-1 400');
+  expect(await noteOf(refill.id)).toBe('#template-4 up to 50\n#goal 50');
+  await waitFor(() => expect(numbers()).toEqual(['1', '2', '3', '4']), T);
+  expect(screen.queryByTestId('goal-plan-shared')).toBeNull();
+
+  // A goal dragged up into the top section loses its number; the rest close up.
+  await pickUp(first.name);
+  for (let i = 0; i < 3 && !document.activeElement?.getAttribute('aria-label')?.includes(always.name); i++) {
+    await app.user.keyboard('{Shift>}{Tab}{/Shift}');
+  }
+  await press('{ArrowDown}', `Insert after ${always.name}`);
+  await waitFor(async () => expect(await noteOf(first.id)).toBe('#template 500'), T);
+  await waitFor(async () => expect(await noteOf(refill.id)).toBe('#template-3 up to 50\n#goal 50'), T);
+  expect(await noteOf(extra.id)).toBe('#template-2 50');
 
   // Tapping a goal opens that category's goals.
   await app.user.click(screen.getAllByTestId('goal-plan-row').find(r => r.textContent?.includes(second.name))!);
