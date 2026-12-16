@@ -72,23 +72,24 @@ async function tapInSheet(name: RegExp | string) {
   await app.user.click(await screen.findByRole('button', { name }, T));
 }
 
-async function monthMenu(label: RegExp | string) {
+async function monthTools(label: RegExp | string) {
   await noDialogs();
-  await app.user.click(screen.getByTestId('month'));
-  await tapInSheet(label);
-  await noDialogs();
+  await app.user.click(await screen.findByTestId('month-tools', {}, T));
+  const sheet = await screen.findByTestId('month-tools-sheet', {}, T);
+  await app.user.click(within(sheet).getByRole('button', { name: label }));
+  await waitFor(() => expect(screen.queryByTestId('month-tools-sheet')).toBeNull(), T);
 }
 
-test('month menu: set budgets to zero, then to the 3-month average', async () => {
+test('month tools: set budgets to zero, then to the 3-month average', async () => {
   await go('#/budget');
   await screen.findByTestId('category-Food', {}, T);
   await waitFor(() => expect(num(screen.getAllByTestId('total-budgeted')[0])).not.toBe(0), T);
 
-  await monthMenu(/set budgets to zero/i);
+  await monthTools(/set every budget to zero/i);
   await waitFor(() => expect(num(cell('Food', 'budgeted'))).toBe(0), T);
   await waitFor(() => expect(num(screen.getAllByTestId('total-budgeted')[0])).toBe(0), T);
 
-  await monthMenu(/3 month average/i);
+  await monthTools(/3 month average/i);
   await waitFor(() => expect(num(screen.getAllByTestId('total-budgeted')[0])).not.toBe(0), T);
 }, 240000);
 
@@ -237,8 +238,10 @@ test('cover overspending one at a time, split across categories and found by sea
 
   const balancesBefore = new Map(cats.map(c => [c.name, num(cell(c.name, 'balance'))]));
   await noDialogs();
-  const banner = (await screen.findByText(/categories are overspent/, {}, T)).closest('.s-row') as HTMLElement;
-  await user.click(within(banner).getByRole('button', { name: /^Cover$/ }));
+  const card = await screen.findByTestId('next-step', {}, T);
+  await waitFor(() => expect(card.dataset.step).toBe('cover'), T);
+  expect(card.textContent).toMatch(/categories went over/);
+  await user.click(within(card).getByRole('button', { name: /^Cover$/ }));
   const cover = await screen.findByTestId('cover-screen', {}, T);
   const steps = Number((await within(cover).findByText(/^1 of \d+$/, {}, T)).textContent!.split(' of ')[1]);
   expect(steps).toBeGreaterThanOrEqual(2);

@@ -57,14 +57,6 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
   // Every budget change goes through Actual's typed action, so a wrong
   // action name or a missing amount fails the type check, not the budget.
   const budgetAction = useCallback((action: BudgetAction) => applyBudgetAction.mutate(action), [applyBudgetAction]);
-  // Actual's own month menu and budget summary sheets call back with
-  // (month, type, args) and loosely typed arguments; they hand over Actual's
-  // own action names, so they are passed through as they are.
-  const modalBudgetAction = useCallback(
-    (m: string, type: string, args: unknown) => budgetAction({ month: m, type, args } as BudgetAction),
-    [budgetAction],
-  );
-
   const saveNotes = useCallback(async (id: string, note: string) => {
     await send('notes-save', { id, note });
   }, []);
@@ -308,28 +300,10 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     [budgetAction, budgetType, byId, dispatch, format, month, navigate, showUndoNotification, t],
   );
 
-  const openMonthMenu = useCallback(() => {
-    dispatch(
-      pushModal({
-        modal: {
-          name: `${budgetType}-budget-month-menu`,
-          options: {
-            month,
-            onBudgetAction: modalBudgetAction,
-            onEditNotes: (m: string) => openNotes(`budget-${m}`, monthUtils.format(m, "MMMM ''yy", locale)),
-          },
-        },
-      } as never),
-    );
-  }, [modalBudgetAction, budgetType, dispatch, locale, month, openNotes]);
-
-  const openSummary = useCallback(() => {
-    if (budgetType === 'tracking') {
-      dispatch(pushModal({ modal: { name: 'tracking-budget-summary', options: { month } } }));
-    } else {
-      dispatch(pushModal({ modal: { name: 'envelope-budget-summary', options: { month, onBudgetAction: modalBudgetAction } } } as never));
-    }
-  }, [modalBudgetAction, budgetType, dispatch, month]);
+  const openMonthNotes = useCallback(
+    () => openNotes(`budget-${month}`, monthUtils.format(month, "MMMM ''yy", locale)),
+    [locale, month, openNotes],
+  );
 
   const openPageMenu = useCallback(() => {
     dispatch(
@@ -390,8 +364,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     openCategoryMenu,
     openBudgetMenu,
     openBalanceMenu,
-    openMonthMenu,
-    openSummary,
+    openMonthNotes,
     openPageMenu,
     openNewGroup,
     toggleHidden: () => setShowHidden(!showHidden),

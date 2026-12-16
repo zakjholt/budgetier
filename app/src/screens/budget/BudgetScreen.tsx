@@ -1,6 +1,6 @@
 // The Budget tab: month header, the three totals, and every category with
 // Budgeted, Spent and Balance columns, for envelope and tracking budgets.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -13,24 +13,19 @@ import { clampMonth } from '@actual-app/web/src/components/budget/MonthsContext'
 import { prewarmMonth } from '@actual-app/web/src/components/budget/util';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
-import { useOverspentCategories } from '@actual-app/web/src/hooks/useOverspentCategories';
 import { SheetNameProvider } from '@actual-app/web/src/hooks/useSheetName';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
-import { useTransactions } from '@actual-app/web/src/hooks/useTransactions';
-import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
-import { uncategorizedTransactions } from '@actual-app/web/src/queries';
-import { useDispatch } from '@actual-app/web/src/redux';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
-import { Banner, Button, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
+import { Button, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
-import type { CoverState } from './CoverScreen';
 import { BudgetMenuSheet } from './BudgetMenuSheet';
+import { BudgetMath, NextStep } from './NextStep';
 import { useBudgetMenus } from './useBudgetMenus';
 import type { BudgetType } from './useBudgetMenus';
 
@@ -52,7 +47,13 @@ function Totals({
   const { t } = useTranslation();
   return (
     <div className="s-totals">
-      <button type="button" className="s-totals-main" onClick={onSummary} data-testid={testId}>
+      <button
+        type="button"
+        className="s-totals-main"
+        onClick={onSummary}
+        data-testid={testId}
+        aria-label={t('{{label}}: show how it adds up', { label })}
+      >
         <Label>{label}</Label>
         <Money value={value} tone={value < 0 ? 'flare' : 'volt'} />
       </button>
@@ -93,101 +94,6 @@ function TrackingStats({ onSummary }: { onSummary: () => void }) {
   return <Totals label={t('Saved')} value={saved} testId="saved" budgeted={budgeted} spent={-spent} onSummary={onSummary} />;
 }
 
-function UncategorizedBanner() {
-  const { t } = useTranslation();
-  const navigate = useNavigate();
-  const query = useMemo(() => uncategorizedTransactions().select('*'), []);
-  const { transactions, isPending } = useTransactions({ query, options: { pageSize: 1000 } });
-  if (isPending || transactions.length === 0) return null;
-  const total = transactions.reduce((sum, tx) => sum + (tx.amount ?? 0), 0);
-  return (
-    <div style={{ padding: '0 16px 10px' }}>
-      <Banner tone="flare" icon="alert">
-        <div className="s-row">
-          <span style={{ flex: 1 }}>
-            {t('{{count}} transactions need a category', { count: transactions.length })} (<Money value={total} />)
-          </span>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              // Go straight into the first one; Save moves on to the next.
-              const ids = [...new Set(transactions.map(tx => tx.parent_id ?? tx.id))];
-              if (ids.length) navigate(`/transactions/${ids[0]}`, { state: { queue: { ids } } });
-              else navigate('/categories/uncategorized');
-            }}
-            style={{ height: 28, color: 'var(--flare)' }}
-            data-testid="categorize"
-          >
-            {t('Categorize')}
-          </Button>
-        </div>
-      </Banner>
-    </div>
-  );
-}
-
-function OverBanners({ month, budgetType, menus }: { month: string; budgetType: BudgetType; menus: ReturnType<typeof useBudgetMenus> }) {
-  const { t } = useTranslation();
-  const dispatch = useDispatch();
-  const navigate = useNavigate();
-  const toBudget = useSheetValue<'envelope-budget', 'to-budget'>(envelopeBudget.toBudget);
-  const { categories: overspent } = useOverspentCategories({ month });
-
-  return (
-    <>
-      {budgetType === 'envelope' && toBudget != null && toBudget < 0 && (
-        <div style={{ padding: '0 16px 10px' }}>
-          <Banner tone="flare" icon="alert">
-            <div className="s-row">
-              <span style={{ flex: 1 }}>{t('You budgeted more than you have.')}</span>
-              <Button variant="ghost" style={{ height: 28, color: 'var(--flare)' }} onClick={() => menus.openCoverOverbudgeted(toBudget)}>
-                {t('Cover')}
-              </Button>
-            </div>
-          </Banner>
-        </div>
-      )}
-      {overspent.length > 0 && (
-        <div style={{ padding: '0 16px 10px' }}>
-          <Banner tone="flare" icon="alert">
-            <div className="s-row">
-              <span style={{ flex: 1 }}>{t('{{count}} categories are overspent', { count: overspent.length })}</span>
-              <Button
-                variant="ghost"
-                style={{ height: 28, color: 'var(--flare)' }}
-                onClick={() =>
-                  budgetType === 'envelope'
-                    ? navigate('/budget/cover', { state: { month, ids: overspent.map(c => c.id) } satisfies CoverState })
-                    : dispatch(
-                        pushModal({
-                          modal: {
-                            name: 'category-autocomplete',
-                            options: {
-                              title: t('Overspent categories'),
-                              month,
-                              categoryGroups: menus.groups
-                                .filter(g => overspent.some(c => c.group === g.id))
-                                .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
-                              showHiddenCategories: true,
-                              onSelect: null,
-                              clearOnSelect: true,
-                              closeOnSelect: false,
-                            },
-                          },
-                        } as never),
-                      )
-                }
-              >
-                {budgetType === 'envelope' ? t('Cover') : t('View')}
-              </Button>
-            </div>
-          </Banner>
-        </div>
-      )}
-    </>
-  );
-}
-
 export function BudgetScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -203,6 +109,7 @@ export function BudgetScreen() {
   const menus = useBudgetMenus({ month, budgetType });
   const [openId, setOpenId] = useState<string | null>(null);
   const [budgetMenu, setBudgetMenu] = useState(false);
+  const [math, setMath] = useState(false);
   const openCategory = openId ? menus.categories.find(c => c.id === openId) : undefined;
 
   useEffect(() => {
@@ -230,9 +137,9 @@ export function BudgetScreen() {
       center={
         <div className="s-monthbar">
           <IconButton icon="chevronLeft" label={t('Previous month')} disabled={!canPrev} onClick={() => setMonth(monthUtils.subMonths(month, 1))} />
-          <button type="button" className="s-month" onClick={menus.openMonthMenu} data-testid="month" aria-label={t('Month menu')}>
+          <span className="s-month" data-testid="month" aria-live="polite">
             {monthUtils.format(month, 'MMM yyyy', locale).toUpperCase()}
-          </button>
+          </span>
           <IconButton icon="chevronRight" label={t('Next month')} disabled={!canNext} onClick={() => setMonth(monthUtils.addMonths(month, 1))} />
         </div>
       }
@@ -246,9 +153,6 @@ export function BudgetScreen() {
               {t('Goals')}
             </button>
           )}
-          <button type="button" className="s-pill" onClick={menus.openSummary} aria-label={t('Budget summary')}>
-            {budgetType === 'envelope' ? t('Envelope') : t('Tracking')}
-          </button>
         </>
       }
     />
@@ -261,9 +165,8 @@ export function BudgetScreen() {
   return (
     <Screen onRefresh={syncNow} header={header} testId="budget-screen">
       <SheetNameProvider name={monthUtils.sheetForMonth(month)}>
-        {budgetType === 'envelope' ? <EnvelopeStats onSummary={menus.openSummary} /> : <TrackingStats onSummary={menus.openSummary} />}
-        <UncategorizedBanner />
-        <OverBanners month={month} budgetType={budgetType} menus={menus} />
+        {budgetType === 'envelope' ? <EnvelopeStats onSummary={() => setMath(true)} /> : <TrackingStats onSummary={() => setMath(true)} />}
+        <NextStep month={month} budgetType={budgetType} menus={menus} />
         <BudgetTable month={month} budgetType={budgetType} menus={menus} onOpen={(c: CategoryEntity) => setOpenId(c.id)} />
         {openCategory && (
           <CategorySheet
@@ -275,6 +178,7 @@ export function BudgetScreen() {
             onClose={() => setOpenId(null)}
           />
         )}
+        {math && <BudgetMath month={month} budgetType={budgetType} onClose={() => setMath(false)} />}
         {budgetMenu && <BudgetMenuSheet showHidden={menus.showHidden} onToggleHidden={menus.toggleHidden} onAddGroup={menus.openNewGroup} onClose={() => setBudgetMenu(false)} />}
         <div style={{ padding: 16 }}>
           <Button variant="ghost" icon="plus" block onClick={menus.openNewGroup}>

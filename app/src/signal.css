@@ -315,6 +315,13 @@
 .s-toasts { position: fixed; left: 12px; right: 12px; bottom: calc(76px + var(--safe-bottom)); z-index: 4000; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .s-toast { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: calc(12px * var(--round)); background: var(--panel-2); border: 1px solid var(--rule-strong);
   color: var(--text); font-size: 14px; box-shadow: var(--shadow-pop); }
+.s-toast { position: relative; overflow: hidden; }
+/* Shrinks from full width to nothing over the notification's timeout. */
+.s-toast-timer { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); opacity: .7; transform-origin: left center;
+  animation-name: s-toast-timer; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes s-toast-timer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.s-toast-error .s-toast-timer { background: var(--danger); }
+.s-toast-warning .s-toast-timer { background: var(--flare); }
 .s-toast-error { border-color: var(--danger); }
 .s-toast-warning { border-color: var(--flare); }
 .s-toast-body { flex: 1; display: flex; flex-direction: column; gap: 4px; }
@@ -556,3 +563,23 @@
 .s-plan-row[data-dragging] { opacity: .45; }
 .s-plan-row[data-focus-visible] { box-shadow: inset 0 0 0 2px var(--link); outline: none; }
 .s-plan-row[data-drop-target] { background: var(--panel-2); }
+
+/* The budget's next-step card: one thing to do this month. */
+.s-next { margin: 0 16px 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border-radius: calc(12px * var(--round));
+  background: var(--panel); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); }
+.s-next-volt { border-color: var(--volt); }
+.s-next-flare { border-color: var(--flare-edge, var(--flare)); }
+.s-next-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.s-next-volt .s-next-head .s-label { color: var(--volt); }
+.s-next-flare .s-next-head .s-label { color: var(--flare); }
+.s-next-tools { background: none; border: 0; padding: 4px 0; min-height: 32px; color: var(--link); font-size: 13px; text-align: right; }
+.s-next-text { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); }
+.s-next-actions { display: flex; flex-direction: column; gap: 4px; }
+.s-next-actions .s-btn-ghost { height: 36px; }
+/* How To budget adds up. */
+.s-math { display: flex; flex-direction: column; padding: 0 16px 20px; }
+.s-math-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--text-2); }
+.s-math-row .s-money { color: var(--text); }
+.s-math-total { border-bottom: 0; border-top: 1px solid var(--rule-strong); font-weight: 600; color: var(--text); }
+.s-math-total .s-money { font-size: 18px; }
+.s-math .s-hint { margin: 8px 0 0; }

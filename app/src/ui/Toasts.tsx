@@ -1,6 +1,6 @@
 // Signal's version of Actual's notifications: the same redux state, shown as
 // small cards above the tab bar.
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { removeNotification } from '@actual-app/web/src/notifications/notificationsSlice';
@@ -37,15 +37,34 @@ function Toast({ notification }: { notification: NotificationWithId }) {
     notification.onClose?.();
     dispatch(removeNotification({ id: notification.id }));
   };
+  // A notification that closes by itself shows a bar that shrinks until it
+  // does. Pressing or hovering it pauses the count, so there's time to tap Undo.
+  const total = notification.timeout ?? 6500;
+  const timed = !notification.sticky;
+  const [paused, setPaused] = useState(false);
+  const left = useRef(total);
+  const startedAt = useRef(0);
   useEffect(() => {
-    if (notification.sticky) return;
-    const timer = setTimeout(close, notification.timeout ?? 6500);
-    return () => clearTimeout(timer);
+    if (!timed || paused) return;
+    startedAt.current = Date.now();
+    const timer = setTimeout(close, left.current);
+    return () => {
+      clearTimeout(timer);
+      left.current = Math.max(0, left.current - (Date.now() - startedAt.current));
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notification.id]);
+  }, [notification.id, paused, timed]);
 
   return (
-    <div className={cx('s-toast', `s-toast-${notification.type ?? 'message'}`)} role={notification.type === 'error' ? 'alert' : 'status'}>
+    <div
+      className={cx('s-toast', `s-toast-${notification.type ?? 'message'}`)}
+      role={notification.type === 'error' ? 'alert' : 'status'}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
+      data-paused={paused || undefined}
+    >
       {notification.type === 'error' && <Icon name="alert" size={16} className="t-danger" />}
       <div className="s-toast-body">
         {notification.title && <span className="s-toast-title">{notification.title}</span>}
@@ -66,6 +85,14 @@ function Toast({ notification }: { notification: NotificationWithId }) {
         )}
       </div>
       <IconButton icon="x" label="Dismiss" onClick={close} />
+      {timed && (
+        <span
+          className="s-toast-timer"
+          aria-hidden="true"
+          data-testid="toast-timer"
+          style={{ animationDuration: `${total}ms`, animationPlayState: paused ? 'paused' : 'running' }}
+        />
+      )}
     </div>
   );
 }
