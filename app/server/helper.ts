@@ -477,7 +477,7 @@ export function createHelper(config: HelperConfig) {
   }
 
   // Only these OpenRouter paths can be reached through the helper.
-  const ASSISTANT_PATHS = [/^\/chat\/completions$/, /^\/key$/, /^\/models(\?[A-Za-z0-9_=&.-]*)?$/];
+  const ASSISTANT_PATHS = [/^\/chat\/completions$/, /^\/key$/, /^\/endpoints\/zdr$/, /^\/models(\?[A-Za-z0-9_=&.-]*)?$/];
 
   async function assistantApi(req: IncomingMessage, res: ServerResponse, route: string) {
     const fail = (code: number, message: string) => json(res, code, { error: { code, message } });

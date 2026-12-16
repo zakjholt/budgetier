@@ -43,7 +43,29 @@ beforeAll(async () => {
     calls.push({ path, body: init.body as Body });
     if (path === '/key') return { status: 200, body: { data: { usage_monthly: 0.42, limit: 5, limit_remaining: 4.58 } } };
     if (path.startsWith('/models')) {
-      return { status: 200, body: { data: [{ id: 'test/model', name: 'Test model', pricing: { prompt: '0.000001', completion: '0.000002' } }] } };
+      return {
+        status: 200,
+        body: {
+          data: [
+            { id: 'test/model', name: 'Test model', context_length: 200000, created: 1, pricing: { prompt: '0.000001', completion: '0.000002' } },
+            { id: 'openai/sol-mini', name: 'OpenAI: Sol Mini', context_length: 400000, created: 3, pricing: { prompt: '0.00000015', completion: '0.0000006' } },
+            { id: 'anthropic/claude-big', name: 'Anthropic: Claude Big', context_length: 1000000, created: 2, pricing: { prompt: '0.000003', completion: '0.000015' } },
+            { id: 'google/flash-preview', name: 'Google: Flash Preview', context_length: 1000000, created: 4, pricing: { prompt: '0.0000001', completion: '0.0000004' } },
+          ],
+        },
+      };
+    }
+    if (path === '/endpoints/zdr') {
+      return {
+        status: 200,
+        body: {
+          data: [
+            { model_id: 'openai/sol-mini', supported_parameters: ['tools'] },
+            { model_id: 'anthropic/claude-big', supported_parameters: ['tools'] },
+            { model_id: 'test/model', supported_parameters: ['tools'] },
+          ],
+        },
+      };
     }
     const next = script.shift();
     if (!next) throw new Error('No more scripted answers');
@@ -103,11 +125,26 @@ const categoryOf = async (ids: string[]) =>
 test('pick a model in Settings', async () => {
   window.location.hash = '#/preferences/assistant';
   await screen.findByTestId('assistant-connected', {}, T);
-  const select = (await screen.findByTestId('assistant-model', {}, T)) as HTMLSelectElement;
-  await waitFor(() => expect(within(select).getByRole('option', { name: /Test model/ })).toBeTruthy(), T);
-  await app.user.selectOptions(select, 'test/model');
-  expect(JSON.parse(localStorage.getItem('budgetier.assistant')!).model).toBe('test/model');
   expect(screen.getByText('$0.42')).toBeTruthy();
+  await app.user.click(await screen.findByTestId('assistant-model', {}, T));
+  await screen.findByTestId('model-picker', {}, T);
+
+  // Recommended: established makers only, no previews, kept to models that keep no data.
+  const recommended = await screen.findByTestId('model-recommended', {}, T);
+  const ids = within(recommended).getAllByTestId('model-recommended-row').map(r => r.getAttribute('data-model'));
+  expect(ids).toEqual(['openai/sol-mini', 'anthropic/claude-big']);
+  expect(within(recommended).getByText(/Light and cheap · About 0\.5¢ a question/)).toBeTruthy();
+
+  // Search the full list; the no-data filter hides the preview model.
+  const all = screen.getByTestId('model-all');
+  expect(within(all).queryByText('Google: Flash Preview')).toBeNull();
+  await app.user.type(screen.getByTestId('model-search'), 'test');
+  await waitFor(() => expect(within(screen.getByTestId('model-all')).getAllByTestId('model-row')).toHaveLength(1), T);
+  await app.user.click(within(screen.getByTestId('model-all')).getByTestId('model-row'));
+
+  await screen.findByTestId('assistant-settings', {}, T);
+  expect(JSON.parse(localStorage.getItem('budgetier.assistant')!).model).toBe('test/model');
+  await waitFor(() => expect(screen.getByTestId('assistant-model').textContent).toMatch(/Test model.*About \$0\.03 a question/), T);
 });
 
 test('ask from the budget, review the suggestions, apply them, then undo', async () => {

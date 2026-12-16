@@ -2,10 +2,12 @@
 // and privacy choices. Everything here is kept on this device.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 
 import { Capacitor } from '@capacitor/core';
 
 import { lastRequest } from '../../assistant/agent';
+import { formatQuestionCost, loadCatalog, type CatalogModel } from '../../assistant/models';
 import {
   finishSignIn,
   forgetKey,
@@ -18,10 +20,8 @@ import {
   startSignIn,
   subscribeConnection,
   waitingForCode,
-  toolModels,
   type KeyInfo,
   type KeyPlace,
-  type ModelInfo,
 } from '../../assistant/openrouter';
 import { updateSettings, useAssistantSettings, useSpend } from '../../assistant/settings';
 import { Sheet } from '../../ui/Sheet';
@@ -34,12 +34,13 @@ const usd = (n: number) => `$${n.toFixed(n > 0 && n < 0.01 ? 4 : 2)}`;
 export function AssistantSettingsScreen() {
   const { t } = useTranslation();
   const settings = useAssistantSettings();
+  const navigate = useNavigate();
   const spend = useSpend();
   const [place, setPlace] = useState<KeyPlace | null>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
   const [version, setVersion] = useState(0);
   const [info, setInfo] = useState<KeyInfo | null>(null);
-  const [models, setModels] = useState<ModelInfo[] | null>(null);
+  const [models, setModels] = useState<CatalogModel[] | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
   // A sign-in that ends with a code is still waiting after a reload or when the
   // phone app comes back from the browser.
@@ -61,10 +62,10 @@ export function AssistantSettingsScreen() {
         setPlace(p);
         setConnected(c);
         if (!c) return;
-        const [i, list] = await Promise.all([keyInfo().catch(() => null), toolModels()]);
+        const [i, catalog] = await Promise.all([keyInfo().catch(() => null), loadCatalog()]);
         if (cancelled) return;
         setInfo(i);
-        setModels(list);
+        setModels(catalog.models);
         setModelError(null);
       } catch (e) {
         if (!cancelled) setModelError(e instanceof Error ? e.message : String(e));
@@ -138,6 +139,7 @@ export function AssistantSettingsScreen() {
     });
 
   const sent = lastRequest();
+  const currentModel = models?.find(m => m.id === settings.model) ?? null;
 
   return (
     <Screen testId="assistant-settings" header={<Header back backLabel={t('Settings')} title={t('Assistant')} />}>
@@ -270,30 +272,28 @@ export function AssistantSettingsScreen() {
 
       {connected && (
         <Section title={t('Model')}>
-          <div className="s-form">
-            {modelError ? (
+          {modelError ? (
+            <div className="s-form">
               <Banner tone="flare" icon="alert">
                 {modelError}
               </Banner>
-            ) : !models ? (
-              <Loading />
-            ) : (
-              <Field
-                label={t('Model')}
-                hint={t('Only models that can look things up are listed. Prices are per million tokens, in and out.')}
-              >
-                <Select value={settings.model} onChange={e => updateSettings({ model: e.target.value })} data-testid="assistant-model">
-                  <option value="">{t('Pick a model')}</option>
-                  {settings.model && !models.some(m => m.id === settings.model) && <option value={settings.model}>{settings.model}</option>}
-                  {models.map(m => (
-                    <option key={m.id} value={m.id}>
-                      {`${m.name} · $${m.promptPrice.toFixed(2)} / $${m.completionPrice.toFixed(2)}`}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-          </div>
+            </div>
+          ) : (
+            <ListRow
+              icon="ask"
+              title={currentModel ? currentModel.name : settings.model || t('Pick a model')}
+              subtitle={
+                currentModel
+                  ? t('About {{cost}} a question', { cost: formatQuestionCost(currentModel.perQuestion) })
+                  : settings.model
+                    ? undefined
+                    : t('See recommended models and what a question costs on each')
+              }
+              chevron
+              onClick={() => navigate('/preferences/assistant/model')}
+              testId="assistant-model"
+            />
+          )}
         </Section>
       )}
 

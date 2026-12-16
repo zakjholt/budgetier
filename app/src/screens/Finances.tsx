@@ -33,6 +33,7 @@ import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
 import { AppearanceScreen } from './settings/AppearanceScreen';
 import { AssistantSettingsScreen } from './settings/AssistantSettingsScreen';
+import { ModelPickerScreen } from './settings/ModelPickerScreen';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { EmailScreen } from '../receipts/EmailScreen';
 import { ReceiptsScreen } from '../receipts/ReceiptsScreen';
@@ -217,6 +218,7 @@ export function Finances() {
             <Route path="/preferences" element={<Guard><SettingsScreen /></Guard>} />
             <Route path="/preferences/appearance" element={<Guard><AppearanceScreen /></Guard>} />
             <Route path="/preferences/assistant" element={<Guard><AssistantSettingsScreen /></Guard>} />
+            <Route path="/preferences/assistant/model" element={<Guard><ModelPickerScreen /></Guard>} />
             <Route path="/assistant/review" element={<Guard><ReviewScreen /></Guard>} />
             <Route path="/*" element={<Guard><ActualRoutes slot={<MobilePageHeaderSlot />} /></Guard>} />
           </Routes>

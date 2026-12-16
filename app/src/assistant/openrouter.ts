@@ -205,29 +205,6 @@ export async function keyInfo(): Promise<KeyInfo | null> {
   };
 }
 
-export type ModelInfo = { id: string; name: string; promptPrice: number; completionPrice: number };
-
-/** Models that can use tools, cheapest first. Prices are US dollars per million tokens. */
-export async function toolModels(): Promise<ModelInfo[]> {
-  const res = await openRouter('/models?supported_parameters=tools', { method: 'GET' });
-  if (res.status !== 200) throw new Error(errorMessage(res));
-  const list = ((res.body as { data?: unknown[] } | null)?.data ?? []) as Array<{
-    id?: string;
-    name?: string;
-    pricing?: { prompt?: string; completion?: string };
-  }>;
-  return list
-    .filter(m => typeof m.id === 'string')
-    .map(m => ({
-      id: m.id!,
-      name: m.name ?? m.id!,
-      promptPrice: Number(m.pricing?.prompt ?? 0) * 1e6,
-      completionPrice: Number(m.pricing?.completion ?? 0) * 1e6,
-    }))
-    .filter(m => m.promptPrice >= 0 && m.completionPrice >= 0)
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
 // ---- Sign-in with OpenRouter (OAuth with PKCE) ----
 
 function base64Url(bytes: Uint8Array) {
