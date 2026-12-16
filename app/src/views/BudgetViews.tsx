@@ -242,7 +242,7 @@ export function ViewEditor({
   view: BudgetView | null;
   groups: CategoryGroupEntity[];
   showHidden: boolean;
-  onSave: (view: BudgetView, addWidget: boolean) => void;
+  onSave: (view: BudgetView) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {
@@ -277,7 +277,7 @@ export function ViewEditor({
       ? t('Pick at least one category to save this view.')
       : null;
 
-  const save = (addWidget: boolean) => {
+  const save = () => {
     setTried(true);
     if (!valid) {
       // The name is at the top of a long sheet, so bring it into view.
@@ -288,7 +288,7 @@ export function ViewEditor({
       return;
     }
     const categories = order.filter(id => kept.includes(id));
-    onSave({ id: view?.id ?? newViewId(), name: trimmed, categories, show }, addWidget);
+    onSave({ id: view?.id ?? newViewId(), name: trimmed, categories, show });
   };
 
   return (
@@ -369,14 +369,9 @@ export function ViewEditor({
             </span>
           )}
           <div className="s-view-editor-buttons">
-            <Button variant="primary" block onClick={() => save(false)} data-testid="view-save">
+            <Button variant="primary" block onClick={save} data-testid="view-save">
               {t('Save view')}
             </Button>
-            {widgetsSupported() && (
-              <Button block icon="device" onClick={() => save(true)} data-testid="view-save-widget">
-                {t('Save and add widget')}
-              </Button>
-            )}
           </div>
         </div>
       </div>

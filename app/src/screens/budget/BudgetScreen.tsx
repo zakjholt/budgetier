@@ -25,7 +25,6 @@ import { useSyncNow } from '../../ui/useSyncNow';
 import { ViewChips, ViewEditor, ViewPanel } from '../../views/BudgetViews';
 import { useSelectedView, useViews } from '../../views/useViews';
 import type { BudgetView } from '../../views/views';
-import { pinViewWidget } from '../../views/widgets';
 
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
@@ -121,12 +120,11 @@ export function BudgetScreen() {
   const selectedView = views.find(v => v.id === selectedId) ?? null;
   const [editing, setEditing] = useState<BudgetView | 'new' | null>(null);
 
-  const saveView = (view: BudgetView, addWidget: boolean) => {
+  const saveView = (view: BudgetView) => {
     const exists = views.some(v => v.id === view.id);
     saveViews(exists ? views.map(v => (v.id === view.id ? view : v)) : [...views, view]);
     setSelectedId(view.id);
     setEditing(null);
-    if (addWidget) void pinViewWidget(view.id);
   };
   const deleteView = (id: string) => {
     saveViews(views.filter(v => v.id !== id));
