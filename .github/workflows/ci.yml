@@ -1,0 +1,72 @@
+# Checks every branch and pull request before it reaches main. A push to
+# main is a release (android-release.yml), so this is where a change is
+# first type-checked, linted and tested.
+name: Check
+
+on:
+  push:
+    branches-ignore: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      YARN_ENABLE_IMMUTABLE_INSTALLS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache Actual checkout and packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            vendor/actual
+            ~/.yarn/berry/cache
+          key: actual-${{ hashFiles('ACTUAL_COMMIT', 'actual-workspace.yarn.lock', 'patches/actual/**', 'scripts/patch-packages.mjs') }}-v2
+          restore-keys: |
+            actual-
+
+      - name: Fetch and build Actual's engine
+        run: npm run setup
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Unit tests need no sync server, so they fail fast.
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Start a sync server for the tests
+        working-directory: vendor/actual/packages/sync-server
+        run: |
+          ../../node_modules/.bin/vite build
+          mkdir -p "$RUNNER_TEMP/sync-data"
+          NODE_ENV=development ACTUAL_DATA_DIR="$RUNNER_TEMP/sync-data" ACTUAL_PORT=5006 nohup node build/app.js > "$RUNNER_TEMP/sync-server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:5006/health && break; sleep 1; done
+          curl -sf -X POST localhost:5006/account/bootstrap -H 'content-type: application/json' -d '{"password":"test-password"}'
+
+      - name: Test
+        run: npm test
+
+      - name: Show the sync server log
+        if: failure()
+        run: tail -100 "$RUNNER_TEMP/sync-server.log" || true

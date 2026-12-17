@@ -8,6 +8,7 @@
     "build": "cd app && ../node_modules/.bin/vite build",
     "build:mobile": "cd app && ../node_modules/.bin/vite build --mode=mobile",
     "test": "cd app && ../node_modules/.bin/vitest --run -c vitest.config.mts",
+    "test:unit": "cd app && ../node_modules/.bin/vitest --run -c vitest.config.mts test/*.unit.test.ts",
     "typecheck": "cd app && ../node_modules/.bin/tsc --noEmit -p . && ../node_modules/.bin/tsc -p server",
     "lint": "cd app && ../node_modules/.bin/oxlint -c .oxlintrc.json src test server",
     "lock": "cp vendor/actual/yarn.lock actual-workspace.yarn.lock",
