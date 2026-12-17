@@ -145,3 +145,106 @@ test('clearing several transactions shows each one first and is kept in Recent c
   await user.click(await screen.findByRole('tab', { name: 'Transactions' }, T));
   expect((await screen.findAllByTestId('change-entry', {}, T))[0].textContent).toMatch(/cleared on 2 transactions/);
 }, 240000);
+
+// Two new accounts with nothing in them, so balances are easy to check.
+async function emptyAccounts(prefix: string) {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const a = (await send('account-create', { name: `${prefix} Checking`, balance: 0 })) as unknown as string;
+  const b = (await send('account-create', { name: `${prefix} Savings`, balance: 0 })) as unknown as string;
+  return { a, b, send };
+}
+
+const balance = async (account: string) => {
+  const { data } = (await aqlQuery(q('transactions').filter({ account }).calculate({ $sum: '$amount' }))) as { data: number };
+  return data ?? 0;
+};
+const count = async (account: string) =>
+  ((await aqlQuery(q('transactions').filter({ account }).select('id'))) as { data: unknown[] }).data.length;
+
+// A row's own amount is the first figure in its amount column.
+const txRow = (amount: string) =>
+  screen.getAllByTestId('transaction').find(r => r.querySelector('.s-tx-amt .s-money')?.textContent?.replace('-', '') === amount)!;
+
+async function select(amounts: string[]) {
+  const { user } = app;
+  await waitFor(() => amounts.forEach(a => expect(txRow(a)).toBeTruthy()), T);
+  fireEvent.contextMenu(within(txRow(amounts[0])).getAllByRole('button')[0]);
+  const bar = await screen.findByTestId('bulk-bar', {}, T);
+  for (const a of amounts.slice(1)) await user.click(within(txRow(a)).getAllByRole('button')[0]);
+  await waitFor(() => expect(bar.textContent).toMatch(new RegExp(`${amounts.length} selected`)), T);
+  return bar;
+}
+
+async function undoNewest(label: RegExp) {
+  const { user } = app;
+  await noDialogs();
+  await go('#/changes');
+  await user.click(await screen.findByRole('tab', { name: 'Transactions' }, T));
+  const entry = (await screen.findAllByTestId('change-entry', {}, T))[0];
+  expect(entry.textContent).toMatch(label);
+  await user.click(entry);
+  await user.click(await screen.findByTestId('undo-entry', {}, T));
+  const sheet = await screen.findByTestId('preview-sheet', {}, T);
+  await user.click(within(sheet).getByTestId('preview-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('preview-sheet')).toBeNull(), T);
+}
+
+test('undoing a delete brings back a split and a transfer, with both accounts right', async () => {
+  const { user } = app;
+  const { a, b, send } = await emptyAccounts('Undo Delete');
+  const { data: payees } = (await aqlQuery(q('payees').filter({ transfer_acct: b }).select('id'))) as { data: Array<{ id: string }> };
+  const parent = crypto.randomUUID();
+  const date = '2026-12-02';
+  await send('transactions-batch-update', {
+    added: [
+      { id: parent, account: a, amount: -3000, date, is_parent: true },
+      { id: crypto.randomUUID(), account: a, amount: -1000, date, is_child: true, parent_id: parent },
+      { id: crypto.randomUUID(), account: a, amount: -2000, date, is_child: true, parent_id: parent },
+      { id: crypto.randomUUID(), account: a, amount: -5000, date, payee: payees[0].id },
+    ],
+  } as never);
+  await waitFor(async () => expect(await balance(b)).toBe(5000), T);
+  expect(await balance(a)).toBe(-8000);
+
+  await noDialogs();
+  await go(`#/accounts/${a}`);
+  await screen.findByTestId('register', {}, T);
+  const bar = await select(['30.00', '50.00']);
+  await user.click(within(bar).getByRole('button', { name: 'Delete' }));
+  const del = await screen.findAllByRole('button', { name: 'Delete' }, T);
+  await user.click(del[del.length - 1]);
+  await waitFor(async () => expect(await balance(a)).toBe(0), T);
+  await waitFor(async () => expect(await balance(b)).toBe(0), T);
+
+  await undoNewest(/Deleted \d+ transactions/);
+  await waitFor(async () => expect(await balance(a)).toBe(-8000), T);
+  // The transfer comes back on both sides, once.
+  await waitFor(async () => expect(await balance(b)).toBe(5000), T);
+  expect(await count(b)).toBe(1);
+  // The split comes back with its two parts.
+  const { data: parts } = (await aqlQuery(q('transactions').filter({ account: a, is_child: true }).select(['amount']))) as { data: Array<{ amount: number }> };
+  expect(parts.map(p => p.amount).sort((x, y) => x - y)).toEqual([-2000, -1000]);
+}, 240000);
+
+test('undoing a copy removes the copies and nothing else', async () => {
+  const { user } = app;
+  const { a, send } = await emptyAccounts('Undo Copy');
+  await send('transactions-batch-update', {
+    added: [1234, 5678].map(amount => ({ id: crypto.randomUUID(), account: a, amount: -amount, date: '2026-12-03' })),
+  } as never);
+  await waitFor(async () => expect(await count(a)).toBe(2), T);
+
+  await noDialogs();
+  await go(`#/accounts/${a}`);
+  await screen.findByTestId('register', {}, T);
+  const bar = await select(['12.34', '56.78']);
+  await user.click(within(bar).getByRole('button', { name: 'More' }));
+  await user.click(await screen.findByRole('button', { name: 'Duplicate' }, T));
+  const sheet = await screen.findByTestId('preview-sheet', {}, T);
+  await user.click(within(sheet).getByTestId('preview-confirm'));
+  await waitFor(async () => expect(await count(a)).toBe(4), T);
+
+  await undoNewest(/Copied 2 transactions/);
+  await waitFor(async () => expect(await count(a)).toBe(2), T);
+  expect(await balance(a)).toBe(-6912);
+}, 240000);
