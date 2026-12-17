@@ -1,39 +1,49 @@
-// The Reports tab: a Signal overview (net worth, cash flow, age of money,
-// average spending) computed with Actual's own report spreadsheets, plus
-// links into every full report and the user's dashboards.
-import { useEffect, useMemo, useState } from 'react';
+// The Reports tab: the month in four answers. For any month it says how much
+// money you kept, how the plan went, what was different from a usual month
+// and whether you're getting ahead. Dashboards and every one of Actual's
+// reports stay below.
+import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 
-import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { useQuery as useTanstackQuery } from '@tanstack/react-query';
 
+import { budgetBoundsQueries } from '@actual-app/web/src/budget';
 import { createAgeOfMoneySpreadsheet } from '@actual-app/web/src/components/reports/spreadsheets/age-of-money-spreadsheet';
-import { cashFlowByDate } from '@actual-app/web/src/components/reports/spreadsheets/cash-flow-spreadsheet';
 import { createSpreadsheet as netWorthSpreadsheet } from '@actual-app/web/src/components/reports/spreadsheets/net-worth-spreadsheet';
 import { useReport } from '@actual-app/web/src/components/reports/useReport';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
+import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useDashboardPages } from '@actual-app/web/src/hooks/useDashboardPages';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
+import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 
 import { AskButton } from '../../assistant/AskSheet';
-import { Header, Label, ListRow, Loading, Money, Screen, Section, Segmented } from '../../ui/kit';
+import { MIN_HISTORY, UNCATEGORIZED, changes, dayCutoff, firstMonth, keptReport, planRows, usualMonths } from '../../reports/monthReport';
+import type { Change, PlanRow, ReportTx } from '../../reports/monthReport';
+import { useBudgetNumbers, useReportTransactions } from '../../reports/useMonthReport';
+import { Header, IconButton, Label, ListRow, Loading, Money, Screen, Section } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
+import type { BudgetType } from '../budget/useBudgetMenus';
 
-type Range = '3' | '6' | '12';
+const PLAN_ROWS = 3;
 
 export function ReportsScreen() {
   const { t } = useTranslation();
   const syncNow = useSyncNow();
   const navigate = useNavigate();
-  const [range, setRange] = useState<Range>('6');
-  const [latest, setLatest] = useState<string | null>(null);
-  useEffect(() => {
-    void send('get-latest-transaction').then(tx => setLatest((tx as { date?: string } | null)?.date ?? monthUtils.currentDay()));
-  }, []);
-  const end = monthUtils.currentMonth();
-  const start = monthUtils.subMonths(end, Number(range) - 1);
+  const locale = useLocale();
+  const [params, setParams] = useSearchParams();
+  const current = monthUtils.currentMonth();
+  const { data: bounds } = useTanstackQuery(budgetBoundsQueries.bounds());
+  const asked = params.get('month');
+  const month = asked && /^\d{4}-\d{2}$/.test(asked) && asked <= current ? asked : current;
+  const setMonth = (m: string) => setParams(m === current ? {} : { month: m }, { replace: true });
+  const canPrev = !bounds || month > bounds.start;
+  const canNext = month < current;
   const { data: dashboards = [] } = useDashboardPages();
 
   const reports: Array<{ key: string; title: string; subtitle: string; to: string; icon: Parameters<typeof ListRow>[0]['icon'] }> = [
@@ -48,23 +58,22 @@ export function ReportsScreen() {
     { key: 'custom', title: t('Custom report'), subtitle: t('Build a table or chart'), to: '/reports/custom', icon: 'sliders' },
   ];
 
+  const cutoff = dayCutoff(month, monthUtils.currentDay());
+  const days = monthUtils.getDay(monthUtils.lastDayOfMonth(month));
+
   return (
     <Screen onRefresh={syncNow} testId="reports" header={<Header title={t('Reports')} right={<AskButton screen={{ kind: 'general' }} />} />}>
-      <div style={{ padding: '8px 16px 0' }}>
-        <Segmented<Range>
-          label={t('Range')}
-          value={range}
-          onChange={setRange}
-          options={[
-            { value: '3', label: t('3 mo') },
-            { value: '6', label: t('6 mo') },
-            { value: '12', label: t('1 yr') },
-          ]}
-        />
+      <div className="s-report-month">
+        <IconButton icon="chevronLeft" label={t('Previous month')} disabled={!canPrev} onClick={() => setMonth(monthUtils.subMonths(month, 1))} />
+        <div className="s-report-month-text">
+          <span className="s-report-month-name" data-testid="report-month">
+            {monthUtils.format(month, 'MMMM yyyy', locale)}
+          </span>
+          <span className="t-dim">{cutoff == null ? t('Finished') : t('So far · day {{day}} of {{days}}', { day: cutoff, days })}</span>
+        </div>
+        <IconButton icon="chevronRight" label={t('Next month')} disabled={!canNext} onClick={() => setMonth(monthUtils.addMonths(month, 1))} />
       </div>
-      <NetWorthCard start={start} end={end} onOpen={() => navigate('/reports/net-worth')} />
-      <CashFlowCard start={start} end={end} months={Number(range)} onOpen={() => navigate('/reports/cash-flow')} />
-      {latest && <AgeOfMoneyCard start={start} end={end} onOpen={() => navigate('/reports/age-of-money')} />}
+      <MonthCards key={month} month={month} cutoff={cutoff} days={days} />
 
       {dashboards.length > 0 && (
         <Section
@@ -89,186 +98,352 @@ export function ReportsScreen() {
   );
 }
 
-function Card({ title, right, children, onOpen, testId }: { title: string; right?: React.ReactNode; children: React.ReactNode; onOpen?: () => void; testId?: string }) {
+/** Category names, income ids and expense ids in budget order. */
+export function useCategoryInfo() {
+  const { t } = useTranslation();
+  const { data: { list = [] } = { list: [] } } = useCategories();
+  return useMemo(() => {
+    const names = new Map<string, string>(list.map(c => [c.id, c.name]));
+    names.set(UNCATEGORIZED, t('Uncategorized'));
+    const incomeIds = new Set(list.filter(c => c.is_income).map(c => c.id));
+    const expenseIds = list.filter(c => !c.is_income).map(c => c.id);
+    return { names, incomeIds, expenseIds, ready: list.length > 0 };
+  }, [list, t]);
+}
+
+export function useBudgetType(): BudgetType {
+  const [pref] = useSyncedPref('budgetType');
+  return pref === 'tracking' ? 'tracking' : 'envelope';
+}
+
+function MonthCards({ month, cutoff, days }: { month: string; cutoff: number | null; days: number }) {
+  const { txs } = useReportTransactions(month);
+  const info = useCategoryInfo();
+  if (!txs || !info.ready) {
+    return (
+      <section className="s-card">
+        <Loading />
+      </section>
+    );
+  }
+  const usual = usualMonths(month, firstMonth(txs));
+  return (
+    <>
+      <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
+      <PlanCard month={month} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
+      <UsualCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} names={info.names} />
+      <AheadCard month={month} />
+    </>
+  );
+}
+
+function Card({ title, right, children, testId }: { title: string; right?: ReactNode; children: ReactNode; testId?: string }) {
   return (
     <section className="s-card" data-testid={testId}>
-      <button type="button" className="s-card-head" onClick={onOpen}>
+      <div className="s-card-head">
         <Label>{title}</Label>
         {right}
-      </button>
+      </div>
       {children}
     </section>
   );
 }
 
-function NetWorthCard({ start, end, onOpen }: { start: string; end: string; onOpen: () => void }) {
+const pct = (r: number) => `${Math.round(r * 100)}%`;
+
+function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly ReportTx[]; incomeIds: ReadonlySet<string>; month: string; usual: string[]; cutoff: number | null }) {
   const { t } = useTranslation();
-  const locale = useLocale();
-  const format = useFormat();
-  const { data: accounts = [] } = useAccounts();
-  const params = useMemo(
-    () => netWorthSpreadsheet(start, end, accounts, [], 'and', locale, 'Monthly', '0', format),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [start, end, accounts, locale],
-  );
-  const data = useReport('signal_net_worth', params) as {
-    netWorth: number;
-    totalChange: number;
-    graphData: { data: Array<{ x: string; y: number }> };
-  } | null;
-  const points = data?.graphData.data ?? [];
-  const first = points[0]?.y ?? 0;
-  const pct = first !== 0 && data ? (data.totalChange / Math.abs(first)) * 100 : null;
+  const k = keptReport(txs, incomeIds, month, usual);
+  const live = cutoff != null;
+  const total = Math.max(k.income, k.spending, 1);
+  let headline: ReactNode;
+  if (k.income === 0 && k.spending === 0) {
+    headline = live ? t('Nothing has come in or gone out yet') : t('Nothing came in or went out');
+  } else if (k.kept >= 0) {
+    headline = (
+      <>
+        {live ? t("You've kept") : t('You kept')} <Money value={k.kept} tone="volt" testId="report-kept" />
+        {k.rate != null && (live ? ` ${t('so far, {{pct}} of what came in', { pct: pct(k.rate) })}` : `${t(', {{pct}} of what came in', { pct: pct(k.rate) })}`)}
+      </>
+    );
+  } else {
+    headline = (
+      <>
+        {live ? t("So far you've spent") : t('You spent')} <Money value={-k.kept} tone="flare" testId="report-kept" /> {t('more than came in')}
+      </>
+    );
+  }
+  const usualLine =
+    k.usualRate != null
+      ? t('In a usual month you keep {{pct}}.', { pct: pct(k.usualRate) })
+      : usual.length === 0
+        ? t('A usual month shows up here once you have a few months of history.')
+        : null;
   return (
-    <Card
-      title={t('Net worth')}
-      onOpen={onOpen}
-      testId="net-worth-card"
-      right={
-        data ? (
-          <span className={data.totalChange >= 0 ? 't-volt' : 't-flare'} style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>
-            {data.totalChange >= 0 ? '▲' : '▼'} {pct == null ? '' : `${Math.abs(pct).toFixed(1)}%`}
-          </span>
-        ) : null
-      }
-    >
-      {!data ? (
-        <Loading />
-      ) : (
-        <>
-          <Money value={data.netWorth} className="s-big" tone={data.netWorth < 0 ? 'flare' : 'text'} testId="report-net-worth" />
-          <AreaChart values={points.map(p => p.y)} labels={points.map(p => p.x)} />
-        </>
-      )}
+    <Card title={t('Money in and out')} testId="report-kept-card">
+      <p className="s-report-headline">{headline}</p>
+      <div className="s-inout">
+        <div className="s-inout-row">
+          <span>{t('In')}</span>
+          <div className="s-inout-track">
+            <i style={{ width: `${(k.income / total) * 100}%`, background: 'var(--volt)' }} />
+          </div>
+          <Money value={k.income} testId="report-in" />
+        </div>
+        <div className="s-inout-row">
+          <span>{t('Out')}</span>
+          <div className="s-inout-track">
+            <i style={{ width: `${(Math.max(0, k.spending) / total) * 100}%`, background: 'var(--wire)' }} />
+          </div>
+          <Money value={k.spending} testId="report-out" />
+        </div>
+      </div>
+      {usualLine && <p className="s-report-sub">{usualLine}</p>}
     </Card>
   );
 }
 
-function CashFlowCard({ start, end, months, onOpen }: { start: string; end: string; months: number; onOpen: () => void }) {
+function PlanCard({ month, cutoff, days, names, expenseIds }: { month: string; cutoff: number | null; days: number; names: Map<string, string>; expenseIds: string[] }) {
   const { t } = useTranslation();
-  const locale = useLocale();
-  const format = useFormat();
-  const params = useMemo(() => cashFlowByDate(start, end, true, [], 'and', locale, format), [start, end, locale]);
-  const data = useReport('signal_cash_flow', params) as {
-    graphData: { income: Array<{ x: Date | string; y: number }>; expenses: Array<{ x: Date | string; y: number }> };
-    totalIncome: number;
-    totalExpenses: number;
-  } | null;
-  if (!data) {
+  const navigate = useNavigate();
+  const budgetType = useBudgetType();
+  const [open, setOpen] = useState(false);
+  const months = useMemo(() => [month], [month]);
+  const cells = useBudgetNumbers(budgetType, months, expenseIds);
+  const numbers = useMemo(() => new Map([...cells].map(([k, v]) => [k.slice(month.length + 1), v])), [cells, month]);
+  if (numbers.size < expenseIds.length) {
     return (
-      <Card title={t('Cash flow')} onOpen={onOpen}>
+      <Card title={t('Against your plan')} testId="report-plan-card">
         <Loading />
       </Card>
     );
   }
-  const income = data.graphData.income.map(p => p.y);
-  const expenses = data.graphData.expenses.map(p => Math.abs(p.y));
-  const labels = data.graphData.income.map(p => monthUtils.format(p.x as string, 'MMM', locale));
-  const net = data.totalIncome + data.totalExpenses;
+  const rows = planRows(expenseIds, numbers);
+  const over = rows.filter(r => r.over).length;
+  const total = rows.length;
+  const headline =
+    total === 0
+      ? t('No plan or spending this month yet')
+      : cutoff != null
+        ? over === 0
+          ? t('Every category is on plan so far')
+          : over === 1
+            ? t('1 category is over, the rest are on plan')
+            : t('{{count}} categories are over, the rest are on plan', { count: over })
+        : t('You stayed within plan in {{within}} of {{total}} categories', { within: rows.length - over, total: rows.length });
+  const shown = open ? rows : rows.slice(0, Math.max(PLAN_ROWS, over));
+  const more = rows.length - shown.length;
   return (
-    <>
-      <Card title={t('Cash flow')} onOpen={onOpen} testId="cash-flow-card" right={<Money value={net} sign tone={net >= 0 ? 'volt' : 'flare'} />}>
-        <BarChart a={income} b={expenses} labels={labels} />
-        <div className="s-legend">
-          <span><i style={{ background: 'var(--volt)' }} /> {t('Income')} <Money value={data.totalIncome} /></span>
-          <span><i style={{ background: 'var(--wire)' }} /> {t('Spending')} <Money value={Math.abs(data.totalExpenses)} /></span>
+    <Card
+      title={t('Against your plan')}
+      testId="report-plan-card"
+      right={
+        more > 0 ? (
+          <button type="button" className="s-report-link" onClick={() => setOpen(true)} data-testid="report-plan-more">
+            {t('{{count}} more', { count: more })}
+          </button>
+        ) : null
+      }
+    >
+      <p className="s-report-headline" data-testid="report-plan">
+        {headline}
+      </p>
+      {shown.length > 0 && (
+        <div>
+          {shown.map(r => (
+            <PlanLine key={r.id} row={r} name={names.get(r.id) ?? ''} cutoff={cutoff} days={days} onOpen={() => navigate(`/reports/category/${r.id}?month=${month}`)} />
+          ))}
         </div>
-      </Card>
-      <div className="s-tiles">
-        <div className="s-tile" data-testid="avg-spend">
-          <Label>{t('Avg spend / mo')}</Label>
-          <Money value={Math.round(Math.abs(data.totalExpenses) / Math.max(1, months))} />
-        </div>
-        <div className="s-tile">
-          <Label>{t('Avg income / mo')}</Label>
-          <Money value={Math.round(data.totalIncome / Math.max(1, months))} tone="volt" />
-        </div>
-      </div>
-    </>
-  );
-}
-
-function AgeOfMoneyCard({ start, end, onOpen }: { start: string; end: string; onOpen: () => void }) {
-  const { t } = useTranslation();
-  const params = useMemo(() => createAgeOfMoneySpreadsheet({ start, end, granularity: 'monthly' }), [start, end]);
-  const data = useReport('signal_age_of_money', params) as {
-    currentAge: number | null;
-    trend: 'up' | 'down' | 'stable';
-    insufficientData: boolean;
-  } | null;
-  return (
-    <Card title={t('Age of money')} onOpen={onOpen} testId="age-of-money-card">
-      {!data ? (
-        <Loading />
-      ) : data.currentAge == null || data.insufficientData ? (
-        <span className="t-dim">{t('Not enough income history yet.')}</span>
-      ) : (
-        <span className="s-big s-money">
-          {t('{{days}} days', { days: Math.round(data.currentAge) })}{' '}
-          <span className={data.trend === 'up' ? 't-volt' : data.trend === 'down' ? 't-flare' : 't-dim'} style={{ fontSize: 14 }}>
-            {data.trend === 'up' ? '▲' : data.trend === 'down' ? '▼' : '–'}
-          </span>
-        </span>
       )}
     </Card>
   );
 }
 
-// Small SVG charts in Signal colours.
-function AreaChart({ values, labels }: { values: number[]; labels: string[] }) {
-  if (values.length < 2) return null;
-  const w = 320;
-  const h = 90;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const x = (i: number) => (i / (values.length - 1)) * w;
-  const y = (v: number) => h - 8 - ((v - min) / span) * (h - 16);
-  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+function PlanLine({ row, name, cutoff, days, onOpen }: { row: PlanRow; name: string; cutoff: number | null; days: number; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const used = Math.min(1, row.used ?? (row.spent > 0 ? 1 : 0));
+  let note: ReactNode;
+  if (row.over) {
+    note = (
+      <>
+        <Money value={-row.balance} tone="flare" /> {t('over')}
+      </>
+    );
+  } else if (cutoff != null) {
+    const ahead = row.used != null && row.used > cutoff / days + 0.05;
+    note = (
+      <>
+        {ahead ? t('Ahead of pace,') : t('On pace,')} <Money value={row.balance} /> {days - cutoff === 0 ? t('left today') : days - cutoff === 1 ? t('left for 1 day') : t('left for {{count}} days', { count: days - cutoff })}
+      </>
+    );
+  } else {
+    note = (
+      <>
+        <Money value={row.balance} /> {t('left')}
+      </>
+    );
+  }
   return (
-    <svg viewBox={`0 0 ${w} ${h + 16}`} width="100%" role="img" aria-label="Net worth trend">
-      <defs>
-        <linearGradient id="s-nw" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" style={{ stopColor: 'var(--volt)', stopOpacity: 0.28 }} />
-          <stop offset="1" style={{ stopColor: 'var(--volt)', stopOpacity: 0 }} />
-        </linearGradient>
-      </defs>
-      <path d={`${line} L${w},${h} L0,${h} Z`} fill="url(#s-nw)" />
-      <path d={line} fill="none" style={{ stroke: 'var(--volt)' }} strokeWidth="2" />
-      {labels.map((label, i) =>
-        i === 0 || i === labels.length - 1 ? (
-          <text key={i} x={x(i)} y={h + 13} style={{ fill: 'var(--dim)' }} fontSize="10" fontFamily="var(--mono)" textAnchor={i === 0 ? 'start' : 'end'}>
-            {label}
-          </text>
-        ) : null,
-      )}
-    </svg>
+    <button type="button" className="s-plan-line" onClick={onOpen} data-testid={`report-plan-${row.id}`}>
+      <span className="s-plan-line-top">
+        <span className="s-plan-line-name">{name}</span>
+        <span className="s-plan-line-amt">
+          <Money value={row.spent} /> <span className="t-dim">/</span> <Money value={row.budgeted} tone="dim" />
+        </span>
+      </span>
+      <span className="s-plan-track">
+        <i className={row.over ? 's-plan-over' : 's-plan-ok'} style={{ width: `${used * 100}%` }} />
+      </span>
+      <span className={row.over ? 's-plan-line-note t-flare' : 's-plan-line-note'}>{note}</span>
+    </button>
   );
 }
 
-function BarChart({ a, b, labels }: { a: number[]; b: number[]; labels: string[] }) {
-  const w = 320;
-  const h = 100;
-  const max = Math.max(1, ...a, ...b);
-  const n = Math.max(a.length, 1);
-  const group = w / n;
-  const bar = Math.min(14, group / 3);
+function UsualCard({
+  txs,
+  incomeIds,
+  month,
+  usual,
+  cutoff,
+  names,
+}: {
+  txs: readonly ReportTx[];
+  incomeIds: ReadonlySet<string>;
+  month: string;
+  usual: string[];
+  cutoff: number | null;
+  names: Map<string, string>;
+}) {
+  const { t } = useTranslation();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const list = changes(txs, incomeIds, month, usual, cutoff);
+  const name = (c: Change) => names.get(c.category) ?? '';
+  let headline: string;
+  if (usual.length < MIN_HISTORY) {
+    headline = t('There isn’t enough history yet to know a usual month.');
+  } else if (list.length === 0) {
+    headline = cutoff == null ? t('Spending was close to a usual {{month}}', { month: monthUtils.format(month, 'MMMM', locale) }) : t('Spending is close to usual so far');
+  } else {
+    const join = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${t('and')} ${xs[xs.length - 1]}`);
+    const up = list.filter(c => c.delta > 0).map(name);
+    const down = list.filter(c => c.delta < 0).map(name);
+    const parts = [
+      up.length ? (up.length === 1 ? t('{{names}} is up', { names: join(up) }) : t('{{names}} are up', { names: join(up) })) : '',
+      down.length ? (down.length === 1 ? t('{{names}} is down', { names: join(down) }) : t('{{names}} are down', { names: join(down) })) : '',
+    ].filter(Boolean);
+    headline = parts.join(', ');
+  }
+  const max = Math.max(1, ...list.map(c => Math.abs(c.delta)));
   return (
-    <svg viewBox={`0 0 ${w} ${h + 16}`} width="100%" role="img" aria-label="Income and spending by month">
-      {a.map((v, i) => {
-        const cx = i * group + group / 2;
-        const ha = (v / max) * h;
-        const hb = ((b[i] ?? 0) / max) * h;
-        return (
-          <g key={i}>
-            <rect x={cx - bar - 1} y={h - ha} width={bar} height={ha} rx="2" style={{ fill: 'var(--volt)' }} />
-            <rect x={cx + 1} y={h - hb} width={bar} height={hb} rx="2" style={{ fill: 'var(--wire)' }} />
-            <text x={cx} y={h + 13} style={{ fill: 'var(--dim)' }} fontSize="10" fontFamily="var(--mono)" textAnchor="middle">
-              {labels[i]}
-            </text>
-          </g>
-        );
-      })}
+    <Card title={t('Different from usual')} testId="report-usual-card">
+      <p className="s-report-headline" data-testid="report-usual">
+        {headline}
+      </p>
+      {list.length > 0 && (
+        <div>
+          {list.map(c => (
+            <button
+              key={c.category}
+              type="button"
+              className="s-plan-line"
+              onClick={() => navigate(`/reports/category/${c.category}?month=${month}`)}
+              data-testid={`report-usual-${c.category}`}
+            >
+              <span className="s-plan-line-top">
+                <span className="s-plan-line-name">{name(c)}</span>
+                <Money value={c.delta} sign tone={c.delta > 0 ? 'flare' : 'volt'} />
+              </span>
+              <span className="s-plan-track">
+                <i className={c.delta > 0 ? 's-plan-over' : 's-plan-ok'} style={{ width: `${(Math.abs(c.delta) / max) * 100}%` }} />
+              </span>
+              <span className="s-plan-line-note">
+                {cutoff == null ? t('Usual month is') : t('Usual by day {{day}} is', { day: cutoff })} <Money value={c.usual} />
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function AheadCard({ month }: { month: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const locale = useLocale();
+  const format = useFormat();
+  const { data: accounts = [] } = useAccounts();
+  const start = monthUtils.subMonths(month, 5);
+  const nwParams = useMemo(
+    () => netWorthSpreadsheet(start, month, accounts, [], 'and', locale, 'Monthly', '0', format),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [start, month, accounts, locale],
+  );
+  const nw = useReport('signal_month_net_worth', nwParams) as { netWorth: number; graphData: { data: Array<{ y: number }> } } | null;
+  const ageParams = useMemo(() => createAgeOfMoneySpreadsheet({ start, end: month, granularity: 'monthly' }), [start, month]);
+  const age = useReport('signal_month_age', ageParams) as {
+    currentAge: number | null;
+    graphData: Array<{ ageOfMoney: number }>;
+    insufficientData: boolean;
+  } | null;
+  const points = nw?.graphData.data.map(p => p.y) ?? [];
+  const change = points.length >= 2 ? points[points.length - 1] - points[points.length - 2] : null;
+  const ages = age?.graphData.map(p => p.ageOfMoney) ?? [];
+  const ageChange = ages.length >= 2 ? Math.round(ages[ages.length - 1] - ages[ages.length - 2]) : null;
+  const name = monthUtils.format(month, 'MMMM', locale);
+  return (
+    <Card title={t('Getting ahead')} testId="report-ahead-card">
+      <div className="s-ahead">
+        <button type="button" className="s-ahead-cell" onClick={() => navigate('/reports/net-worth')} data-testid="report-ahead-net-worth">
+          <Label>{t('Net worth')}</Label>
+          {!nw ? (
+            <Loading />
+          ) : (
+            <>
+              <Money value={nw.netWorth} className="s-ahead-big" tone={nw.netWorth < 0 ? 'flare' : 'text'} testId="report-net-worth" />
+              {change != null && (
+                <span className={change >= 0 ? 't-volt s-ahead-note' : 't-flare s-ahead-note'}>
+                  {change >= 0 ? '▲' : '▼'} <Money value={Math.abs(change)} /> {t('in {{month}}', { month: name })}
+                </span>
+              )}
+              <Spark values={points} color="var(--volt)" />
+            </>
+          )}
+        </button>
+        <button type="button" className="s-ahead-cell" onClick={() => navigate('/reports/age-of-money')} data-testid="report-ahead-age">
+          <Label>{t('Age of money')}</Label>
+          {!age ? (
+            <Loading />
+          ) : age.currentAge == null || age.insufficientData ? (
+            <span className="t-dim s-ahead-note">{t('Not enough income history yet.')}</span>
+          ) : (
+            <>
+              <span className="s-money s-ahead-big">{t('{{days}} days', { days: Math.round(age.currentAge) })}</span>
+              {ageChange != null && (
+                <span className={ageChange > 0 ? 't-volt s-ahead-note' : ageChange < 0 ? 't-flare s-ahead-note' : 't-dim s-ahead-note'}>
+                  {ageChange > 0 ? '▲' : ageChange < 0 ? '▼' : '–'} {Math.abs(ageChange) === 1 ? t('1 day') : t('{{count}} days', { count: Math.abs(ageChange) })}
+                </span>
+              )}
+              <Spark values={ages} color="var(--wire)" />
+            </>
+          )}
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+export function Spark({ values, color }: { values: number[]; color: string }) {
+  if (values.length < 2) return null;
+  const w = 130;
+  const h = 28;
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min || 1;
+  const d = values.map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`).join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} aria-hidden="true" preserveAspectRatio="none">
+      <path d={d} fill="none" style={{ stroke: color }} strokeWidth="1.8" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

@@ -135,11 +135,30 @@ test('transactions: a split, then a transfer', async () => {
   expect(transfers.data.some(t => t['account.name'] === 'Ally Savings')).toBe(true);
 }, 240000);
 
-test('reports overview shows net worth and cash flow', async () => {
-  await openApp('#/reports');
+test('reports answer four questions about the month', async () => {
+  const { user } = await openApp('#/reports');
+  await waitFor(() => expect(screen.getByTestId('report-kept-card').textContent).toMatch(/\d/), T);
+  expect(screen.getByTestId('report-in').textContent).toMatch(/\d/);
+  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/categor/i), T);
+  expect(screen.getByTestId('report-usual').textContent).not.toBe('');
   await waitFor(() => expect(screen.getAllByTestId('report-net-worth')[0].textContent).toMatch(/\d/), T);
-  expect(await screen.findByTestId('cash-flow-card', {}, T)).toBeInTheDocument();
-  expect(screen.getByTestId('avg-spend').textContent).toMatch(/\d/);
+  expect(screen.getByTestId('report-custom')).toBeInTheDocument();
+
+  // Last month is finished, and its plan says how many categories stayed within it.
+  await user.click(screen.getByRole('button', { name: 'Previous month' }));
+  await waitFor(() => expect(screen.getByText('Finished')).toBeInTheDocument(), T);
+  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/within plan in \d+ of \d+/), T);
+
+  // A category opens its year against plan and a usual month.
+  const line = await waitFor(() => {
+    const el = screen.getByTestId('report-plan-card').querySelector<HTMLElement>('.s-plan-line');
+    expect(el).not.toBeNull();
+    return el!;
+  }, T);
+  await user.click(line);
+  await screen.findByTestId('report-category-chart', {}, T);
+  expect(window.location.hash).toMatch(/#\/reports\/category\/[^?]+\?month=\d{4}-\d{2}/);
+  await waitFor(() => expect(screen.getByTestId('report-category-usual').textContent).toMatch(/\d/), T);
 }, 240000);
 
 async function idOf(table: 'payees' | 'categories' | 'accounts', name: string) {
