@@ -14,7 +14,7 @@ import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { LIMIT_PREF, formatLimitSettings, normalIncome, parseLimitSettings, suggestedLimit, type GoalRow, type LimitSettings } from './goalLimit';
-import { automationsAsNote } from './automationGoals';
+import { automationsAsNote, incomeCategories } from './automationGoals';
 import { noteGoals, type GoalForm } from './goalLines';
 import { goalsFromAutomations } from './goalStore';
 import { goalsAtPriority } from './quickAmount';
@@ -56,12 +56,13 @@ export function useIncomeHistory(budgetType: BudgetType): IncomeMonth[] | null {
         if (!bounds || m >= bounds.start) list.push(m);
       }
       const handler = budgetType === 'tracking' ? 'tracking-budget-month' : 'envelope-budget-month';
-      const result: IncomeMonth[] = [];
-      for (const month of list) {
-        const values = (await send(handler, { month })) as Array<{ name: string; value: number | string }>;
-        const cell = values.find(v => v.name.endsWith('!total-income'));
-        result.push({ month, income: Number(cell?.value) || 0 });
-      }
+      const result: IncomeMonth[] = await Promise.all(
+        list.map(async month => {
+          const values = (await send(handler, { month })) as Array<{ name: string; value: number | string }>;
+          const cell = values.find(v => v.name.endsWith('!total-income'));
+          return { month, income: Number(cell?.value) || 0 };
+        }),
+      );
       // Months before any income came in say nothing about a normal month.
       const first = result.findIndex(r => r.income !== 0);
       if (!cancelled) setMonths(first < 0 ? [] : result.slice(first));
@@ -106,6 +107,8 @@ export type GoalPlan = {
   /** Category order, as Actual walks categories within a priority. */
   order: (categoryId: string) => number;
   loading: boolean;
+  /** Set when the plan couldn't be worked out. */
+  error?: unknown;
 };
 
 /** What every category's goals ask for in `month`, one row per category and priority. */
@@ -119,40 +122,48 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
   const defsKey = categories.map(c => `${c.id}:${(c as { goal_def?: string | null }).goal_def ?? ''}`).join('|');
 
   const [projected, setProjected] = useState<{ key: string; byCategory: Map<string, number[]>; notes: Map<string, string> } | null>(null);
+  const [error, setError] = useState<{ key: string; error: unknown } | null>(null);
   const key = `${month}|${defsKey}`;
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
+      // Every category is worked out at once; each one only reads.
       const byCategory = new Map<string, number[]>();
-      for (const c of categories) {
-        const templates = parseTemplates((c as { goal_def?: string | null }).goal_def).filter(
-          t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t),
-        );
-        if (!templates.length) continue;
-        try {
-          const r = (await send('budget/dry-run-category-template', { month, categoryId: c.id, templates })) as { perTemplate: number[] } | null;
-          byCategory.set(c.id, r?.perTemplate ?? templates.map(() => 0));
-        } catch {
-          byCategory.set(c.id, templates.map(() => 0));
-        }
-      }
+      const defOf = (c: CategoryEntity) => (c as { goal_def?: string | null }).goal_def;
       const ids = categories.map(c => c.id);
-      const { data } = (await aqlQuery(q('notes').filter({ id: { $oneof: ids } }).select(['id', 'note']))) as {
-        data: Array<{ id: string; note: string | null }>;
-      };
+      const automated = categories.filter(c => goalsFromAutomations(c as never));
+      const [, { data }, income] = await Promise.all([
+        Promise.all(
+          categories.map(async c => {
+            const templates = parseTemplates(defOf(c)).filter(t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t));
+            if (!templates.length) return;
+            try {
+              const r = (await send('budget/dry-run-category-template', { month, categoryId: c.id, templates })) as { perTemplate: number[] } | null;
+              byCategory.set(c.id, r?.perTemplate ?? templates.map(() => 0));
+            } catch {
+              byCategory.set(c.id, templates.map(() => 0));
+            }
+          }),
+        ),
+        aqlQuery(q('notes').filter({ id: { $oneof: ids } }).select(['id', 'note'])) as Promise<{ data: Array<{ id: string; note: string | null }> }>,
+        automated.length ? incomeCategories() : Promise.resolve([]),
+      ]);
       const notes = new Map(data.map(n => [n.id, n.note ?? '']));
       // Goals kept as automations are read as the goal lines desktop Actual would write for them.
-      for (const c of categories) {
-        if (!goalsFromAutomations(c as never)) continue;
-        try {
-          notes.set(c.id, await automationsAsNote((c as { goal_def?: string | null }).goal_def));
-        } catch {
-          notes.set(c.id, '');
-        }
-      }
+      await Promise.all(
+        automated.map(async c => {
+          try {
+            notes.set(c.id, await automationsAsNote(defOf(c), income));
+          } catch {
+            notes.set(c.id, '');
+          }
+        }),
+      );
       if (!cancelled) setProjected({ key, byCategory, notes });
-    })();
+    })().catch(e => {
+      if (!cancelled) setError({ key, error: e });
+    });
     return () => {
       cancelled = true;
     };
@@ -163,7 +174,8 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
   return useMemo(() => {
     const order = (id: string) => orderMap.get(id) ?? Number.MAX_SAFE_INTEGER;
     // Keeps showing the last plan while a change (such as a new priority) is worked out.
-    if (!projected) return { rows: [], others: [], order, loading: true };
+    const failed = error?.key === key ? error.error : undefined;
+    if (!projected) return { rows: [], others: [], order, loading: failed === undefined, error: failed };
     const rows: GoalRow[] = [];
     const others: OtherCategory[] = [];
     for (const c of categories) {
@@ -206,6 +218,6 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
         others.push({ id: c.id, name: c.name, kind });
       }
     }
-    return { rows, others, order, loading: false };
-  }, [projected, categories, normal, sentence, orderMap]);
+    return { rows, others, order, loading: false, error: failed };
+  }, [projected, error, key, categories, normal, sentence, orderMap]);
 }

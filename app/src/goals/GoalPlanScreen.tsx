@@ -14,6 +14,7 @@ import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { errorText, useShowError } from '../ui/errors';
 import { haptic } from '../ui/haptics';
 import { Icon } from '../ui/icons';
 import { Button, Empty, Header, Label, Loading, Screen, cx } from '../ui/kit';
@@ -52,12 +53,22 @@ export function GoalPlanScreen() {
   const methodText = useMethodText();
   const limitInfo = useGoalLimit(budgetType);
   const plan = useGoalPlan(month, limitInfo.normal, sentence);
+  const showError = useShowError();
   const money = (cents: number) => format(cents, 'financial');
   const whole = (cents: number) => format(cents, 'financial-no-decimals');
   // The row whose amount is being changed in place.
   const [quick, setQuick] = useState<{ row: WaterRow; goal: NoteGoal & { form: QuickForm } } | null>(null);
 
   const header = <Header back backLabel={t('Back')} title={t('Goals')} />;
+  if (plan.error !== undefined && plan.rows.length === 0 && plan.others.length === 0) {
+    return (
+      <Screen header={header} testId="goal-plan">
+        <Empty icon="budget" title={t('Couldn’t work out your goals')}>
+          {t('Go back and open Goals again to try once more.')} {errorText(plan.error)}
+        </Empty>
+      </Screen>
+    );
+  }
   if (plan.loading || limitInfo.income == null) {
     return (
       <Screen header={header} testId="goal-plan">
@@ -157,7 +168,7 @@ export function GoalPlanScreen() {
     const changes = priorityChanges(ordered, rowKey, segment.kind === 'top' ? { top: true } : { top: false, beforeKey });
     if (!changes.length) return;
     haptic('confirm');
-    void setGoalPriorities(changes);
+    setGoalPriorities(changes).catch(e => showError(t('Couldn’t finish changing the order of your goals. Check them before you try again.'), e));
   };
 
   const changeLimit = () => navigate(`/goals/limit?month=${month}`);
@@ -522,8 +533,8 @@ function QuickAmountSheet({
       haptic('confirm');
       onClose();
     } catch (err) {
-      if (!(err instanceof GoalLinesError)) throw err;
-      setError(t("Actual can't use this goal: {{lines}}", { lines: err.lines.join(', ') }));
+      if (err instanceof GoalLinesError) setError(t("Actual can't use this goal: {{lines}}", { lines: err.lines.join(', ') }));
+      else setError(t('Couldn’t save this goal: {{error}}', { error: errorText(err) || t('unknown error') }));
     } finally {
       setBusy(false);
     }

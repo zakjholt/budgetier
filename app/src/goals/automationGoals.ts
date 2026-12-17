@@ -24,7 +24,7 @@ function parseDefs(raw: string | null | undefined): Template[] {
   }
 }
 
-async function incomeCategories(): Promise<Named[]> {
+export async function incomeCategories(): Promise<Named[]> {
   const { data } = await aqlQuery(q('categories').filter({ is_income: true, tombstone: false }).select(['id', 'name']));
   return data as Named[];
 }
@@ -35,8 +35,8 @@ async function schedules(): Promise<Named[]> {
 }
 
 /** A category's automations as goal lines, the way desktop Actual writes them when they go back to notes. */
-export async function automationsAsNote(goalDef: string | null | undefined): Promise<string> {
-  const income = await incomeCategories();
+export async function automationsAsNote(goalDef: string | null | undefined, incomeList?: Named[]): Promise<string> {
+  const income = incomeList ?? (await incomeCategories());
   // Automations name an income category by id; lines name it as people do.
   const templates = parseDefs(goalDef).map(t =>
     t.type === 'percentage' ? { ...t, category: income.find(c => c.id === t.category)?.name ?? t.category } : t,

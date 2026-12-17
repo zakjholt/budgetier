@@ -42,6 +42,7 @@ import {
 } from '@actual-app/web/src/util/schedule-actions';
 import { ReceiptCard } from '../../receipts/ReceiptCard';
 import { AskButton } from '../../assistant/AskSheet';
+import { useShowError } from '../../ui/errors';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
@@ -104,6 +105,7 @@ function Editor({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const showError = useShowError();
   const { transactionId = 'new' } = useParams();
   const [searchParams] = useSearchParams();
   const { state: locationState } = useLocation() as {
@@ -271,6 +273,8 @@ function Editor({
         if (learned) void offerRule(learned);
         haptic('confirm');
         goNext();
+      } catch (e) {
+        showError(t('Couldn’t save this transaction. It’s still here, so you can try again.'), e);
       } finally {
         setSaving(false);
       }
