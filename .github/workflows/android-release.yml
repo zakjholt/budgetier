@@ -89,6 +89,10 @@ jobs:
 
       - name: Copy it into the Android project
         working-directory: mobile
+        # Production: no plain-http (cleartext) traffic or mixed content,
+        # which only the development config allows.
+        env:
+          NODE_ENV: production
         run: |
           node bin/stage-www.mjs
           ../node_modules/.bin/cap sync android
@@ -213,6 +217,10 @@ jobs:
 
       - name: Copy it into the iOS project
         working-directory: mobile
+        # Production: no plain-http (cleartext) traffic or mixed content,
+        # which only the development config allows.
+        env:
+          NODE_ENV: production
         run: |
           node bin/stage-www.mjs
           ../node_modules/.bin/cap sync ios
