@@ -146,6 +146,20 @@ test('reports answer four questions about the month', async () => {
   await waitFor(() => expect(screen.getAllByTestId('report-net-worth')[0].textContent).toMatch(/\d/), T);
   expect(screen.getByTestId('report-custom')).toBeInTheDocument();
 
+  // You choose which categories feed the report: leaving one out lists it under the plan.
+  await user.click(screen.getByTestId('report-plan-choose'));
+  const kinds = await screen.findByTestId('report-categories', {}, T);
+  const pick = await waitFor(() => {
+    const el = kinds.querySelector<HTMLSelectElement>('select');
+    expect(el).not.toBeNull();
+    return el!;
+  }, T);
+  expect(pick.options[0].textContent).toMatch(/^Automatic \((Everyday|Bill|Left out)\)$/);
+  const name = pick.getAttribute('aria-label')!.replace(/^How (.*) counts$/, '$1');
+  await user.selectOptions(pick, 'out');
+  await user.click(screen.getByRole('button', { name: 'Back' }));
+  await waitFor(() => expect(screen.getByTestId('report-plan-out').textContent).toContain(name), T);
+
   // Last month is finished, and its plan says how many categories stayed within it.
   await user.click(screen.getByRole('button', { name: 'Previous month' }));
   await waitFor(() => expect(screen.getByText('Finished')).toBeInTheDocument(), T);

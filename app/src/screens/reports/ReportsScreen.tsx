@@ -25,9 +25,7 @@ import { AskButton } from '../../assistant/AskSheet';
 import {
   MIN_HISTORY,
   UNCATEGORIZED,
-  billCategories,
   changes,
-  countsIn,
   dayCutoff,
   firstMonth,
   keptReport,
@@ -35,8 +33,8 @@ import {
   planSummary,
   usualMonths,
 } from '../../reports/monthReport';
-import type { Change, PlanRow, ReportTx } from '../../reports/monthReport';
-import { useBudgetNumbers, useReportTransactions } from '../../reports/useMonthReport';
+import type { Change, PlanNumbers, PlanRow, ReportKind, ReportTx } from '../../reports/monthReport';
+import { useMonthKinds, useReportTransactions } from '../../reports/useMonthReport';
 import { Header, IconButton, Label, ListRow, Loading, Money, Screen, Section } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 import type { BudgetType } from '../budget/useBudgetMenus';
@@ -138,13 +136,43 @@ function MonthCards({ month, cutoff, days }: { month: string; cutoff: number | n
       </section>
     );
   }
+  return <MonthCardsReady txs={txs} info={info} month={month} cutoff={cutoff} days={days} />;
+}
+
+function MonthCardsReady({
+  txs,
+  info,
+  month,
+  cutoff,
+  days,
+}: {
+  txs: readonly ReportTx[];
+  info: ReturnType<typeof useCategoryInfo>;
+  month: string;
+  cutoff: number | null;
+  days: number;
+}) {
+  const budgetType = useBudgetType();
+  const plan = useMonthKinds(budgetType, month, txs, info.incomeIds, info.expenseIds);
   const usual = usualMonths(month, firstMonth(txs));
-  const bills = billCategories(txs, info.incomeIds, usual);
+  // Left out categories never count as different from usual. While a month
+  // runs, a bill paid a few days early isn't news either, so bills wait until it ends.
+  const skip = useMemo(() => {
+    const out = new Set<string>();
+    for (const [id, kind] of plan?.kinds ?? []) if (kind === 'out' || (kind === 'bill' && cutoff != null)) out.add(id);
+    return out;
+  }, [plan, cutoff]);
   return (
     <>
       <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
-      <PlanCard txs={txs} month={month} bills={bills} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
-      <UsualCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} bills={bills} cutoff={cutoff} names={info.names} />
+      {plan ? (
+        <PlanCard month={month} numbers={plan.numbers} kinds={plan.kinds} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
+      ) : (
+        <section className="s-card" data-testid="report-plan-card">
+          <Loading />
+        </section>
+      )}
+      <UsualCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} skip={plan ? skip : undefined} cutoff={cutoff} names={info.names} />
       <AheadCard month={month} />
     </>
   );
@@ -217,17 +245,17 @@ function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly Repo
 }
 
 function PlanCard({
-  txs,
   month,
-  bills,
+  numbers,
+  kinds,
   cutoff,
   days,
   names,
   expenseIds,
 }: {
-  txs: readonly ReportTx[];
   month: string;
-  bills: ReadonlySet<string>;
+  numbers: ReadonlyMap<string, PlanNumbers>;
+  kinds: ReadonlyMap<string, ReportKind>;
   cutoff: number | null;
   days: number;
   names: Map<string, string>;
@@ -235,25 +263,16 @@ function PlanCard({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const budgetType = useBudgetType();
   const [open, setOpen] = useState(false);
-  const months = useMemo(() => [month], [month]);
-  const cells = useBudgetNumbers(budgetType, months, expenseIds);
-  const numbers = useMemo(() => new Map([...cells].map(([k, v]) => [k.slice(month.length + 1), v])), [cells, month]);
-  const counts = useMemo(() => countsIn(txs, month), [txs, month]);
-  if (numbers.size < expenseIds.length) {
-    return (
-      <Card title={t('Against your plan')} testId="report-plan-card">
-        <Loading />
-      </Card>
-    );
-  }
   const live = cutoff != null;
   const elapsed = live ? cutoff / days : null;
   // Days left counts today, so on the last day the money is for today.
   const daysLeft = live ? days - cutoff + 1 : 0;
-  const plan = planSummary(expenseIds, numbers, bills, counts, elapsed);
-  const all = planRows(expenseIds, numbers);
+  const plan = planSummary(expenseIds, numbers, kinds, elapsed);
+  const all = planRows(
+    expenseIds.filter(id => kinds.get(id) !== 'out'),
+    numbers,
+  );
   const rows = plan.everyday;
   const over = rows.filter(r => r.over).length;
 
@@ -289,6 +308,13 @@ function PlanCard({
     ) : (
       t('Bills: {{count}} paid.', { count: plan.bills.paid })
     );
+  const outNames = plan.leftOut.map(id => names.get(id) ?? '').filter(Boolean);
+  const leftOutLine =
+    outNames.length === 1
+      ? t('Left out: {{name}}.', { name: outNames[0] })
+      : outNames.length === 2
+        ? t('Left out: {{a}} and {{b}}.', { a: outNames[0], b: outNames[1] })
+        : t('Left out: {{a}}, {{b}} and {{count}} more.', { a: outNames[0], b: outNames[1], count: outNames.length - 2 });
   const shown = open ? rows : rows.slice(0, Math.max(PLAN_ROWS, over));
   const more = rows.length - shown.length;
   return (
@@ -333,11 +359,19 @@ function PlanCard({
           ))}
         </div>
       )}
-      {billsLine && (
-        <p className="s-report-sub s-bills-line" data-testid="report-plan-bills">
-          {billsLine}
+      <div className="s-bills-line">
+        {billsLine && (
+          <p className="s-report-sub" data-testid="report-plan-bills">
+            {billsLine}
+          </p>
+        )}
+        <p className="s-report-sub">
+          {plan.leftOut.length > 0 && <span data-testid="report-plan-out">{leftOutLine} </span>}
+          <button type="button" className="s-report-link" onClick={() => navigate('/reports/categories')} data-testid="report-plan-choose">
+            {t('Choose categories')}
+          </button>
         </p>
-      )}
+      </div>
     </Card>
   );
 }
@@ -391,7 +425,7 @@ function UsualCard({
   incomeIds,
   month,
   usual,
-  bills,
+  skip,
   cutoff,
   names,
 }: {
@@ -399,15 +433,14 @@ function UsualCard({
   incomeIds: ReadonlySet<string>;
   month: string;
   usual: string[];
-  bills: ReadonlySet<string>;
+  skip: ReadonlySet<string> | undefined;
   cutoff: number | null;
   names: Map<string, string>;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const navigate = useNavigate();
-  // While a month runs, a bill paid a few days early isn't news, so bills are left out until it ends.
-  const list = changes(txs, incomeIds, month, usual, cutoff, 3, cutoff == null ? undefined : bills);
+  const list = changes(txs, incomeIds, month, usual, cutoff, 3, skip);
   const name = (c: Change) => names.get(c.category) ?? '';
   let headline: string;
   if (usual.length < MIN_HISTORY) {

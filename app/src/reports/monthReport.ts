@@ -235,8 +235,58 @@ function near(values: readonly number[], share: number) {
   return median > 0 && values.every(v => Math.abs(v - median) <= median * share);
 }
 
+/** How a category counts in the report: everyday spending, a bill, or left out (like savings). */
+export type ReportKind = 'everyday' | 'bill' | 'out';
+
+/** Average spending per usual month, per category. */
+export function usualSpend(txs: readonly ReportTx[], incomeIds: ReadonlySet<string>, usual: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (usual.length === 0) return out;
+  for (const m of usual) {
+    for (const [cat, v] of monthSums(txs, incomeIds, m).byCategory) out.set(cat, (out.get(cat) ?? 0) + v);
+  }
+  for (const [cat, v] of out) out.set(cat, Math.round(v / usual.length));
+  return out;
+}
+
+/**
+ * A best guess at each category's kind when you haven't picked one.
+ * Left out: money that builds up rather than gets spent, like an emergency
+ * fund or a vacation fund (a balance carried in of 500.00 or more and at
+ * least three months of its plan and its usual spending, or a plan that's
+ * never spent across three months or more). Bill: steady payments (see
+ * billCategories), or paid in full this month in one to three payments.
+ * Everything else is everyday spending.
+ */
+export function autoKinds(
+  ids: readonly string[],
+  numbers: ReadonlyMap<string, PlanNumbers>,
+  bills: ReadonlySet<string>,
+  countThisMonth: ReadonlyMap<string, number>,
+  spendUsual: ReadonlyMap<string, number>,
+  historyMonths: number,
+): Map<string, ReportKind> {
+  const out = new Map<string, ReportKind>();
+  for (const id of ids) {
+    const n = numbers.get(id);
+    if (!n) continue;
+    const usual = spendUsual.get(id) ?? 0;
+    const carriedIn = n.balance - n.budgeted + n.spent;
+    const buildsUp = carriedIn >= 50000 && carriedIn >= 3 * Math.max(n.budgeted, usual);
+    const neverSpent = historyMonths >= 3 && usual === 0 && n.spent === 0 && n.budgeted > 0;
+    if (buildsUp || neverSpent) out.set(id, 'out');
+    else if (bills.has(id) || (n.balance === 0 && n.spent > 0 && (countThisMonth.get(id) ?? 0) <= 3)) out.set(id, 'bill');
+    else out.set(id, 'everyday');
+  }
+  return out;
+}
+
 export type PlanSummary = {
-  /** Everyday categories (not bills), over plan first, then the ones spending fastest. */
+  /**
+   * Everyday categories (not bills): over plan first, then while a month
+   * runs the ones spending fastest that still have money, and the ones that
+   * have used their plan exactly last.
+   */
   everyday: PlanRow[];
   /** Money left across everyday categories, overspending not counted. */
   left: number;
@@ -244,26 +294,24 @@ export type PlanSummary = {
   spent: number;
   available: number;
   bills: { paid: number; toCome: number; toComeAmount: number };
+  /** Categories left out of the plan, like savings. */
+  leftOut: string[];
 };
 
-/**
- * The plan split into everyday spending, where there are choices to make,
- * and bills, which are only paid or still to come. A category also counts as
- * a bill this month when it was paid in full in one to three payments.
- */
+/** The plan split into everyday spending, where there are choices to make, bills, and what's left out. */
 export function planSummary(
   ids: readonly string[],
   numbers: ReadonlyMap<string, PlanNumbers>,
-  bills: ReadonlySet<string>,
-  countThisMonth: ReadonlyMap<string, number>,
+  kinds: ReadonlyMap<string, ReportKind>,
   elapsed: number | null,
 ): PlanSummary {
   const rows = planRows(ids, numbers);
-  const out: PlanSummary = { everyday: [], left: 0, spent: 0, available: 0, bills: { paid: 0, toCome: 0, toComeAmount: 0 } };
+  const out: PlanSummary = { everyday: [], left: 0, spent: 0, available: 0, bills: { paid: 0, toCome: 0, toComeAmount: 0 }, leftOut: [] };
+  for (const id of ids) if (kinds.get(id) === 'out' && numbers.has(id)) out.leftOut.push(id);
   for (const r of rows) {
-    const n = countThisMonth.get(r.id) ?? 0;
-    const paidInFull = r.balance === 0 && r.spent > 0 && n <= 3;
-    if (bills.has(r.id) || paidInFull) {
+    const kind = kinds.get(r.id) ?? 'everyday';
+    if (kind === 'out') continue;
+    if (kind === 'bill') {
       if (r.balance > 0 && r.budgeted > 0) {
         out.bills.toCome += 1;
         out.bills.toComeAmount += r.balance;
@@ -277,11 +325,9 @@ export function planSummary(
     out.spent += r.spent;
     out.available += Math.max(0, r.balance + r.spent);
   }
-  if (elapsed != null) {
-    // While the month runs, the ones spending fastest against the days gone come first.
-    const pace = (r: PlanRow) => (r.used ?? (r.spent > 0 ? 2 : 0)) - elapsed;
-    out.everyday.sort((a, b) => (a.over !== b.over ? (a.over ? -1 : 1) : a.over ? a.balance - b.balance : pace(b) - pace(a)));
-  }
+  const group = (r: PlanRow) => (r.over ? 0 : r.balance > 0 ? 1 : 2);
+  const pace = (r: PlanRow) => (r.used ?? 0) - (elapsed ?? 0);
+  out.everyday.sort((a, b) => group(a) - group(b) || (a.over ? a.balance - b.balance : pace(b) - pace(a)));
   return out;
 }
 

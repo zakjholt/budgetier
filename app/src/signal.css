@@ -802,4 +802,8 @@
 .s-pace { display: flex; flex-direction: column; gap: 8px; }
 .s-pace-track { height: 10px; overflow: visible; }
 .s-pace-track i { border-radius: calc(5px * var(--round)); }
-.s-bills-line { padding-top: 10px; border-top: 1px solid var(--rule); }
+.s-bills-line { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.s-kinds-intro { padding: 4px 16px 12px; }
+.s-kind-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; }
+.s-kind-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-kind-row .s-select-wrap { flex: 0 0 auto; width: 168px; }

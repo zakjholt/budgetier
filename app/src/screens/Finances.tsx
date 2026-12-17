@@ -56,6 +56,7 @@ import { EdgeSwipeBack } from '../ui/EdgeSwipeBack';
 import { CoverScreen } from './budget/CoverScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { useNeedsYou } from './more/needsYou';
+import { ReportCategoriesScreen } from './reports/ReportCategoriesScreen';
 import { ReportCategoryScreen } from './reports/ReportCategoryScreen';
 import { ReportsScreen } from './reports/ReportsScreen';
 import { TransactionScreen } from './transaction/TransactionScreen';
@@ -218,6 +219,7 @@ export function Finances() {
             <Route path="/goals/limit" element={<Guard><GoalLimitScreen /></Guard>} />
             <Route path="/transactions/:transactionId" element={<Guard><TransactionScreen /></Guard>} />
             <Route path="/reports" element={<Guard><ReportsScreen /></Guard>} />
+            <Route path="/reports/categories" element={<Guard><ReportCategoriesScreen /></Guard>} />
             <Route path="/reports/category/:id" element={<Guard><ReportCategoryScreen /></Guard>} />
             <Route path="/more" element={<Guard><MoreScreen /></Guard>} />
             <Route path="/changes" element={<Guard><RecentChangesScreen /></Guard>} />

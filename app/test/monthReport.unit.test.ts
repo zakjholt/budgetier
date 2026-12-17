@@ -3,6 +3,8 @@ import {
   billCategories,
   countsIn,
   planSummary,
+  autoKinds,
+  usualSpend,
   categoryMonths,
   changes,
   dayCutoff,
@@ -13,6 +15,7 @@ import {
   topPayees,
   usualMonths,
 } from '../src/reports/monthReport';
+import { formatKinds, parseKinds, resolveKinds } from '../src/reports/reportKinds';
 import type { ReportTx } from '../src/reports/monthReport';
 
 const INCOME = new Set(['salary']);
@@ -121,28 +124,80 @@ test('bills are steady payments to the same payees, everyday spending is not', (
   expect(billCategories(TXS, INCOME, usual.slice(0, 1)).size).toBe(0);
 });
 
-test('the plan splits into everyday spending left and bills paid or to come', () => {
+test('the plan splits into everyday spending left, bills paid or to come, and savings left out', () => {
+  const ids = ['rent', 'internet', 'food', 'fun', 'fuel', 'gym', 'savings', 'trip'];
   const numbers = new Map([
     ['rent', { budgeted: 150000, spent: 150000, balance: 0 }],
     ['internet', { budgeted: 7499, spent: 0, balance: 7499 }],
     ['food', { budgeted: 60000, spent: 45000, balance: 15000 }],
     ['fun', { budgeted: 20000, spent: 25000, balance: -5000 }],
     ['fuel', { budgeted: 20000, spent: 2000, balance: 18000 }],
+    ['gym', { budgeted: 5000, spent: 5000, balance: 0 }],
+    // An emergency fund: 8,000.00 carried in, 200.00 added this month.
+    ['savings', { budgeted: 20000, spent: 0, balance: 820000 }],
+    // Planned every month and never spent.
+    ['trip', { budgeted: 10000, spent: 0, balance: 40000 }],
   ]);
   const counts = new Map([
     ['rent', 1],
     ['food', 9],
     ['fun', 4],
     ['fuel', 1],
+    ['gym', 4],
   ]);
-  const plan = planSummary(['rent', 'internet', 'food', 'fun', 'fuel'], numbers, new Set(['internet']), counts, 0.5);
-  // Rent was paid in full in one payment, so it counts as a bill this month.
+  const spendUsual = new Map([
+    ['rent', 150000],
+    ['internet', 7499],
+    ['food', 50000],
+    ['fun', 15000],
+    ['gym', 5000],
+  ]);
+  const auto = autoKinds(ids, numbers, new Set(['internet']), counts, spendUsual, 4);
+  expect(Object.fromEntries(auto)).toEqual({
+    rent: 'bill',
+    internet: 'bill',
+    food: 'everyday',
+    fun: 'everyday',
+    fuel: 'everyday',
+    gym: 'everyday',
+    savings: 'out',
+    trip: 'out',
+  });
+  // With too little history, a plan that's never spent may just be new.
+  expect(autoKinds(['trip'], numbers, new Set(), counts, spendUsual, 2).get('trip')).toBe('everyday');
+
+  const plan = planSummary(ids, numbers, auto, 0.5);
   expect(plan.bills).toEqual({ paid: 1, toCome: 1, toComeAmount: 7499 });
-  expect(plan.everyday.map(r => r.id)).toEqual(['fun', 'food', 'fuel']);
+  // Over plan first, then the fastest with money left, and used-up categories last.
+  expect(plan.everyday.map(r => r.id)).toEqual(['fun', 'food', 'fuel', 'gym']);
   expect(plan.left).toBe(33000);
-  expect(plan.spent).toBe(72000);
-  expect(plan.available).toBe(100000);
+  expect(plan.spent).toBe(77000);
+  expect(plan.available).toBe(105000);
+  expect(plan.leftOut).toEqual(['savings', 'trip']);
   expect(countsIn(TXS, '2026-12').get('food')).toBe(2);
+
+  // Your picks win over the guess.
+  const picked = resolveKinds(ids, new Map([['savings', 'everyday'], ['gym', 'bill']]), auto);
+  const mine = planSummary(ids, numbers, picked, 0.5);
+  expect(mine.leftOut).toEqual(['trip']);
+  expect(mine.everyday.map(r => r.id)).toContain('savings');
+  expect(mine.bills.paid).toBe(2);
+});
+
+test('report picks survive a round trip and ignore anything broken', () => {
+  const kinds = parseKinds(formatKinds(new Map([['b', 'out'], ['a', 'bill']])));
+  expect([...kinds]).toEqual([
+    ['a', 'bill'],
+    ['b', 'out'],
+  ]);
+  expect(parseKinds('{"kinds":{"a":"nope","b":"everyday"}}').size).toBe(1);
+  expect(parseKinds('not json').size).toBe(0);
+  expect(parseKinds(undefined).size).toBe(0);
+});
+
+test('usual spending is the average month', () => {
+  const usual = usualMonths('2026-12', '2026-08');
+  expect(usualSpend(TXS, INCOME, usual).get('rent')).toBe(150000);
 });
 
 test('a bill that started a few months ago still counts as a bill', () => {
