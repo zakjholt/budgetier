@@ -3,7 +3,7 @@ import {
   billCategories,
   countsIn,
   planSummary,
-  autoKinds,
+  autoDiscretionary,
   usualSpend,
   categoryMonths,
   changes,
@@ -15,7 +15,7 @@ import {
   topPayees,
   usualMonths,
 } from '../src/reports/monthReport';
-import { formatKinds, parseKinds, resolveKinds } from '../src/reports/reportKinds';
+import { formatPicks, parsePicks, resolveDiscretionary } from '../src/reports/reportKinds';
 import type { ReportTx } from '../src/reports/monthReport';
 
 const INCOME = new Set(['salary']);
@@ -124,7 +124,7 @@ test('bills are steady payments to the same payees, everyday spending is not', (
   expect(billCategories(TXS, INCOME, usual.slice(0, 1)).size).toBe(0);
 });
 
-test('the plan splits into everyday spending left, bills paid or to come, and savings left out', () => {
+test('the plan looks only at discretionary categories, with bills and savings left off', () => {
   const ids = ['rent', 'internet', 'food', 'fun', 'fuel', 'gym', 'savings', 'trip'];
   const numbers = new Map([
     ['rent', { budgeted: 150000, spent: 150000, balance: 0 }],
@@ -152,47 +152,48 @@ test('the plan splits into everyday spending left, bills paid or to come, and sa
     ['fun', 15000],
     ['gym', 5000],
   ]);
-  const auto = autoKinds(ids, numbers, new Set(['internet']), counts, spendUsual, 4);
+  const auto = autoDiscretionary(ids, numbers, new Set(['internet']), counts, spendUsual, 4);
+  // Bills (steady, or paid in full in one payment) and savings are not discretionary.
   expect(Object.fromEntries(auto)).toEqual({
-    rent: 'bill',
-    internet: 'bill',
-    food: 'everyday',
-    fun: 'everyday',
-    fuel: 'everyday',
-    gym: 'everyday',
-    savings: 'out',
-    trip: 'out',
+    rent: false,
+    internet: false,
+    food: true,
+    fun: true,
+    fuel: true,
+    gym: true,
+    savings: false,
+    trip: false,
   });
   // With too little history, a plan that's never spent may just be new.
-  expect(autoKinds(['trip'], numbers, new Set(), counts, spendUsual, 2).get('trip')).toBe('everyday');
+  expect(autoDiscretionary(['trip'], numbers, new Set(), counts, spendUsual, 2).get('trip')).toBe(true);
 
-  const plan = planSummary(ids, numbers, auto, 0.5);
-  expect(plan.bills).toEqual({ paid: 1, toCome: 1, toComeAmount: 7499 });
+  const plan = planSummary(ids, numbers, resolveDiscretionary(ids, new Map(), auto), 0.5);
   // Over plan first, then the fastest with money left, and used-up categories last.
-  expect(plan.everyday.map(r => r.id)).toEqual(['fun', 'food', 'fuel', 'gym']);
+  expect(plan.rows.map(r => r.id)).toEqual(['fun', 'food', 'fuel', 'gym']);
   expect(plan.left).toBe(33000);
   expect(plan.spent).toBe(77000);
   expect(plan.available).toBe(105000);
-  expect(plan.leftOut).toEqual(['savings', 'trip']);
   expect(countsIn(TXS, '2026-12').get('food')).toBe(2);
 
-  // Your picks win over the guess.
-  const picked = resolveKinds(ids, new Map([['savings', 'everyday'], ['gym', 'bill']]), auto);
-  const mine = planSummary(ids, numbers, picked, 0.5);
-  expect(mine.leftOut).toEqual(['trip']);
-  expect(mine.everyday.map(r => r.id)).toContain('savings');
-  expect(mine.bills.paid).toBe(2);
+  // Your choices win over the guess.
+  const mine = planSummary(ids, numbers, resolveDiscretionary(ids, new Map([['savings', true], ['gym', false]]), auto), 0.5);
+  expect(mine.rows.map(r => r.id).sort()).toEqual(['food', 'fuel', 'fun', 'savings']);
 });
 
-test('report picks survive a round trip and ignore anything broken', () => {
-  const kinds = parseKinds(formatKinds(new Map([['b', 'out'], ['a', 'bill']])));
-  expect([...kinds]).toEqual([
-    ['a', 'bill'],
-    ['b', 'out'],
+test('discretionary choices survive a round trip and ignore anything broken', () => {
+  const picks = parsePicks(formatPicks(new Map([['b', false], ['a', true]])));
+  expect([...picks]).toEqual([
+    ['a', true],
+    ['b', false],
   ]);
-  expect(parseKinds('{"kinds":{"a":"nope","b":"everyday"}}').size).toBe(1);
-  expect(parseKinds('not json').size).toBe(0);
-  expect(parseKinds(undefined).size).toBe(0);
+  // Choices saved by 0.1.74 as everyday, bill or left out carry over.
+  expect([...parsePicks('{"kinds":{"a":"everyday","b":"bill","c":"out","d":"nope"}}')]).toEqual([
+    ['a', true],
+    ['b', false],
+    ['c', false],
+  ]);
+  expect(parsePicks('not json').size).toBe(0);
+  expect(parsePicks(undefined).size).toBe(0);
 });
 
 test('usual spending is the average month', () => {

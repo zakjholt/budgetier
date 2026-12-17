@@ -29,12 +29,11 @@ import {
   dayCutoff,
   firstMonth,
   keptReport,
-  planRows,
   planSummary,
   usualMonths,
 } from '../../reports/monthReport';
-import type { Change, PlanNumbers, PlanRow, ReportKind, ReportTx } from '../../reports/monthReport';
-import { useMonthKinds, useReportTransactions } from '../../reports/useMonthReport';
+import type { Change, PlanNumbers, PlanRow, ReportTx } from '../../reports/monthReport';
+import { useDiscretionary, useReportTransactions } from '../../reports/useMonthReport';
 import { Header, IconButton, Label, ListRow, Loading, Money, Screen, Section } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 import type { BudgetType } from '../budget/useBudgetMenus';
@@ -153,20 +152,15 @@ function MonthCardsReady({
   days: number;
 }) {
   const budgetType = useBudgetType();
-  const plan = useMonthKinds(budgetType, month, txs, info.incomeIds, info.expenseIds);
+  const plan = useDiscretionary(budgetType, month, txs, info.incomeIds, info.expenseIds);
   const usual = usualMonths(month, firstMonth(txs));
-  // Left out categories never count as different from usual. While a month
-  // runs, a bill paid a few days early isn't news either, so bills wait until it ends.
-  const skip = useMemo(() => {
-    const out = new Set<string>();
-    for (const [id, kind] of plan?.kinds ?? []) if (kind === 'out' || (kind === 'bill' && cutoff != null)) out.add(id);
-    return out;
-  }, [plan, cutoff]);
+  // Only discretionary categories count as different from usual.
+  const skip = useMemo(() => new Set(info.expenseIds.filter(id => !plan?.discretionary.has(id))), [plan, info.expenseIds]);
   return (
     <>
       <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
       {plan ? (
-        <PlanCard month={month} numbers={plan.numbers} kinds={plan.kinds} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
+        <PlanCard month={month} numbers={plan.numbers} discretionary={plan.discretionary} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
       ) : (
         <section className="s-card" data-testid="report-plan-card">
           <Loading />
@@ -247,7 +241,7 @@ function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly Repo
 function PlanCard({
   month,
   numbers,
-  kinds,
+  discretionary,
   cutoff,
   days,
   names,
@@ -255,7 +249,7 @@ function PlanCard({
 }: {
   month: string;
   numbers: ReadonlyMap<string, PlanNumbers>;
-  kinds: ReadonlyMap<string, ReportKind>;
+  discretionary: ReadonlySet<string>;
   cutoff: number | null;
   days: number;
   names: Map<string, string>;
@@ -268,17 +262,13 @@ function PlanCard({
   const elapsed = live ? cutoff / days : null;
   // Days left counts today, so on the last day the money is for today.
   const daysLeft = live ? days - cutoff + 1 : 0;
-  const plan = planSummary(expenseIds, numbers, kinds, elapsed);
-  const all = planRows(
-    expenseIds.filter(id => kinds.get(id) !== 'out'),
-    numbers,
-  );
-  const rows = plan.everyday;
+  const plan = planSummary(expenseIds, numbers, discretionary, elapsed);
+  const rows = plan.rows;
   const over = rows.filter(r => r.over).length;
 
   let headline: ReactNode;
   if (rows.length === 0) {
-    headline = t('No everyday spending planned this month');
+    headline = t('No discretionary spending planned this month');
   } else if (live) {
     headline =
       plan.left > 0 ? (
@@ -287,34 +277,16 @@ function PlanCard({
           {daysLeft === 1 ? t('for today') : t('a day for {{count}} days', { count: daysLeft })}
         </>
       ) : (
-        t('Everyday spending has used its whole plan')
+        t('Discretionary spending has used its whole plan')
       );
   } else {
-    headline = t('You stayed within plan in {{within}} of {{total}} categories', { within: all.length - all.filter(r => r.over).length, total: all.length });
+    headline = t('You stayed within plan in {{within}} of {{total}} discretionary categories', { within: rows.length - over, total: rows.length });
   }
 
   const usedShare = plan.available > 0 ? Math.min(1, plan.spent / plan.available) : 0;
   const paceLine = live
-    ? t('{{spent}} of the everyday plan spent, with {{gone}} of the month gone.', { spent: pctOf(plan.spent, plan.available), gone: pct(elapsed ?? 0) })
+    ? t('{{spent}} of the discretionary plan spent, with {{gone}} of the month gone.', { spent: pctOf(plan.spent, plan.available), gone: pct(elapsed ?? 0) })
     : null;
-  const billCount = plan.bills.paid + plan.bills.toCome;
-  const billsLine: ReactNode =
-    billCount === 0 ? null : live && plan.bills.toCome > 0 ? (
-      <>
-        {t('Bills: {{paid}} paid, {{count}} still to come,', { paid: plan.bills.paid, count: plan.bills.toCome })} <Money value={plan.bills.toComeAmount} />.
-      </>
-    ) : live ? (
-      plan.bills.paid === 1 ? t('Bills: the 1 bill is paid.') : t('Bills: all {{count}} paid.', { count: plan.bills.paid })
-    ) : (
-      t('Bills: {{count}} paid.', { count: plan.bills.paid })
-    );
-  const outNames = plan.leftOut.map(id => names.get(id) ?? '').filter(Boolean);
-  const leftOutLine =
-    outNames.length === 1
-      ? t('Left out: {{name}}.', { name: outNames[0] })
-      : outNames.length === 2
-        ? t('Left out: {{a}} and {{b}}.', { a: outNames[0], b: outNames[1] })
-        : t('Left out: {{a}}, {{b}} and {{count}} more.', { a: outNames[0], b: outNames[1], count: outNames.length - 2 });
   const shown = open ? rows : rows.slice(0, Math.max(PLAN_ROWS, over));
   const more = rows.length - shown.length;
   return (
@@ -345,10 +317,10 @@ function PlanCard({
         <p className="s-report-sub">
           {plan.left > 0 ? (
             <>
-              <Money value={plan.left} /> {t('was left over in everyday spending.')}
+              <Money value={plan.left} /> {t('was left over in discretionary spending.')}
             </>
           ) : (
-            t('Everyday spending used its whole plan.')
+            t('Discretionary spending used its whole plan.')
           )}
         </p>
       )}
@@ -359,19 +331,14 @@ function PlanCard({
           ))}
         </div>
       )}
-      <div className="s-bills-line">
-        {billsLine && (
-          <p className="s-report-sub" data-testid="report-plan-bills">
-            {billsLine}
-          </p>
-        )}
-        <p className="s-report-sub">
-          {plan.leftOut.length > 0 && <span data-testid="report-plan-out">{leftOutLine} </span>}
-          <button type="button" className="s-report-link" onClick={() => navigate('/reports/categories')} data-testid="report-plan-choose">
-            {t('Choose categories')}
-          </button>
-        </p>
-      </div>
+      <p className="s-report-sub s-bills-line">
+        <span data-testid="report-plan-count">
+          {t('Counting {{count}} of {{total}} categories as discretionary.', { count: discretionary.size, total: expenseIds.length })}
+        </span>{' '}
+        <button type="button" className="s-report-link" onClick={() => navigate('/reports/categories')} data-testid="report-plan-choose">
+          {t('Choose categories')}
+        </button>
+      </p>
     </Card>
   );
 }

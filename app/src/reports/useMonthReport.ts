@@ -12,9 +12,9 @@ import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/
 
 import type { BudgetType } from '../screens/budget/useBudgetMenus';
 
-import { autoKinds, billCategories, countsIn, firstMonth, usualMonths, usualSpend } from './monthReport';
-import type { PlanNumbers, ReportKind, ReportTx } from './monthReport';
-import { resolveKinds, useReportKinds } from './reportKinds';
+import { autoDiscretionary, billCategories, countsIn, firstMonth, usualMonths, usualSpend } from './monthReport';
+import type { PlanNumbers, ReportTx } from './monthReport';
+import { resolveDiscretionary, useDiscretionaryPicks } from './reportKinds';
 
 /** Budget transactions from twelve months before `month` to its end, transfers between budget accounts left out. */
 export function useReportTransactions(month: string) {
@@ -79,10 +79,10 @@ export function useBudgetNumbers(budgetType: BudgetType, months: readonly string
 }
 
 /**
- * How each expense category counts in one month's report: your picks first,
- * then the report's guess. Null while the budget's numbers load.
+ * Which expense categories are discretionary in one month's report: your
+ * choices first, then the report's guess. Null while the budget's numbers load.
  */
-export function useMonthKinds(
+export function useDiscretionary(
   budgetType: BudgetType,
   month: string,
   txs: readonly ReportTx[],
@@ -91,14 +91,14 @@ export function useMonthKinds(
 ) {
   const months = useMemo(() => [month], [month]);
   const cells = useBudgetNumbers(budgetType, months, expenseIds);
-  const [picked, setKind] = useReportKinds();
+  const [picks, setPick] = useDiscretionaryPicks();
   const numbers = useMemo(() => new Map([...cells].map(([k, v]) => [k.slice(month.length + 1), v])), [cells, month]);
   const ready = numbers.size >= expenseIds.length;
   const auto = useMemo(() => {
-    if (!ready) return new Map<string, ReportKind>();
+    if (!ready) return new Map<string, boolean>();
     const usual = usualMonths(month, firstMonth(txs));
-    return autoKinds(expenseIds, numbers, billCategories(txs, incomeIds, usual), countsIn(txs, month), usualSpend(txs, incomeIds, usual), usual.length);
+    return autoDiscretionary(expenseIds, numbers, billCategories(txs, incomeIds, usual), countsIn(txs, month), usualSpend(txs, incomeIds, usual), usual.length);
   }, [ready, month, txs, incomeIds, expenseIds, numbers]);
-  const kinds = useMemo(() => resolveKinds(expenseIds, picked, auto), [expenseIds, picked, auto]);
-  return ready ? { numbers, auto, picked, kinds, setKind } : null;
+  const discretionary = useMemo(() => resolveDiscretionary(expenseIds, picks, auto), [expenseIds, picks, auto]);
+  return ready ? { numbers, discretionary, setPick } : null;
 }

@@ -66,8 +66,8 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [~] GoCardless, SimpleFIN, Enable Banking, Pluggy, Akahu; link, unlink, sync: Actual's pages and Signal's sync buttons. Not tested: needs real bank accounts and provider keys
 
 ## Reports
-- [x] The month in four answers, for any month: money kept, what's left for everyday spending and how fast it's going (bills set aside), different from a usual month, and getting ahead (net worth, age of money) (`features.test`, `monthReport.unit.test`)
-- [x] Choose which categories feed the report: everyday, bill or left out; savings are left out by default, and picks sync with the budget (`features.test`, `monthReport.unit.test`)
+- [x] The month in four answers, for any month: money kept, what's left for discretionary spending and how fast it's going, different from a usual month, and getting ahead (net worth, age of money) (`features.test`, `monthReport.unit.test`)
+- [x] Choose your discretionary categories, the only ones reports look at; bills and savings start switched off, and choices sync with the budget (`features.test`, `monthReport.unit.test`)
 - [x] One category's year: twelve months against plan and a usual month, where the money went, and plan a usual month for this month (`features.test`)
 - [~] Dashboards and full reports (net worth, cash flow, spending, summary, calendar, custom): Actual's pages; linked, not tested
 - [x] Edit dashboards on the phone: add, rename, delete and reorder pages; add, remove and reorder cards. Cards keep their size and are packed left to right, so the desktop grid layout is rearranged (`dashboards.test`)

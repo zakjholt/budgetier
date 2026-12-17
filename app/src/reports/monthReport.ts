@@ -235,9 +235,6 @@ function near(values: readonly number[], share: number) {
   return median > 0 && values.every(v => Math.abs(v - median) <= median * share);
 }
 
-/** How a category counts in the report: everyday spending, a bill, or left out (like savings). */
-export type ReportKind = 'everyday' | 'bill' | 'out';
-
 /** Average spending per usual month, per category. */
 export function usualSpend(txs: readonly ReportTx[], incomeIds: ReadonlySet<string>, usual: readonly string[]): Map<string, number> {
   const out = new Map<string, number>();
@@ -250,23 +247,22 @@ export function usualSpend(txs: readonly ReportTx[], incomeIds: ReadonlySet<stri
 }
 
 /**
- * A best guess at each category's kind when you haven't picked one.
- * Left out: money that builds up rather than gets spent, like an emergency
- * fund or a vacation fund (a balance carried in of 500.00 or more and at
- * least three months of its plan and its usual spending, or a plan that's
- * never spent across three months or more). Bill: steady payments (see
- * billCategories), or paid in full this month in one to three payments.
- * Everything else is everyday spending.
+ * A best guess at which categories are discretionary, for those you haven't
+ * set. Not discretionary: bills (steady payments, see billCategories, or
+ * paid in full this month in one to three payments), and money that builds
+ * up rather than gets spent, like an emergency fund (a balance carried in of
+ * 500.00 or more and at least three months of its plan and its usual
+ * spending, or a plan that's never spent across three months or more).
  */
-export function autoKinds(
+export function autoDiscretionary(
   ids: readonly string[],
   numbers: ReadonlyMap<string, PlanNumbers>,
   bills: ReadonlySet<string>,
   countThisMonth: ReadonlyMap<string, number>,
   spendUsual: ReadonlyMap<string, number>,
   historyMonths: number,
-): Map<string, ReportKind> {
-  const out = new Map<string, ReportKind>();
+): Map<string, boolean> {
+  const out = new Map<string, boolean>();
   for (const id of ids) {
     const n = numbers.get(id);
     if (!n) continue;
@@ -274,60 +270,41 @@ export function autoKinds(
     const carriedIn = n.balance - n.budgeted + n.spent;
     const buildsUp = carriedIn >= 50000 && carriedIn >= 3 * Math.max(n.budgeted, usual);
     const neverSpent = historyMonths >= 3 && usual === 0 && n.spent === 0 && n.budgeted > 0;
-    if (buildsUp || neverSpent) out.set(id, 'out');
-    else if (bills.has(id) || (n.balance === 0 && n.spent > 0 && (countThisMonth.get(id) ?? 0) <= 3)) out.set(id, 'bill');
-    else out.set(id, 'everyday');
+    const bill = bills.has(id) || (n.balance === 0 && n.spent > 0 && (countThisMonth.get(id) ?? 0) <= 3);
+    out.set(id, !(buildsUp || neverSpent || bill));
   }
   return out;
 }
 
 export type PlanSummary = {
   /**
-   * Everyday categories (not bills): over plan first, then while a month
-   * runs the ones spending fastest that still have money, and the ones that
-   * have used their plan exactly last.
+   * Discretionary categories: over plan first, then while a month runs the
+   * ones spending fastest that still have money, and the ones that have used
+   * their plan exactly last.
    */
-  everyday: PlanRow[];
-  /** Money left across everyday categories, overspending not counted. */
+  rows: PlanRow[];
+  /** Money left across them, overspending not counted. */
   left: number;
-  /** Spent and planned across everyday categories. */
+  /** Spent and planned across them. */
   spent: number;
   available: number;
-  bills: { paid: number; toCome: number; toComeAmount: number };
-  /** Categories left out of the plan, like savings. */
-  leftOut: string[];
 };
 
-/** The plan split into everyday spending, where there are choices to make, bills, and what's left out. */
-export function planSummary(
-  ids: readonly string[],
-  numbers: ReadonlyMap<string, PlanNumbers>,
-  kinds: ReadonlyMap<string, ReportKind>,
-  elapsed: number | null,
-): PlanSummary {
-  const rows = planRows(ids, numbers);
-  const out: PlanSummary = { everyday: [], left: 0, spent: 0, available: 0, bills: { paid: 0, toCome: 0, toComeAmount: 0 }, leftOut: [] };
-  for (const id of ids) if (kinds.get(id) === 'out' && numbers.has(id)) out.leftOut.push(id);
+/** The plan for your discretionary categories, where there are choices to make. */
+export function planSummary(ids: readonly string[], numbers: ReadonlyMap<string, PlanNumbers>, discretionary: ReadonlySet<string>, elapsed: number | null): PlanSummary {
+  const rows = planRows(
+    ids.filter(id => discretionary.has(id)),
+    numbers,
+  );
+  const out: PlanSummary = { rows, left: 0, spent: 0, available: 0 };
   for (const r of rows) {
-    const kind = kinds.get(r.id) ?? 'everyday';
-    if (kind === 'out') continue;
-    if (kind === 'bill') {
-      if (r.balance > 0 && r.budgeted > 0) {
-        out.bills.toCome += 1;
-        out.bills.toComeAmount += r.balance;
-      } else {
-        out.bills.paid += 1;
-      }
-      continue;
-    }
-    out.everyday.push(r);
     out.left += Math.max(0, r.balance);
     out.spent += r.spent;
     out.available += Math.max(0, r.balance + r.spent);
   }
   const group = (r: PlanRow) => (r.over ? 0 : r.balance > 0 ? 1 : 2);
   const pace = (r: PlanRow) => (r.used ?? 0) - (elapsed ?? 0);
-  out.everyday.sort((a, b) => group(a) - group(b) || (a.over ? a.balance - b.balance : pace(b) - pace(a)));
+  rows.sort((a, b) => group(a) - group(b) || (a.over ? a.balance - b.balance : pace(b) - pace(a)));
   return out;
 }
 

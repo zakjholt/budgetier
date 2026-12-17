@@ -139,26 +139,26 @@ test('reports answer four questions about the month', async () => {
   const { user } = await openApp('#/reports');
   await waitFor(() => expect(screen.getByTestId('report-kept-card').textContent).toMatch(/\d/), T);
   expect(screen.getByTestId('report-in').textContent).toMatch(/\d/);
-  // The plan card says what's left for everyday spending and sets bills aside.
-  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/left to spend|whole plan|everyday/), T);
-  expect(screen.getByTestId('report-plan-bills').textContent).toMatch(/^Bills: /);
+  // The plan card says what's left for discretionary spending.
+  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/left to spend|whole plan|discretionary/), T);
   expect(screen.getByTestId('report-usual').textContent).not.toBe('');
   await waitFor(() => expect(screen.getAllByTestId('report-net-worth')[0].textContent).toMatch(/\d/), T);
   expect(screen.getByTestId('report-custom')).toBeInTheDocument();
 
-  // You choose which categories feed the report: leaving one out lists it under the plan.
+  // You choose your discretionary categories: switching one off counts one fewer.
+  const count = () => Number(screen.getByTestId('report-plan-count').textContent!.match(/Counting (\d+)/)![1]);
+  const before = count();
   await user.click(screen.getByTestId('report-plan-choose'));
-  const kinds = await screen.findByTestId('report-categories', {}, T);
-  const pick = await waitFor(() => {
-    const el = kinds.querySelector<HTMLSelectElement>('select');
+  const list = await screen.findByTestId('report-categories', {}, T);
+  const on = await waitFor(() => {
+    const el = list.querySelector<HTMLElement>('[role="switch"][aria-checked="true"]');
     expect(el).not.toBeNull();
     return el!;
   }, T);
-  expect(pick.options[0].textContent).toMatch(/^Automatic \((Everyday|Bill|Left out)\)$/);
-  const name = pick.getAttribute('aria-label')!.replace(/^How (.*) counts$/, '$1');
-  await user.selectOptions(pick, 'out');
+  await user.click(on);
+  await waitFor(() => expect(on.getAttribute('aria-checked')).toBe('false'), T);
   await user.click(screen.getByRole('button', { name: 'Back' }));
-  await waitFor(() => expect(screen.getByTestId('report-plan-out').textContent).toContain(name), T);
+  await waitFor(() => expect(count()).toBe(before - 1), T);
 
   // Last month is finished, and its plan says how many categories stayed within it.
   await user.click(screen.getByRole('button', { name: 'Previous month' }));
