@@ -139,7 +139,9 @@ test('reports answer four questions about the month', async () => {
   const { user } = await openApp('#/reports');
   await waitFor(() => expect(screen.getByTestId('report-kept-card').textContent).toMatch(/\d/), T);
   expect(screen.getByTestId('report-in').textContent).toMatch(/\d/);
-  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/categor/i), T);
+  // The plan card says what's left for everyday spending and sets bills aside.
+  await waitFor(() => expect(screen.getByTestId('report-plan').textContent).toMatch(/left to spend|whole plan|everyday/), T);
+  expect(screen.getByTestId('report-plan-bills').textContent).toMatch(/^Bills: /);
   expect(screen.getByTestId('report-usual').textContent).not.toBe('');
   await waitFor(() => expect(screen.getAllByTestId('report-net-worth')[0].textContent).toMatch(/\d/), T);
   expect(screen.getByTestId('report-custom')).toBeInTheDocument();

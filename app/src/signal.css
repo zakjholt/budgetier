@@ -796,3 +796,10 @@
 .s-payee-line { display: flex; align-items: center; gap: 10px; min-height: 42px; border-top: 1px solid var(--rule); font-size: 13px; }
 .s-payee-line .s-plan-line-name { font-size: 14.5px; }
 .s-payee-line .s-money { font-size: 13px; }
+.s-plan-line { align-items: stretch; }
+.s-plan-track { position: relative; }
+.s-plan-track b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-2); border-radius: 1px; }
+.s-pace { display: flex; flex-direction: column; gap: 8px; }
+.s-pace-track { height: 10px; overflow: visible; }
+.s-pace-track i { border-radius: calc(5px * var(--round)); }
+.s-bills-line { padding-top: 10px; border-top: 1px solid var(--rule); }

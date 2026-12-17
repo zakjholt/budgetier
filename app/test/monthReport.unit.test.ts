@@ -1,5 +1,8 @@
 import {
   UNCATEGORIZED,
+  billCategories,
+  countsIn,
+  planSummary,
   categoryMonths,
   changes,
   dayCutoff,
@@ -20,8 +23,9 @@ const TXS: ReportTx[] = [];
 for (const m of ['2026-08', '2026-09', '2026-10', '2026-11']) {
   TXS.push(tx(`${m}-01`, 'salary', 500000));
   TXS.push(tx(`${m}-03`, 'rent', -150000, 'landlord'));
-  TXS.push(tx(`${m}-05`, 'food', -20000, 'market'));
-  TXS.push(tx(`${m}-20`, 'food', -20000, 'market'));
+  TXS.push(tx(`${m}-05`, 'food', -17500, 'market'));
+  TXS.push(tx(`${m}-20`, 'food', -22500, 'market'));
+  TXS.push(tx(`${m}-25`, 'food', -5000, 'bakery'));
   TXS.push(tx(`${m}-10`, 'fuel', -10000, 'station'));
 }
 TXS.push(tx('2026-12-01', 'salary', 500000));
@@ -56,17 +60,17 @@ test('kept is income less spending, with the usual share', () => {
   const k = keptReport(TXS, INCOME, '2026-12', usualMonths('2026-12', '2026-08'));
   expect(k.kept).toBe(284500);
   expect(k.rate).toBeCloseTo(284500 / 502500);
-  expect(k.usualRate).toBeCloseTo(300000 / 500000);
+  expect(k.usualRate).toBeCloseTo(295000 / 500000);
   expect(keptReport([], INCOME, '2026-12', []).rate).toBeNull();
 });
 
 test('changes hold the same days of usual months and skip small moves', () => {
   const usual = usualMonths('2026-12', '2026-08');
-  // By day 10, food is usually 200.00 (only the 5th), this December 650.00.
+  // By day 10, food is usually 175.00 (only the 5th), this December 650.00.
   const list = changes(TXS, INCOME, '2026-12', usual, 10);
-  expect(list[0]).toEqual({ category: 'food', now: 65000, usual: 20000, delta: 45000 });
-  // Fuel (100.00 by the 10th, none this month) is down.
-  expect(list.find(c => c.category === 'fuel')?.delta).toBe(-10000);
+  expect(list[0]).toEqual({ category: 'food', now: 65000, usual: 17500, delta: 47500, wholeMonth: false });
+  // Fuel is paid once a month, so not having paid it yet by the 10th isn't news.
+  expect(list.some(c => c.category === 'fuel')).toBe(false);
   // Rent is the same every month, so it isn't listed.
   expect(list.some(c => c.category === 'rent')).toBe(false);
   // Too little history says nothing.
@@ -91,9 +95,83 @@ test('plan rows put categories over plan first, then the most used', () => {
 });
 
 test('one category by month, and where its money went', () => {
-  expect(categoryMonths(TXS, 'food', ['2026-11', '2026-12'])).toEqual([40000, 65000]);
+  expect(categoryMonths(TXS, 'food', ['2026-11', '2026-12'])).toEqual([45000, 65000]);
   expect(topPayees(TXS, 'food', '2026-12')).toEqual([
     { payee: 'cafe', amount: 45000, count: 1 },
     { payee: 'market', amount: 20000, count: 1 },
   ]);
+});
+
+test('bills are steady payments to the same payees, everyday spending is not', () => {
+  const usual = usualMonths('2026-12', '2026-08');
+  const bills = billCategories(TXS, INCOME, usual);
+  // Rent: one landlord, the same amount every month.
+  expect(bills.has('rent')).toBe(true);
+  // A loan paid every two weeks, the same amount each time, is a bill too.
+  const loan = [...TXS, ...['08', '09', '10', '11'].flatMap(m => [tx(`2026-${m}-02`, 'loan', -40000, 'bank'), tx(`2026-${m}-16`, 'loan', -40000, 'bank')])];
+  expect(billCategories(loan, INCOME, usual).has('loan')).toBe(true);
+  // Food is a few trips a month for different amounts, so it's a shop, not a bill.
+  expect(bills.has('food')).toBe(false);
+  // Fuel is one steady payment a month here, like a bill, until it varies.
+  expect(bills.has('fuel')).toBe(true);
+  const varied = [...TXS, tx('2026-09-12', 'food', -30000, 'cafe'), tx('2026-10-15', 'food', -25000, 'deli'), tx('2026-11-11', 'fuel', -9000, 'other')];
+  const b2 = billCategories(varied, INCOME, usual);
+  expect(b2.has('rent')).toBe(true);
+  expect(b2.has('food')).toBe(false);
+  expect(billCategories(TXS, INCOME, usual.slice(0, 1)).size).toBe(0);
+});
+
+test('the plan splits into everyday spending left and bills paid or to come', () => {
+  const numbers = new Map([
+    ['rent', { budgeted: 150000, spent: 150000, balance: 0 }],
+    ['internet', { budgeted: 7499, spent: 0, balance: 7499 }],
+    ['food', { budgeted: 60000, spent: 45000, balance: 15000 }],
+    ['fun', { budgeted: 20000, spent: 25000, balance: -5000 }],
+    ['fuel', { budgeted: 20000, spent: 2000, balance: 18000 }],
+  ]);
+  const counts = new Map([
+    ['rent', 1],
+    ['food', 9],
+    ['fun', 4],
+    ['fuel', 1],
+  ]);
+  const plan = planSummary(['rent', 'internet', 'food', 'fun', 'fuel'], numbers, new Set(['internet']), counts, 0.5);
+  // Rent was paid in full in one payment, so it counts as a bill this month.
+  expect(plan.bills).toEqual({ paid: 1, toCome: 1, toComeAmount: 7499 });
+  expect(plan.everyday.map(r => r.id)).toEqual(['fun', 'food', 'fuel']);
+  expect(plan.left).toBe(33000);
+  expect(plan.spent).toBe(72000);
+  expect(plan.available).toBe(100000);
+  expect(countsIn(TXS, '2026-12').get('food')).toBe(2);
+});
+
+test('a bill that started a few months ago still counts as a bill', () => {
+  const usual = usualMonths('2026-12', '2026-08');
+  const newLoan = [...TXS, tx('2026-10-03', 'mortgage', -120000, 'lender'), tx('2026-11-03', 'mortgage', -120000, 'lender')];
+  expect(billCategories(newLoan, INCOME, usual).has('mortgage')).toBe(true);
+  // A shop seen in two months out of four is not.
+  const twice = [...TXS, tx('2026-08-03', 'gifts', -5000, 'store'), tx('2026-10-03', 'gifts', -5000, 'store')];
+  expect(billCategories(twice, INCOME, usual).has('gifts')).toBe(false);
+});
+
+test('things paid once or twice a month are held against a usual whole month', () => {
+  const usual = usualMonths('2026-12', '2026-08');
+  // The mortgage is paid on the 20th most months, but on the 3rd this December.
+  const early = [
+    ...TXS,
+    ...['08', '09', '10', '11'].map(m => tx(`2026-${m}-20`, 'mortgage', -200000, 'lender')),
+    tx('2026-12-03', 'mortgage', -200000, 'lender'),
+  ];
+  expect(changes(early, INCOME, '2026-12', usual, 10).some(c => c.category === 'mortgage')).toBe(false);
+  // Paying more than a usual whole month does show, against the whole month.
+  const more = [...early, tx('2026-12-04', 'mortgage', -100000, 'lender')];
+  expect(changes(more, INCOME, '2026-12', usual, 10).find(c => c.category === 'mortgage')).toEqual({
+    category: 'mortgage',
+    now: 300000,
+    usual: 200000,
+    delta: 100000,
+    wholeMonth: true,
+  });
+  // Bills can be left out altogether while the month runs.
+  expect(changes(more, INCOME, '2026-12', usual, 10, 3, new Set(['mortgage'])).some(c => c.category === 'mortgage')).toBe(false);
 });

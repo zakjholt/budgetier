@@ -22,7 +22,19 @@ import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 
 import { AskButton } from '../../assistant/AskSheet';
-import { MIN_HISTORY, UNCATEGORIZED, changes, dayCutoff, firstMonth, keptReport, planRows, usualMonths } from '../../reports/monthReport';
+import {
+  MIN_HISTORY,
+  UNCATEGORIZED,
+  billCategories,
+  changes,
+  countsIn,
+  dayCutoff,
+  firstMonth,
+  keptReport,
+  planRows,
+  planSummary,
+  usualMonths,
+} from '../../reports/monthReport';
 import type { Change, PlanRow, ReportTx } from '../../reports/monthReport';
 import { useBudgetNumbers, useReportTransactions } from '../../reports/useMonthReport';
 import { Header, IconButton, Label, ListRow, Loading, Money, Screen, Section } from '../../ui/kit';
@@ -127,11 +139,12 @@ function MonthCards({ month, cutoff, days }: { month: string; cutoff: number | n
     );
   }
   const usual = usualMonths(month, firstMonth(txs));
+  const bills = billCategories(txs, info.incomeIds, usual);
   return (
     <>
       <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
-      <PlanCard month={month} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
-      <UsualCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} names={info.names} />
+      <PlanCard txs={txs} month={month} bills={bills} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
+      <UsualCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} bills={bills} cutoff={cutoff} names={info.names} />
       <AheadCard month={month} />
     </>
   );
@@ -203,7 +216,23 @@ function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly Repo
   );
 }
 
-function PlanCard({ month, cutoff, days, names, expenseIds }: { month: string; cutoff: number | null; days: number; names: Map<string, string>; expenseIds: string[] }) {
+function PlanCard({
+  txs,
+  month,
+  bills,
+  cutoff,
+  days,
+  names,
+  expenseIds,
+}: {
+  txs: readonly ReportTx[];
+  month: string;
+  bills: ReadonlySet<string>;
+  cutoff: number | null;
+  days: number;
+  names: Map<string, string>;
+  expenseIds: string[];
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const budgetType = useBudgetType();
@@ -211,6 +240,7 @@ function PlanCard({ month, cutoff, days, names, expenseIds }: { month: string; c
   const months = useMemo(() => [month], [month]);
   const cells = useBudgetNumbers(budgetType, months, expenseIds);
   const numbers = useMemo(() => new Map([...cells].map(([k, v]) => [k.slice(month.length + 1), v])), [cells, month]);
+  const counts = useMemo(() => countsIn(txs, month), [txs, month]);
   if (numbers.size < expenseIds.length) {
     return (
       <Card title={t('Against your plan')} testId="report-plan-card">
@@ -218,19 +248,47 @@ function PlanCard({ month, cutoff, days, names, expenseIds }: { month: string; c
       </Card>
     );
   }
-  const rows = planRows(expenseIds, numbers);
+  const live = cutoff != null;
+  const elapsed = live ? cutoff / days : null;
+  // Days left counts today, so on the last day the money is for today.
+  const daysLeft = live ? days - cutoff + 1 : 0;
+  const plan = planSummary(expenseIds, numbers, bills, counts, elapsed);
+  const all = planRows(expenseIds, numbers);
+  const rows = plan.everyday;
   const over = rows.filter(r => r.over).length;
-  const total = rows.length;
-  const headline =
-    total === 0
-      ? t('No plan or spending this month yet')
-      : cutoff != null
-        ? over === 0
-          ? t('Every category is on plan so far')
-          : over === 1
-            ? t('1 category is over, the rest are on plan')
-            : t('{{count}} categories are over, the rest are on plan', { count: over })
-        : t('You stayed within plan in {{within}} of {{total}} categories', { within: rows.length - over, total: rows.length });
+
+  let headline: ReactNode;
+  if (rows.length === 0) {
+    headline = t('No everyday spending planned this month');
+  } else if (live) {
+    headline =
+      plan.left > 0 ? (
+        <>
+          <Money value={plan.left} tone="volt" testId="report-plan-left" /> {t('left to spend, about')} <Money value={Math.floor(plan.left / daysLeft)} />{' '}
+          {daysLeft === 1 ? t('for today') : t('a day for {{count}} days', { count: daysLeft })}
+        </>
+      ) : (
+        t('Everyday spending has used its whole plan')
+      );
+  } else {
+    headline = t('You stayed within plan in {{within}} of {{total}} categories', { within: all.length - all.filter(r => r.over).length, total: all.length });
+  }
+
+  const usedShare = plan.available > 0 ? Math.min(1, plan.spent / plan.available) : 0;
+  const paceLine = live
+    ? t('{{spent}} of the everyday plan spent, with {{gone}} of the month gone.', { spent: pctOf(plan.spent, plan.available), gone: pct(elapsed ?? 0) })
+    : null;
+  const billCount = plan.bills.paid + plan.bills.toCome;
+  const billsLine: ReactNode =
+    billCount === 0 ? null : live && plan.bills.toCome > 0 ? (
+      <>
+        {t('Bills: {{paid}} paid, {{count}} still to come,', { paid: plan.bills.paid, count: plan.bills.toCome })} <Money value={plan.bills.toComeAmount} />.
+      </>
+    ) : live ? (
+      plan.bills.paid === 1 ? t('Bills: the 1 bill is paid.') : t('Bills: all {{count}} paid.', { count: plan.bills.paid })
+    ) : (
+      t('Bills: {{count}} paid.', { count: plan.bills.paid })
+    );
   const shown = open ? rows : rows.slice(0, Math.max(PLAN_ROWS, over));
   const more = rows.length - shown.length;
   return (
@@ -248,32 +306,60 @@ function PlanCard({ month, cutoff, days, names, expenseIds }: { month: string; c
       <p className="s-report-headline" data-testid="report-plan">
         {headline}
       </p>
+      {live && rows.length > 0 && (
+        <div className="s-pace">
+          <span className="s-plan-track s-pace-track">
+            <i className={usedShare > (elapsed ?? 0) + 0.05 ? 's-plan-over' : 's-plan-ok'} style={{ width: `${usedShare * 100}%` }} />
+            <b style={{ left: `${(elapsed ?? 0) * 100}%` }} aria-hidden="true" />
+          </span>
+          {paceLine && <span className="s-report-sub">{paceLine}</span>}
+        </div>
+      )}
+      {!live && rows.length > 0 && (
+        <p className="s-report-sub">
+          {plan.left > 0 ? (
+            <>
+              <Money value={plan.left} /> {t('was left over in everyday spending.')}
+            </>
+          ) : (
+            t('Everyday spending used its whole plan.')
+          )}
+        </p>
+      )}
       {shown.length > 0 && (
         <div>
           {shown.map(r => (
-            <PlanLine key={r.id} row={r} name={names.get(r.id) ?? ''} cutoff={cutoff} days={days} onOpen={() => navigate(`/reports/category/${r.id}?month=${month}`)} />
+            <PlanLine key={r.id} row={r} name={names.get(r.id) ?? ''} elapsed={elapsed} daysLeft={daysLeft} onOpen={() => navigate(`/reports/category/${r.id}?month=${month}`)} />
           ))}
         </div>
+      )}
+      {billsLine && (
+        <p className="s-report-sub s-bills-line" data-testid="report-plan-bills">
+          {billsLine}
+        </p>
       )}
     </Card>
   );
 }
 
-function PlanLine({ row, name, cutoff, days, onOpen }: { row: PlanRow; name: string; cutoff: number | null; days: number; onOpen: () => void }) {
+const pctOf = (a: number, b: number) => (b > 0 ? pct(a / b) : '0%');
+
+function PlanLine({ row, name, elapsed, daysLeft, onOpen }: { row: PlanRow; name: string; elapsed: number | null; daysLeft: number; onOpen: () => void }) {
   const { t } = useTranslation();
   const used = Math.min(1, row.used ?? (row.spent > 0 ? 1 : 0));
+  const fast = elapsed != null && !row.over && used > elapsed + 0.1;
   let note: ReactNode;
   if (row.over) {
     note = (
       <>
-        <Money value={-row.balance} tone="flare" /> {t('over')}
+        <Money value={-row.balance} tone="flare" /> {t('over plan')}
       </>
     );
-  } else if (cutoff != null) {
-    const ahead = row.used != null && row.used > cutoff / days + 0.05;
+  } else if (elapsed != null && row.balance > 0) {
     note = (
       <>
-        {ahead ? t('Ahead of pace,') : t('On pace,')} <Money value={row.balance} /> {days - cutoff === 0 ? t('left today') : days - cutoff === 1 ? t('left for 1 day') : t('left for {{count}} days', { count: days - cutoff })}
+        {fast ? `${t('Faster than the month.')} ` : ''}
+        <Money value={row.balance} /> {t('left, about')} <Money value={Math.floor(row.balance / daysLeft)} /> {daysLeft === 1 ? t('for today') : t('a day')}
       </>
     );
   } else {
@@ -292,7 +378,8 @@ function PlanLine({ row, name, cutoff, days, onOpen }: { row: PlanRow; name: str
         </span>
       </span>
       <span className="s-plan-track">
-        <i className={row.over ? 's-plan-over' : 's-plan-ok'} style={{ width: `${used * 100}%` }} />
+        <i className={row.over || fast ? 's-plan-over' : 's-plan-ok'} style={{ width: `${used * 100}%` }} />
+        {elapsed != null && <b style={{ left: `${elapsed * 100}%` }} aria-hidden="true" />}
       </span>
       <span className={row.over ? 's-plan-line-note t-flare' : 's-plan-line-note'}>{note}</span>
     </button>
@@ -304,6 +391,7 @@ function UsualCard({
   incomeIds,
   month,
   usual,
+  bills,
   cutoff,
   names,
 }: {
@@ -311,13 +399,15 @@ function UsualCard({
   incomeIds: ReadonlySet<string>;
   month: string;
   usual: string[];
+  bills: ReadonlySet<string>;
   cutoff: number | null;
   names: Map<string, string>;
 }) {
   const { t } = useTranslation();
   const locale = useLocale();
   const navigate = useNavigate();
-  const list = changes(txs, incomeIds, month, usual, cutoff);
+  // While a month runs, a bill paid a few days early isn't news, so bills are left out until it ends.
+  const list = changes(txs, incomeIds, month, usual, cutoff, 3, cutoff == null ? undefined : bills);
   const name = (c: Change) => names.get(c.category) ?? '';
   let headline: string;
   if (usual.length < MIN_HISTORY) {
@@ -358,7 +448,7 @@ function UsualCard({
                 <i className={c.delta > 0 ? 's-plan-over' : 's-plan-ok'} style={{ width: `${(Math.abs(c.delta) / max) * 100}%` }} />
               </span>
               <span className="s-plan-line-note">
-                {cutoff == null ? t('Usual month is') : t('Usual by day {{day}} is', { day: cutoff })} <Money value={c.usual} />
+                {c.wholeMonth ? t('Usual month is') : t('Usual by day {{day}} is', { day: cutoff })} <Money value={c.usual} />
               </span>
             </button>
           ))}

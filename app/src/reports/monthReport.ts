@@ -98,15 +98,18 @@ export function keptReport(txs: readonly ReportTx[], incomeIds: ReadonlySet<stri
   };
 }
 
-export type Change = { category: string; now: number; usual: number; delta: number };
+export type Change = { category: string; now: number; usual: number; delta: number; wholeMonth: boolean };
 
 /** The fewest finished months that make a usual month worth comparing with. */
 export const MIN_HISTORY = 3;
 
 /**
- * Categories that moved most against a usual month, biggest first. A month in
- * progress is held against the same days of the usual months. Small moves
- * (under 10.00 or 15% of usual) don't count.
+ * Categories that moved most against a usual month, biggest first. Small
+ * moves (under 10.00 or 15% of usual) don't count. A month in progress is
+ * held against the same days of the usual months, except for categories paid
+ * only once or twice in a usual month: their timing says nothing, so they're
+ * held against a usual whole month, and only count once they're above it.
+ * Categories in `skip` (bills) are left out.
  */
 export function changes(
   txs: readonly ReportTx[],
@@ -115,22 +118,37 @@ export function changes(
   usual: readonly string[],
   uptoDay: number | null,
   limit = 3,
+  skip: ReadonlySet<string> = new Set(),
 ): Change[] {
   if (usual.length < MIN_HISTORY) return [];
   const now = monthSums(txs, incomeIds, month, uptoDay ?? undefined).byCategory;
-  const totals = new Map<string, number>();
+  const toDay = new Map<string, number>();
+  const whole = new Map<string, number>();
+  const payments = new Map<string, number>();
+  const months = new Set(usual);
   for (const m of usual) {
     const day = uptoDay == null ? undefined : Math.min(uptoDay, monthUtils.getDay(monthUtils.lastDayOfMonth(m)));
-    for (const [cat, v] of monthSums(txs, incomeIds, m, day).byCategory) totals.set(cat, (totals.get(cat) ?? 0) + v);
+    for (const [cat, v] of monthSums(txs, incomeIds, m, day).byCategory) toDay.set(cat, (toDay.get(cat) ?? 0) + v);
+    if (uptoDay != null) for (const [cat, v] of monthSums(txs, incomeIds, m).byCategory) whole.set(cat, (whole.get(cat) ?? 0) + v);
   }
-  const cats = new Set([...now.keys(), ...totals.keys()]);
+  if (uptoDay != null) {
+    for (const tx of txs) {
+      if (!months.has(monthOf(tx.date)) || (tx.category ? incomeIds.has(tx.category) : tx.amount > 0)) continue;
+      const key = tx.category ?? UNCATEGORIZED;
+      payments.set(key, (payments.get(key) ?? 0) + 1);
+    }
+  }
+  const cats = new Set([...now.keys(), ...toDay.keys()]);
   const out: Change[] = [];
   for (const cat of cats) {
+    if (skip.has(cat)) continue;
     const n = now.get(cat) ?? 0;
-    const u = Math.round((totals.get(cat) ?? 0) / usual.length);
+    const lumpy = uptoDay != null && (payments.get(cat) ?? 0) / usual.length <= 2;
+    const u = Math.round(((lumpy ? whole : toDay).get(cat) ?? 0) / usual.length);
     const delta = n - u;
+    if (lumpy && delta <= 0) continue;
     if (Math.abs(delta) < Math.max(1000, Math.abs(u) * 0.15)) continue;
-    out.push({ category: cat, now: n, usual: u, delta });
+    out.push({ category: cat, now: n, usual: u, delta, wholeMonth: uptoDay == null || lumpy });
   }
   out.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   return out.slice(0, limit);
@@ -157,6 +175,125 @@ export function planRows(ids: readonly string[], numbers: ReadonlyMap<string, Pl
     return (b.used ?? 0) - (a.used ?? 0);
   });
   return rows;
+}
+
+/**
+ * Categories that look like bills: in the usual months most of their money
+ * goes to payees paid about once a month for about the same amount (rent, a
+ * loan, utilities, subscriptions), not shops visited again and again.
+ */
+export function billCategories(txs: readonly ReportTx[], incomeIds: ReadonlySet<string>, usual: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  if (usual.length < 2) return out;
+  const months = new Set(usual);
+  // category -> payee -> month -> spent, and category -> transaction count.
+  const spent = new Map<string, Map<string, Map<string, number>>>();
+  const counts = new Map<string, number>();
+  const payments = new Map<string, number[]>();
+  for (const tx of txs) {
+    const month = monthOf(tx.date);
+    if (!months.has(month) || !tx.category || incomeIds.has(tx.category)) continue;
+    counts.set(tx.category, (counts.get(tx.category) ?? 0) + 1);
+    const pk = `${tx.category}|${tx.payee ?? ''}`;
+    payments.set(pk, [...(payments.get(pk) ?? []), -tx.amount]);
+    const byPayee = spent.get(tx.category) ?? new Map<string, Map<string, number>>();
+    const byMonth = byPayee.get(tx.payee ?? '') ?? new Map<string, number>();
+    byMonth.set(month, (byMonth.get(month) ?? 0) - tx.amount);
+    byPayee.set(tx.payee ?? '', byMonth);
+    spent.set(tx.category, byPayee);
+  }
+  for (const [cat, byPayee] of spent) {
+    if ((counts.get(cat) ?? 0) / usual.length > 6) continue;
+    let total = 0;
+    let steady = 0;
+    for (const [payee, byMonth] of byPayee) {
+      const values = [...byMonth.values()].filter(v => v > 0);
+      const sum = values.reduce((a, b) => a + b, 0);
+      total += Math.max(0, sum);
+      // Paid in at least two months, and in nearly every month since it started.
+      const first = [...byMonth.keys()].sort()[0];
+      const since = usual.filter(m => m >= first).length;
+      if (values.length < 2 || values.length < since - 1) continue;
+      const paid = payments.get(`${cat}|${payee}`) ?? [];
+      const perMonth = paid.length / byMonth.size;
+      // Once a month for about the same total, or a few times a month (like a
+      // loan paid every two weeks) for the same amount each time.
+      const steadyMonths = perMonth <= 1.5 && near(values, 0.25);
+      const steadyPayments = perMonth <= 3 && near(paid, 0.05);
+      if (steadyMonths || steadyPayments) steady += sum;
+    }
+    if (total > 0 && steady / total >= 0.7) out.add(cat);
+  }
+  return out;
+}
+
+/** Whether every value is within `share` of the middle one. */
+function near(values: readonly number[], share: number) {
+  if (values.length === 0) return false;
+  const sorted = [...values].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)];
+  return median > 0 && values.every(v => Math.abs(v - median) <= median * share);
+}
+
+export type PlanSummary = {
+  /** Everyday categories (not bills), over plan first, then the ones spending fastest. */
+  everyday: PlanRow[];
+  /** Money left across everyday categories, overspending not counted. */
+  left: number;
+  /** Spent and planned across everyday categories. */
+  spent: number;
+  available: number;
+  bills: { paid: number; toCome: number; toComeAmount: number };
+};
+
+/**
+ * The plan split into everyday spending, where there are choices to make,
+ * and bills, which are only paid or still to come. A category also counts as
+ * a bill this month when it was paid in full in one to three payments.
+ */
+export function planSummary(
+  ids: readonly string[],
+  numbers: ReadonlyMap<string, PlanNumbers>,
+  bills: ReadonlySet<string>,
+  countThisMonth: ReadonlyMap<string, number>,
+  elapsed: number | null,
+): PlanSummary {
+  const rows = planRows(ids, numbers);
+  const out: PlanSummary = { everyday: [], left: 0, spent: 0, available: 0, bills: { paid: 0, toCome: 0, toComeAmount: 0 } };
+  for (const r of rows) {
+    const n = countThisMonth.get(r.id) ?? 0;
+    const paidInFull = r.balance === 0 && r.spent > 0 && n <= 3;
+    if (bills.has(r.id) || paidInFull) {
+      if (r.balance > 0 && r.budgeted > 0) {
+        out.bills.toCome += 1;
+        out.bills.toComeAmount += r.balance;
+      } else {
+        out.bills.paid += 1;
+      }
+      continue;
+    }
+    out.everyday.push(r);
+    out.left += Math.max(0, r.balance);
+    out.spent += r.spent;
+    out.available += Math.max(0, r.balance + r.spent);
+  }
+  if (elapsed != null) {
+    // While the month runs, the ones spending fastest against the days gone come first.
+    const pace = (r: PlanRow) => (r.used ?? (r.spent > 0 ? 2 : 0)) - elapsed;
+    out.everyday.sort((a, b) => (a.over !== b.over ? (a.over ? -1 : 1) : a.over ? a.balance - b.balance : pace(b) - pace(a)));
+  }
+  return out;
+}
+
+/** Transactions per category in one month. */
+export function countsIn(txs: readonly ReportTx[], month: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const tx of txs) {
+    if (monthOf(tx.date) !== month) continue;
+    const key = tx.category ?? UNCATEGORIZED;
+    out.set(key, (out.get(key) ?? 0) + 1);
+  }
+  return out;
 }
 
 /** Monthly spending in one category for each month given (oldest first). */
