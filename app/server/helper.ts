@@ -25,7 +25,7 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlib, gzip } from 'node:zlib';
 
-import { receiptQuery } from '../src/receipts/query.ts';
+import { isReceiptQuery, receiptQuery } from '../src/receipts/query.ts';
 
 export type HelperConfig = {
   staticDir: string;
@@ -357,6 +357,17 @@ export function createHelper(config: HelperConfig) {
     }
   }
 
+  // Ids that receipt searches returned: the only emails that can be
+  // fetched besides the ones already kept.
+  const receiptIds = new Set<string>();
+  function rememberReceipts(ids: string[]) {
+    for (const id of ids) {
+      receiptIds.delete(id);
+      receiptIds.add(id);
+    }
+    while (receiptIds.size > 5000) receiptIds.delete(receiptIds.values().next().value as string);
+  }
+
   const status: Status = { lastCheck: null, lastError: null, checking: false };
 
   async function backgroundCheck() {
@@ -377,6 +388,7 @@ export function createHelper(config: HelperConfig) {
         };
         if (!res.ok) throw new Error(`Gmail answered ${res.status}${body.error?.message ? `: ${body.error.message}` : ''}`);
         ids.push(...(body.messages ?? []).map(m => m.id));
+        rememberReceipts((body.messages ?? []).map(m => m.id));
         page = body.nextPageToken;
       } while (page && ids.length < 300);
       let added = 0;
@@ -430,18 +442,35 @@ export function createHelper(config: HelperConfig) {
     try {
       if (rest === '/profile') return json(res, 200, { emailAddress: current.email });
       if (rest === '/messages') {
-        const params = new URLSearchParams();
-        for (const name of ['q', 'maxResults', 'pageToken']) {
-          const value = url.searchParams.get(name);
-          if (value) params.set(name, value);
+        // Only the app's receipt search goes through; the rest of the
+        // mailbox stays out of reach.
+        const q = url.searchParams.get('q') ?? '';
+        if (!isReceiptQuery(q)) return googleError(res, 400, 'INVALID_ARGUMENT', 'Only the receipt search is allowed.');
+        const params = new URLSearchParams({ q });
+        const max = Number(url.searchParams.get('maxResults'));
+        if (Number.isInteger(max) && max > 0) params.set('maxResults', String(Math.min(max, 500)));
+        const page = url.searchParams.get('pageToken');
+        if (page) params.set('pageToken', page);
+        const upstream = await gmail(`/messages?${params}`);
+        const body = await upstream.text();
+        if (upstream.ok) {
+          try {
+            rememberReceipts(((JSON.parse(body) as { messages?: Array<{ id: string }> }).messages ?? []).map(m => m.id));
+          } catch {
+            // Not JSON: nothing to remember.
+          }
         }
-        return forward(res, await gmail(`/messages?${params}`));
+        res.writeHead(upstream.status, { ...ISOLATION, 'content-type': 'application/json', 'cache-control': 'no-store' });
+        res.end(body);
+        return;
       }
       const one = /^\/messages\/([A-Za-z0-9_-]+)$/.exec(rest);
       if (one) {
         const messages = await keptMessages();
         const found = messages[one[1]];
         if (found) return json(res, 200, found);
+        // Only emails a receipt search turned up can be opened.
+        if (!receiptIds.has(one[1])) return googleError(res, 404, 'NOT_FOUND', 'Not found');
         const upstream = await gmail(`/messages/${one[1]}?format=full`);
         if (upstream.ok) {
           const msg = (await upstream.json()) as GmailMessage;

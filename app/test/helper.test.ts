@@ -12,6 +12,9 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { createHelper } from '../server/helper.ts';
+import { receiptQuery } from '../src/receipts/query.ts';
+
+const receipts = encodeURIComponent(receiptQuery(null));
 
 const GOOD = 'good-actual-token';
 const REFRESH = 'refresh-token-from-google';
@@ -225,8 +228,10 @@ test('connecting Gmail once keeps the sign-in encrypted, and the app reads throu
   expect(status).toMatchObject({ connected: true, email: 'zak@example.com' });
 
   expect(await (await fetch(`${base}/api/gmail/v1/profile`, { headers: signedIn })).json()).toEqual({ emailAddress: 'zak@example.com' });
-  const list = (await (await fetch(`${base}/api/gmail/v1/messages?q=receipt`, { headers: signedIn })).json()) as { messages: unknown[] };
+  const list = (await (await fetch(`${base}/api/gmail/v1/messages?q=${receipts}`, { headers: signedIn })).json()) as { messages: unknown[] };
   expect(list.messages).toHaveLength(3);
+  const since = encodeURIComponent(receiptQuery(1765000000));
+  expect((await fetch(`${base}/api/gmail/v1/messages?q=${since}`, { headers: signedIn })).status).toBe(200);
 
   // A sign-in link can't be used twice.
   const again = await fetch(`${base}/api/gmail/callback?code=x&state=${asked.get('state')}`, { redirect: 'manual' });
@@ -260,10 +265,27 @@ test('when Google takes the sign-in back, the app is told to connect again', asy
   google.state.refreshWorks = false;
   await start();
   google.state.refreshWorks = false;
-  const res = await fetch(`${base}/api/gmail/v1/messages?q=x`, { headers: signedIn });
+  const res = await fetch(`${base}/api/gmail/v1/messages?q=${receipts}`, { headers: signedIn });
   expect(res.status).toBe(409);
   expect(((await res.json()) as { error: { status: string } }).error.status).toBe('HELPER_NOT_CONNECTED');
   expect(await readdir(path.join(dir, 'data'))).not.toContain('gmail.enc');
+});
+
+test('only the receipt search and the emails it found can be read', async () => {
+  await connect();
+  google.messages.other = { id: 'other', internalDate: String(Date.now()), payload: { mimeType: 'text/plain' } };
+  for (const q of ['from:bank', 'in:anywhere', `${receiptQuery(null)} OR from:bank`, '']) {
+    const res = await fetch(`${base}/api/gmail/v1/messages?q=${encodeURIComponent(q)}`, { headers: signedIn });
+    expect(res.status).toBe(400);
+  }
+  // An email no receipt search turned up can't be opened, and Google isn't asked.
+  const before = google.calls.length;
+  expect((await fetch(`${base}/api/gmail/v1/messages/other`, { headers: signedIn })).status).toBe(404);
+  expect(google.calls.slice(before).some(c => c.url.includes('/messages/other'))).toBe(false);
+  // One the receipt search found can.
+  await fetch(`${base}/api/gmail/v1/messages?q=${receipts}`, { headers: signedIn });
+  const one = await fetch(`${base}/api/gmail/v1/messages/other`, { headers: signedIn });
+  expect(one.status).toBe(200);
 });
 
 test('disconnecting revokes the sign-in and deletes what was kept', async () => {
