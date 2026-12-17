@@ -198,8 +198,8 @@ export function Finances() {
   const motion = useScreenMotion();
 
   return (
-    <AssistantProvider>
     <ChangesProvider>
+    <AssistantProvider>
     <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
       <MobilePageHeaderProvider>
         <UndoUrl />
@@ -255,7 +255,7 @@ export function Finances() {
         <AskSheet />
       </MobilePageHeaderProvider>
     </ScrollProvider>
-    </ChangesProvider>
     </AssistantProvider>
+    </ChangesProvider>
   );
 }

@@ -10,12 +10,18 @@ import { useNavigate } from 'react-router';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
+import { send } from '@actual-app/core/platform/client/connection';
+
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
 
+import { useChanges } from '../changes/ChangesProvider';
+import type { JournalEntry } from '../changes/journal';
+import { useShowError } from '../ui/errors';
+
 import { runTurn, type ChatMessage } from './agent';
-import { applyProposals, undoApplied, type Applied } from './apply';
+import { applyProposals, type Applied } from './apply';
 import { codeFromReturn, finishSignIn, NATIVE_CALLBACK, takeReturnedUrl } from './openrouter';
 import { getSettings } from './settings';
 import type { BudgetType, Proposal, ScreenContext, ToolContext } from './tools';
@@ -53,6 +59,8 @@ const screenKey = (s: ScreenContext) => JSON.stringify(s);
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const changes = useChanges();
+  const showError = useShowError();
   const navigate = useNavigate();
   const [budgetTypePref] = useSyncedPref('budgetType');
   const budgetType: BudgetType = budgetTypePref === 'tracking' ? 'tracking' : 'envelope';
@@ -152,7 +160,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   const notify = useCallback(
     (message: string, button?: { title: string; action: () => void | Promise<void> }) =>
-      dispatch(addNotification({ notification: { type: 'message', message, ...(button ? { button } : {}) } })),
+      dispatch(addNotification({ notification: { type: 'message', timeout: 10000, message, ...(button ? { button } : {}) } })),
     [dispatch],
   );
 
@@ -163,17 +171,47 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       setProposals(list => list.filter(p => !ids.includes(p.id)));
       const message = applied.count === 1 ? t('Applied 1 change.') : t('Applied {{count}} changes.', { count: applied.count });
       setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: message }]);
+
+      // Kept in Recent changes, where they can be read back and undone later.
+      const entries: JournalEntry[] = [];
+      const months = [...new Set(applied.cells.map(c => c.month).filter(Boolean))];
+      const budgetEntry = applied.cells.length
+        ? changes.recordChange({ label: t('Budget changes from the assistant'), source: 'assistant', month: months.length === 1 ? months[0] : undefined, kind: 'budget', cells: applied.cells })
+        : null;
+      if (budgetEntry) entries.push(budgetEntry);
+      const txEntry = applied.categorized.length
+        ? changes.recordChange({
+            label: t('Categorized {{count}} transactions with the assistant', { count: applied.categorized.length }),
+            source: 'assistant',
+            kind: 'transactions',
+            tx: {
+              kind: 'edit',
+              field: 'category',
+              rows: applied.categorized.map(c => ({ id: c.id, ...changes.txInfo(c), before: { category: c.category }, after: { category: c.to } })),
+            },
+          })
+        : null;
+      if (txEntry) entries.push(txEntry);
+
       notify(message, {
         title: t('Undo'),
         action: async () => {
-          await undoApplied(applied);
-          setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: t('Undid those changes.') }]);
-          notify(t('Changes undone.'));
+          try {
+            const outcomes = [];
+            for (const entry of entries) outcomes.push(await changes.undoEntry(entry));
+            for (const id of applied.rules) await send('rule-delete', id);
+            // Something changed since: the Undo sheet is up for it.
+            if (outcomes.includes('sheet')) return;
+            setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: t('Undid those changes.') }]);
+            notify(t('Changes undone.'));
+          } catch (e) {
+            showError(t('Couldn’t undo all of those changes. Recent changes has them.'), e);
+          }
         },
       });
       return applied.count;
     },
-    [budgetType, notify, proposals, t],
+    [budgetType, changes, notify, proposals, showError, t],
   );
 
   // ---- Coming back from OpenRouter's sign-in ----

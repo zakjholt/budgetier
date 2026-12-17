@@ -219,6 +219,32 @@ test('ask from the budget, review the suggestions, apply them, then undo', async
   expect(undone.get(`budget-${general}`)).toBe(before.get(`budget-${general}`));
   const rulesAfter = (await send('rules-get')) as Array<{ conditions: Array<{ value: unknown }> }>;
   expect(rulesAfter.some(r => r.conditions[0]?.value === payee)).toBe(false);
+
+  // Both are in Recent changes, marked undone.
+  window.location.hash = '#/changes';
+  const entries = await screen.findAllByTestId('change-entry', {}, T);
+  const text = entries.map(e => e.textContent ?? '');
+  expect(text.some(x => /Budget changes from the assistant.*Undone/.test(x))).toBe(true);
+  expect(text.some(x => /Categorized 2 transactions with the assistant.*Undone/.test(x))).toBe(true);
+  window.location.hash = '#/budget';
+});
+
+test('if one suggestion fails, the ones before it are taken back', async () => {
+  const { applyProposals, ApplyError } = await import('../src/assistant/apply');
+  const month = currentMonth();
+  const before = await monthValues('envelope', month);
+  const error = await applyProposals(
+    [
+      { id: 'one', kind: 'set-budget', month, categoryId: food, amount: (before.get(`budget-${food}`) ?? 0) + 4321, title: '', detail: '', reason: '' },
+      { id: 'two', kind: 'categorize', transactionIds: gas, categoryId: general, title: '', detail: '', reason: '' },
+      { id: 'three', kind: 'not a change' } as never,
+    ],
+    'envelope',
+  ).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ApplyError);
+  expect((error as InstanceType<typeof ApplyError>).rolledBack).toBe(true);
+  expect((await monthValues('envelope', month)).get(`budget-${food}`)).toBe(before.get(`budget-${food}`));
+  expect(await categoryOf(gas)).toEqual([food, food]);
 });
 
 test('skills: chips start one with its steps, and the model can read one', async () => {

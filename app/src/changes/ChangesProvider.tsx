@@ -56,6 +56,13 @@ type ChangesApi = {
    *  mergeCells) as one entry in Recent changes, with a toast that undoes
    *  all of them at once. */
   recordBudget: (cells: Cell[], options: RecordOptions) => JournalEntry | null;
+  /** Adds an entry to Recent changes, with no toast. */
+  recordChange: (entry: Omit<JournalEntry, 'id' | 'at'>) => JournalEntry | null;
+  /** Undoes an entry straight away when nothing in it changed since and it
+   *  isn't undone yet; otherwise shows the Undo sheet, or nothing. */
+  undoEntry: (entry: JournalEntry) => Promise<'undone' | 'sheet' | 'already'>;
+  /** The date, payee, account and amount of a transaction, for a TxRow. */
+  txInfo: (tr: Partial<TransactionEntity>) => Pick<TxRow, 'date' | 'payee' | 'account' | 'amount'>;
   openUndo: (entry: JournalEntry) => Promise<void>;
   budgetId: string | undefined;
   describeEntry: (entry: JournalEntry) => { rows: SheetRow[]; order?: Preview['order'] };
@@ -85,6 +92,16 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const sheetId = useRef(0);
   // Set below, once openUndo exists: a toast's Undo.
   const undoRef = useRef<(entry: JournalEntry) => Promise<void>>(async () => {});
+
+  const txInfo = useCallback((tr: Partial<TransactionEntity>) => {
+    const { payees, accounts } = names.current;
+    return {
+      date: tr.date,
+      payee: payees.find(p => p.id === tr.payee)?.name ?? null,
+      account: accounts.find(a => a.id === tr.account)?.name,
+      amount: tr.amount,
+    };
+  }, []);
 
   const { data: { list: categoryList, grouped } = { list: [], grouped: [] } } = useCategories();
   const { data: payees = [] } = usePayees();
@@ -383,14 +400,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const txRows = useCallback(
     (batch: Parameters<TransactionBatchConfirm>[0]): TxRow[] => {
-      const { payees, accounts } = names.current;
       const byId = new Map(batch.before.map(b => [b.id, b]));
-      const info = (tr: Partial<TransactionEntity>) => ({
-        date: tr.date,
-        payee: payees.find(p => p.id === tr.payee)?.name ?? null,
-        account: accounts.find(a => a.id === tr.account)?.name,
-        amount: tr.amount,
-      });
+      const info = txInfo;
       if (batch.kind === 'duplicate') {
         return (batch.changes.added ?? []).map(a => ({ id: a.id, ...info(a), before: {}, after: {} }));
       }
@@ -409,7 +420,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         return [{ id: b.id, ...info(b), before, after }];
       });
     },
-    [],
+    [txInfo],
   );
 
   // Batch edits and copies of selected transactions show a preview; deletes
@@ -549,34 +560,58 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [close, revertBudget, revertTransactions, rowsFor, show, t, toast, txRowView],
   );
 
-  // Undo from a toast: straight away, unless it was undone already (from
-  // Recent changes, say) or one of its cells has changed since. Then the
-  // Undo sheet shows what changed and lets them choose.
-  const undoNow = useCallback(
-    async (entry: JournalEntry) => {
-      if (!budgetId) return;
-      const current = findEntry(budgetId, entry.id);
-      if (!current || current.undoneAt) {
-        toast(t('That was already undone.'));
-        return;
-      }
-      try {
+  // Undo straight away, unless it was undone already (from Recent changes,
+  // say) or something in it has changed since. Then the Undo sheet shows
+  // what changed and lets them choose.
+  const undoEntry = useCallback(
+    async (entry: JournalEntry): Promise<'undone' | 'sheet' | 'already'> => {
+      const current = budgetId ? findEntry(budgetId, entry.id) : undefined;
+      if (!current || current.undoneAt) return 'already';
+      if (current.kind === 'budget') {
         const cells = current.cells ?? [];
         const live = cells.filter(c => !c.identity);
         const now = (await send('budgetier/read-cells' as never, { cells: live } as never)) as unknown[];
         if (live.some((c, i) => String(now[i] ?? '') !== String(c.after ?? ''))) {
           await openUndo(current);
-          return;
+          return 'sheet';
         }
         await revertBudget(current, cells);
-        toast(t('Undid it.'));
-      } catch (e) {
-        showError(t('Couldn’t undo that. Recent changes has it if you want to try again.'), e);
+        return 'undone';
       }
+      const tx = current.tx;
+      if (!tx || tx.kind !== 'edit') {
+        await openUndo(current);
+        return 'sheet';
+      }
+      const ids = tx.rows.map(r => r.id);
+      const { data } = (await aqlQuery(q('transactions').filter({ id: { $oneof: ids } }).options({ splits: 'all' }).select('*'))) as { data: TransactionEntity[] };
+      const now = new Map(data.map(d => [d.id, d]));
+      const changed = tx.rows.some(r => {
+        const cur = now.get(r.id);
+        return !cur || Object.entries(r.after).some(([k, v]) => String(cur[k as keyof TransactionEntity] ?? '') !== String(v ?? ''));
+      });
+      if (changed) {
+        await openUndo(current);
+        return 'sheet';
+      }
+      await revertTransactions(current, new Set(ids));
+      return 'undone';
     },
-    [budgetId, openUndo, revertBudget, showError, t, toast],
+    [budgetId, openUndo, revertBudget, revertTransactions],
   );
-  undoRef.current = undoNow;
+
+  // A toast's Undo.
+  undoRef.current = async (entry: JournalEntry) => {
+    try {
+      const outcome = await undoEntry(entry);
+      if (outcome === 'undone') toast(t('Undid it.'));
+      else if (outcome === 'already') toast(t('That was already undone.'));
+    } catch (e) {
+      showError(t('Couldn’t undo that. Recent changes has it if you want to try again.'), e);
+    }
+  };
+
+  const recordChange = useCallback((entry: Omit<JournalEntry, 'id' | 'at'>) => (budgetId ? addEntry(budgetId, entry) : null), [budgetId]);
 
   const recordBudget = useCallback(
     (cells: Cell[], options: RecordOptions) => {
@@ -589,8 +624,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ runBudgetAction, recordBudget, openUndo, budgetId, describeEntry }),
-    [budgetId, describeEntry, openUndo, recordBudget, runBudgetAction],
+    () => ({ runBudgetAction, recordBudget, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
+    [budgetId, describeEntry, openUndo, recordBudget, recordChange, runBudgetAction, txInfo, undoEntry],
   );
 
   return (

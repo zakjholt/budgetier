@@ -11,6 +11,7 @@ import { Icon } from '../ui/icons';
 import { Button, cx, Empty, Header, Screen } from '../ui/kit';
 
 import { useAssistant } from './AssistantProvider';
+import { ApplyError } from './apply';
 
 export function ReviewScreen() {
   const { t } = useTranslation();
@@ -52,7 +53,10 @@ export function ReviewScreen() {
         addNotification({
           notification: {
             type: 'error',
-            message: t('Nothing was changed: {{error}}', { error: e instanceof Error ? e.message : String(e) }),
+            message:
+              e instanceof ApplyError && !e.rolledBack
+                ? t('Some of these changes went through and couldn’t be taken back: {{error}} Check the budget before you try again.', { error: e.message })
+                : t('Nothing was changed: {{error}}', { error: e instanceof Error ? e.message : String(e) }),
           },
         }),
       );
