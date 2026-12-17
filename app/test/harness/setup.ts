@@ -4,6 +4,8 @@ import '@testing-library/jest-dom/vitest';
 process.env.RTL_SKIP_AUTO_CLEANUP = 'true';
 import type { ReactNode } from 'react';
 
+import actualWeb from '@actual-app/web/package.json';
+
 type Size = { height: number; width: number };
 vi.mock('react-virtualized-auto-sizer', () => {
   const AutoSizer = (props: { renderProp?: (s: Size) => ReactNode; children?: (s: Size) => ReactNode }) => {
@@ -20,7 +22,7 @@ if (typeof window !== 'undefined') {
 (globalThis as any).IS_TESTING = false;
 (globalThis as any).Actual = {
   IS_DEV: true,
-  ACTUAL_VERSION: '26.12.0',
+  ACTUAL_VERSION: actualWeb.version,
   logToTerminal: () => {},
   relaunch: () => {},
   reload: () => {},

@@ -3,6 +3,7 @@
 // desktop web app does. Trimmed from desktop-client's browser-preload.js:
 // no service worker, and always a direct worker (one tab per app).
 import { startBrowserBackend } from '@actual-app/core/platform/client/browser-preload';
+import actualWeb from '@actual-app/web/package.json';
 
 import { saveFileNative, isNative } from './native';
 
@@ -12,7 +13,8 @@ const backendWorkerUrl = new URL(
 );
 
 const IS_DEV = import.meta.env.DEV;
-const ACTUAL_VERSION = '26.12.0';
+// The Actual this app is built with, from its own package (see ACTUAL_COMMIT).
+const ACTUAL_VERSION = actualWeb.version;
 // Absolute URL of the app root, so the worker can find /kcab and /data.
 const publicUrl = new URL('.', document.baseURI).href.replace(/\/$/, '');
 
