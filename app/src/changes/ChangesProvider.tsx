@@ -93,16 +93,6 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   // Set below, once openUndo exists: a toast's Undo.
   const undoRef = useRef<(entry: JournalEntry) => Promise<void>>(async () => {});
 
-  const txInfo = useCallback((tr: Partial<TransactionEntity>) => {
-    const { payees, accounts } = names.current;
-    return {
-      date: tr.date,
-      payee: payees.find(p => p.id === tr.payee)?.name ?? null,
-      account: accounts.find(a => a.id === tr.account)?.name,
-      amount: tr.amount,
-    };
-  }, []);
-
   const { data: { list: categoryList, grouped } = { list: [], grouped: [] } } = useCategories();
   const { data: payees = [] } = usePayees();
   const { data: accounts = [] } = useAccounts();
@@ -115,6 +105,16 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   // Kept in a ref so the callbacks below always see the newest names.
   const names = useRef({ categories, payees, accounts });
   names.current = { categories, payees, accounts };
+
+  const txInfo = useCallback(
+    (tr: Partial<TransactionEntity>) => ({
+      date: tr.date,
+      payee: payees.find(p => p.id === tr.payee)?.name ?? null,
+      account: accounts.find(a => a.id === tr.account)?.name,
+      amount: tr.amount,
+    }),
+    [payees, accounts],
+  );
 
   const monthName = useCallback((m?: string) => (m ? monthUtils.format(m, 'MMMM yyyy', locale) : ''), [locale]);
 
@@ -300,7 +300,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         });
       });
     },
-    [budgetId, close, dispatch, monthName, queryClient, revertBudget, show, t, toast],
+    [budgetId, close, dispatch, monthName, queryClient, show, t, toast],
   );
 
   const runBudgetAction = useCallback(
@@ -357,7 +357,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         });
       });
     },
-    [budgetId, close, dispatch, monthName, overNotes, queryClient, revertBudget, rowsFor, runRecorded, show, statsFor, t, toast],
+    [budgetId, close, dispatch, monthName, overNotes, queryClient, rowsFor, runRecorded, show, statsFor, t, toast],
   );
 
   const fieldText = useCallback(
