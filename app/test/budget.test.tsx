@@ -302,8 +302,28 @@ test('cover overspending one at a time, split across categories and found by sea
   // Back on the budget: the other category is covered, Coffee got the
   // three categories' money, and each of them is at zero.
   await screen.findByTestId('category-Coffee', {}, T);
+  // One toast for the whole cover, with one Undo.
+  const toast = (await screen.findByText(/^Covered /, {}, T)).closest('.s-toast') as HTMLElement;
+  expect(within(toast).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
   await waitFor(() => expect(num(cell(other.name, 'balance'))).toBe(0), T);
   const total = [...moved.values()].reduce((a, b) => a + b, 0);
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(balancesBefore.get('Coffee')! + total, 2), T);
   for (const n of moved.keys()) await waitFor(() => expect(num(cell(n, 'balance'))).toBe(0), T);
+
+  // The whole cover is one entry in Recent changes, and undoing it puts
+  // every category back, not just the last move.
+  await noDialogs();
+  await go('#/changes');
+  const entries = await screen.findAllByTestId('change-entry', {}, T);
+  expect(entries[0].textContent).toMatch(/Cover \d+ categories/);
+  await user.click(entries[0]);
+  await user.click(await screen.findByTestId('undo-entry', {}, T));
+  const undo = await screen.findByTestId('preview-sheet', {}, T);
+  await user.click(within(undo).getByTestId('preview-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('preview-sheet')).toBeNull(), T);
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(balancesBefore.get('Coffee')!, 2), T);
+  await waitFor(() => expect(num(cell(other.name, 'balance'))).toBeCloseTo(balancesBefore.get(other.name)!, 2), T);
+  for (const n of moved.keys()) await waitFor(() => expect(num(cell(n, 'balance'))).toBeCloseTo(balancesBefore.get(n)!, 2), T);
 }, 240000);

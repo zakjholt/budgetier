@@ -4,6 +4,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useShowError } from '../ui/errors';
 import { Icon } from '../ui/icons';
 import { Banner, Button, cx, Label, Money } from '../ui/kit';
 import { Sheet } from '../ui/Sheet';
@@ -55,6 +56,7 @@ export function PreviewSheet({
   onCancel,
 }: PreviewSheetProps) {
   const { t } = useTranslation();
+  const showError = useShowError();
   const [ticked, setTicked] = useState(() => new Set(rows.filter(r => !r.off).map(r => r.key)));
   const [busy, setBusy] = useState(false);
   const count = tickable ? ticked.size : rows.length;
@@ -141,6 +143,8 @@ export function PreviewSheet({
               setBusy(true);
               try {
                 await onConfirm(tickable ? ticked : new Set(rows.map(r => r.key)));
+              } catch (e) {
+                showError(t('That didn’t finish. Check the budget before you try again.'), e);
               } finally {
                 setBusy(false);
               }

@@ -4,7 +4,7 @@
 // most left. A search finds any other category that still has money. Tap
 // several sources to split the cover; they give in the order they were
 // tapped, each as much as it can, until the overspending is covered.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -15,9 +15,11 @@ import type { CategoryEntity } from '@actual-app/core/types/models';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
-import { useUndo } from '@actual-app/web/src/hooks/useUndo';
 import { envelopeBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
+import { useChanges } from '../../changes/ChangesProvider';
+import { mergeCells, type Cell } from '../../changes/model';
+import { useShowError } from '../../ui/errors';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, IconButton, Input, Money, cx } from '../../ui/kit';
@@ -68,7 +70,8 @@ export function CoverScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const format = useFormat();
-  const { showUndoNotification } = useUndo();
+  const { recordBudget } = useChanges();
+  const showError = useShowError();
   const location = useLocation();
   const state = (location.state ?? null) as CoverState | null;
   const month = state?.month ?? monthUtils.currentMonth();
@@ -83,7 +86,26 @@ export function CoverScreen() {
   const [extra, setExtra] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<string[]>([]);
+  // Every move made here, recorded as one change with one Undo when the
+  // screen closes, however it closes.
+  const moves = useRef<Cell[][]>([]);
+  const names = useRef<string[]>([]);
+  const recorded = useRef(false);
+  const record = useRef(() => {});
+  record.current = () => {
+    if (recorded.current) return;
+    const cells = mergeCells(moves.current);
+    if (cells.length === 0) return;
+    recorded.current = true;
+    const covered = names.current;
+    recordBudget(cells, {
+      label: covered.length === 1 ? t('Cover {{name}}', { name: covered[0] }) : t('Cover {{count}} categories', { count: covered.length }),
+      done: covered.length === 1 ? t('Covered {{name}}.', { name: covered[0] }) : t('Covered {{count}} categories.', { count: covered.length }),
+      source: 'cover',
+      month,
+    });
+  };
+  useEffect(() => () => record.current(), []);
 
   // Skip anything already covered by the time its turn comes.
   const position = useMemo(() => {
@@ -125,15 +147,8 @@ export function CoverScreen() {
     setExtra([]);
   }
 
-  function finish(coveredNames: string[]) {
-    if (coveredNames.length) {
-      showUndoNotification({
-        message:
-          coveredNames.length === 1
-            ? t('Covered {{name}}.', { name: coveredNames[0] })
-            : t('Covered {{count}} categories.', { count: coveredNames.length }),
-      });
-    }
+  function finish() {
+    record.current();
     navigate(-1);
   }
 
@@ -145,39 +160,46 @@ export function CoverScreen() {
   async function cover() {
     if (!current) return;
     setBusy(true);
+    let moved = false;
     try {
       for (const id of picked) {
         const amount = takes[id];
         if (amount > 0) {
-          await send('budget/cover-overspending', {
-            month,
-            to: current.id,
-            from: id,
-            amount,
-            currencyCode: format.currency.code,
-          });
+          const { changes } = (await send('budgetier/run' as never, {
+            name: 'budget/cover-overspending',
+            args: { month, to: current.id, from: id, amount, currencyCode: format.currency.code },
+          } as never)) as { changes: Cell[] };
+          moves.current.push(changes);
+          if (!moved) names.current = [...names.current, current.name];
+          moved = true;
         }
       }
+    } catch (e) {
+      showError(
+        moved
+          ? t('Only part of {{name}} was covered. The rest didn’t go through.', { name: current.name })
+          : t('Couldn’t cover {{name}}. Nothing was moved.', { name: current.name }),
+        e,
+      );
+      return;
     } finally {
       setBusy(false);
     }
     haptic('confirm');
-    const names = [...done, current.name];
-    setDone(names);
     reset();
-    if (later.length === 0) finish(names);
+    if (later.length === 0) finish();
     else setStep(position + 1);
   }
 
   function skip() {
     reset();
-    if (later.length === 0) finish(done);
+    if (later.length === 0) finish();
     else setStep(position + 1);
   }
 
   // Nothing (left) to cover: go back to the budget.
   useEffect(() => {
-    if (ready && !current && categories.length) finish(done);
+    if (ready && !current && categories.length) finish();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, current, categories.length]);
 
@@ -188,7 +210,7 @@ export function CoverScreen() {
   return (
     <div className="s-screen s-cover" data-testid="cover-screen">
       <div className="s-cover-head">
-        <IconButton icon="x" label={t('Close')} onClick={() => finish(done)} />
+        <IconButton icon="x" label={t('Close')} onClick={() => finish()} />
         <div className="s-cover-steps" aria-hidden="true">
           {queue.map((id, i) => (
             <span key={id} className={cx(i <= index && 's-cover-step-on')} />

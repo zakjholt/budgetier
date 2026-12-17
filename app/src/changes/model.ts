@@ -133,3 +133,17 @@ export function cellsFor(preview: Preview, ticked: Set<string>): Cell[] {
 export function reverse(cells: Cell[]): Cell[] {
   return cells.filter(c => !c.identity).map(c => ({ ...c, before: c.after, after: c.before }));
 }
+
+/** Joins the changes of several steps into one: each cell keeps what it
+ *  held before the first step and what it holds after the last. */
+export function mergeCells(steps: Cell[][]): Cell[] {
+  const out = new Map<string, Cell>();
+  for (const step of steps) {
+    for (const c of step) {
+      const k = `${c.dataset}/${c.row}/${c.column}`;
+      const prev = out.get(k);
+      out.set(k, prev ? { ...prev, after: c.after } : c);
+    }
+  }
+  return [...out.values()];
+}

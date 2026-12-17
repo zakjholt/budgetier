@@ -157,8 +157,8 @@ index 000000000..3a55396a3
 +]);
 +
 +// Actions that read their own writes as they go, so a captured preview
-+// would be wrong. These run for real and report exactly what changed.
-+const RECORDED = new Set(['budget/cleanup-goal-template', 'categories-sort']);
++// would be wrong, or that run one after another (a cover split across categories). These run for real and report exactly what changed.
++const RECORDED = new Set(['budget/cleanup-goal-template', 'categories-sort', 'budget/cover-overspending']);
 +
 +const TEMPLATE_ACTIONS = new Set([
 +  'budget/apply-goal-template',

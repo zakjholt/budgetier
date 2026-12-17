@@ -21,10 +21,11 @@ import { addNotification } from '@actual-app/web/src/notifications/notifications
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 import { useDispatch } from '@actual-app/web/src/redux';
 
+import { useShowError } from '../ui/errors';
 import { Money } from '../ui/kit';
 
 import { engineCall, RECORDED, type AppBudgetAction } from './actions';
-import { addEntry, markUndone, type ChangeSource, type JournalEntry, type TxRow } from './journal';
+import { addEntry, findEntry, markUndone, type ChangeSource, type JournalEntry, type TxRow } from './journal';
 import { buildPreview, cellsFor, reverse, type CategoryInfo, type Cell, type Preview, type PreviewRow } from './model';
 import { PreviewSheet, type PreviewSheetProps, type SheetRow } from './PreviewSheet';
 
@@ -42,8 +43,19 @@ export type BudgetActionOptions = {
 
 type Outcome = 'applied' | 'cancelled' | 'nothing' | 'unsupported';
 
+export type RecordOptions = {
+  label: string;
+  done: string;
+  source: ChangeSource;
+  month?: string;
+};
+
 type ChangesApi = {
   runBudgetAction: (action: AppBudgetAction, options: BudgetActionOptions) => Promise<Outcome>;
+  /** Records budget changes already made (one step or several, joined with
+   *  mergeCells) as one entry in Recent changes, with a toast that undoes
+   *  all of them at once. */
+  recordBudget: (cells: Cell[], options: RecordOptions) => JournalEntry | null;
   openUndo: (entry: JournalEntry) => Promise<void>;
   budgetId: string | undefined;
   describeEntry: (entry: JournalEntry) => { rows: SheetRow[]; order?: Preview['order'] };
@@ -64,12 +76,15 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const showError = useShowError();
   const queryClient = useQueryClient();
   const locale = useLocale();
   const format = useFormat();
   const [budgetId] = useMetadataPref('id');
   const [sheet, setSheet] = useState<(PreviewSheetProps & { id: number }) | null>(null);
   const sheetId = useRef(0);
+  // Set below, once openUndo exists: a toast's Undo.
+  const undoRef = useRef<(entry: JournalEntry) => Promise<void>>(async () => {});
 
   const { data: { list: categoryList, grouped } = { list: [], grouped: [] } } = useCategories();
   const { data: payees = [] } = usePayees();
@@ -262,7 +277,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
               return;
             }
             const entry = addEntry(budgetId, { label: options.label, source: options.source, month: action.month, kind: 'budget', cells: changes });
-            toast(options.done, entry, () => revertBudget(entry, changes).then(() => toast(t('Undid it.'))));
+            toast(options.done, entry, () => undoRef.current(entry));
             resolve('applied');
           },
         });
@@ -319,7 +334,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
             await queryClient.invalidateQueries();
             const entry = addEntry(budgetId, { label: options.label, source: options.source, month: action.month, kind: 'budget', cells: applied });
             close();
-            toast(options.done, entry, () => revertBudget(entry, applied).then(() => toast(t('Undid it.'))));
+            toast(options.done, entry, () => undoRef.current(entry));
             resolve('applied');
           },
         });
@@ -534,7 +549,49 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [close, revertBudget, revertTransactions, rowsFor, show, t, toast, txRowView],
   );
 
-  const api = useMemo(() => ({ runBudgetAction, openUndo, budgetId, describeEntry }), [budgetId, describeEntry, openUndo, runBudgetAction]);
+  // Undo from a toast: straight away, unless it was undone already (from
+  // Recent changes, say) or one of its cells has changed since. Then the
+  // Undo sheet shows what changed and lets them choose.
+  const undoNow = useCallback(
+    async (entry: JournalEntry) => {
+      if (!budgetId) return;
+      const current = findEntry(budgetId, entry.id);
+      if (!current || current.undoneAt) {
+        toast(t('That was already undone.'));
+        return;
+      }
+      try {
+        const cells = current.cells ?? [];
+        const live = cells.filter(c => !c.identity);
+        const now = (await send('budgetier/read-cells' as never, { cells: live } as never)) as unknown[];
+        if (live.some((c, i) => String(now[i] ?? '') !== String(c.after ?? ''))) {
+          await openUndo(current);
+          return;
+        }
+        await revertBudget(current, cells);
+        toast(t('Undid it.'));
+      } catch (e) {
+        showError(t('Couldn’t undo that. Recent changes has it if you want to try again.'), e);
+      }
+    },
+    [budgetId, openUndo, revertBudget, showError, t, toast],
+  );
+  undoRef.current = undoNow;
+
+  const recordBudget = useCallback(
+    (cells: Cell[], options: RecordOptions) => {
+      if (!budgetId || cells.length === 0) return null;
+      const entry = addEntry(budgetId, { label: options.label, source: options.source, month: options.month, kind: 'budget', cells });
+      toast(options.done, entry, () => undoRef.current(entry));
+      return entry;
+    },
+    [budgetId, toast],
+  );
+
+  const api = useMemo(
+    () => ({ runBudgetAction, recordBudget, openUndo, budgetId, describeEntry }),
+    [budgetId, describeEntry, openUndo, recordBudget, runBudgetAction],
+  );
 
   return (
     <ChangesContext.Provider value={api}>
