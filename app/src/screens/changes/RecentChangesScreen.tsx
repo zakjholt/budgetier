@@ -34,6 +34,7 @@ function useJournal(budgetId: string | undefined) {
 const ICONS: Record<JournalEntry['source'], IconName> = {
   'month-tools': 'calendar',
   'next-step': 'budget',
+  cover: 'budget',
   'group-menu': 'budget',
   'category-menu': 'budget',
   transactions: 'accounts',
