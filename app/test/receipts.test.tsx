@@ -8,10 +8,10 @@ import { q } from '@actual-app/core/shared/query';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { checkReceipts } from '../src/receipts/check';
+import { checkReceipts, disconnectGmail } from '../src/receipts/check';
 import { gmailTiming, setTokenProvider } from '../src/receipts/gmail';
 import { localDay } from '../src/receipts/parse';
-import { loadState } from '../src/receipts/store';
+import { loadState, saveState } from '../src/receipts/store';
 
 import { renderApp, screen, waitFor, within } from './harness/render';
 
@@ -310,3 +310,49 @@ test('an automatic check that stops says so on the Receipts screen', async () =>
   await waitFor(() => expect(screen.queryByText(/The check on .* stopped/)).toBeNull(), T);
 }, 240000);
 
+
+test('an email that can\'t be read is skipped, not read again on every check', async () => {
+  // A character code past the end of Unicode once made reading the email
+  // throw, so every check stopped at the same email.
+  inbox.push({
+    id: 'g-bad-entity',
+    internalDate: String(daysAgo(1)),
+    headers: { Subject: 'Your receipt', From: 'Shop <r@shop.example>' },
+    html: '<p>Total &#99999999; $6.00</p>',
+  });
+  await checkReceipts();
+  expect(loadState().seen).toContain('g-bad-entity');
+  expect(loadState().lastError).toBeNull();
+}, 240000);
+
+test('disconnecting Gmail or hiding a receipt while a check runs sticks', async () => {
+  let release!: () => void;
+  const held = new Promise<void>(r => (release = r));
+  let reached = false;
+  inbox.push({ id: 'g-slow', internalDate: String(daysAgo(1)), headers: { Subject: 'Your receipt', From: 'Shop <r@shop.example>' }, html: '<p>Total $7.00</p>' });
+  const before = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/messages/g-slow')) {
+      reached = true;
+      await held;
+    }
+    return gmailStandIn(input, init);
+  }) as typeof fetch;
+  try {
+    expect(loadState().connected).toBe(true);
+    const run = checkReceipts();
+    await waitFor(() => expect(reached).toBe(true), T);
+    const current = loadState();
+    saveState({ ...current, hidden: [...current.hidden, 'g-hidden-meanwhile'] });
+    disconnectGmail();
+    release();
+    await run;
+    const after = loadState();
+    expect(after.connected).toBe(false);
+    expect(after.email).toBeNull();
+    expect(after.hidden).toContain('g-hidden-meanwhile');
+  } finally {
+    globalThis.fetch = before;
+  }
+}, 240000);

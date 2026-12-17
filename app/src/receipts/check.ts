@@ -121,7 +121,12 @@ async function run(interactive: boolean): Promise<CheckResult> {
     for (const id of fresh) {
       const started = Date.now();
       const email = await gmail.message(id);
-      const receipt = parseReceiptEmail(email);
+      let receipt: Receipt | null = null;
+      try {
+        receipt = parseReceiptEmail(email);
+      } catch {
+        // An email the parser can't make sense of isn't a receipt; carry on.
+      }
       if (receipt) found.push(receipt);
       read.push(id);
       progressListener?.({ read: read.length, total: fresh.length });
@@ -134,13 +139,17 @@ async function run(interactive: boolean): Promise<CheckResult> {
   } finally {
     progressListener?.(null);
   }
+  // Start from what's saved now, not from when the check began: Gmail may
+  // have been disconnected, or a receipt hidden, while it ran.
+  const now = loadState();
+  if (!now.connected) return { read: 0, found: 0, linked: 0 };
   // Keep what was read, even if Gmail stopped part way. The check only
   // counts as done (moving the start of the next search) once all is read.
   state = saveState({
-    ...state,
-    seen: [...state.seen, ...read],
-    receipts: [...state.receipts.filter(r => !found.some(f => f.messageId === r.messageId)), ...found],
-    lastChecked: failure ? state.lastChecked : startedAt,
+    ...now,
+    seen: [...now.seen, ...read.filter(id => !now.seen.includes(id))],
+    receipts: [...now.receipts.filter(r => !found.some(f => f.messageId === r.messageId)), ...found],
+    lastChecked: failure ? now.lastChecked : startedAt,
     // Kept so a failed automatic check shows on the Receipts screen.
     lastError: failure ? describeFailure(failure) : null,
   });

@@ -342,14 +342,23 @@ export class Gmail {
   async message(id: string): Promise<ReceiptEmail> {
     const msg = await this.get<GmailMessage>(`/messages/${encodeURIComponent(id)}?format=full`);
     const header = (name: string) => msg.payload?.headers?.find(h => h.name.toLowerCase() === name)?.value ?? '';
-    const html = findPart(msg.payload, 'text/html');
-    const plain = findPart(msg.payload, 'text/plain');
+    let text: string;
+    try {
+      const html = findPart(msg.payload, 'text/html');
+      const plain = findPart(msg.payload, 'text/plain');
+      text = html ? htmlToText(html) : (plain ?? msg.snippet ?? '');
+    } catch (e) {
+      // One badly made email mustn't stop every check after it: read what
+      // Gmail's summary says instead.
+      gmailLog(`couldn't read the body of one email: ${e instanceof Error ? e.message : String(e)}`);
+      text = msg.snippet ?? '';
+    }
     return {
       id: msg.id,
       subject: header('subject'),
       from: header('from'),
       date: Number(msg.internalDate) || Date.parse(header('date')) || Date.now(),
-      text: html ? htmlToText(html) : (plain ?? msg.snippet ?? ''),
+      text,
     };
   }
 
