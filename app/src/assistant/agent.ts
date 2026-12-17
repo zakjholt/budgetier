@@ -114,8 +114,9 @@ export async function runTurn(options: {
     lastSent = { at: Date.now(), body };
     let response;
     try {
-      response = await openRouter('/chat/completions', { method: 'POST', body });
+      response = await openRouter('/chat/completions', { method: 'POST', body, signal });
     } catch (e) {
+      if (signal?.aborted) return finish('Stopped.', 'error');
       return finish(e instanceof Error ? e.message : String(e), 'error');
     }
     if (response.status !== 200) return finish(errorMessage(response), 'error');
@@ -128,6 +129,9 @@ export async function runTurn(options: {
     const cost = Number(data?.usage?.cost) || 0;
     costUsd += cost;
     addSpend(cost);
+    // Stopped while the model was answering (a phone's request can't be
+    // cut off): its answer and suggestions are dropped.
+    if (signal?.aborted) return finish('Stopped.', 'error');
     const message = data?.choices?.[0]?.message;
     if (!message) return finish('The model sent back an empty answer. Try again.', 'error');
     const calls = message.tool_calls?.filter(c => c?.type === 'function' || c?.function) ?? [];
@@ -135,6 +139,7 @@ export async function runTurn(options: {
     if (!calls.length) return finish((message.content ?? '').trim());
 
     for (const call of calls) {
+      if (signal?.aborted) return finish('Stopped.', 'error');
       const tool = toolByName(call.function?.name ?? '');
       let result: unknown;
       if (!tool) {

@@ -335,6 +335,30 @@ test('answers show their markdown formatted, and repeated steps show once', asyn
   await closeAsk();
 });
 
+test('Stop drops what the model was about to suggest', async () => {
+  await openAsk();
+  await app.user.click(screen.getByTestId('ask-new'));
+  const readyBefore = screen.queryByTestId('ask-review')?.textContent ?? null;
+  let release!: () => void;
+  const held = new Promise<void>(r => (release = r));
+  // The model is still answering when Stop is tapped, and its answer
+  // suggests a change.
+  script = [
+    (() =>
+      held.then(() =>
+        toolCall('propose_move_money', { month: currentMonth(), from_category_id: food, to_category_id: general, amount: 5 }),
+      )) as unknown as (body: Body) => ApiResponse,
+  ];
+  await ask('Move some money to General');
+  const working = await screen.findByTestId('ask-working', {}, T);
+  await app.user.click(within(working).getByRole('button', { name: 'Stop' }));
+  release();
+  await waitFor(() => expect(calls).toHaveLength(1), T);
+  await new Promise(r => setTimeout(r, 300));
+  expect(screen.queryByTestId('ask-review')?.textContent ?? null).toBe(readyBefore);
+  await closeAsk();
+});
+
 test('a question stops at the step limit', async () => {
   updateSettings({ maxSteps: 4 });
   await openAsk();

@@ -100,7 +100,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         budgetType,
         sendNotes: getSettings().sendNotes,
         proposals: [],
-        addProposal: p => setProposals(list => [...list, p]),
+        // A stopped or abandoned chat adds nothing to Review.
+        addProposal: p => {
+          if (!controller.signal.aborted) setProposals(list => [...list, p]);
+        },
       };
       try {
         const result = await runTurn({

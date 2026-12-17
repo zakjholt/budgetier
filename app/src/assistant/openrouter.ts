@@ -24,7 +24,8 @@ export const NATIVE_CALLBACK = 'actualbudget://openrouter-cb';
 export type KeyPlace = 'device' | 'server' | 'browser';
 
 export type ApiResponse = { status: number; body: unknown };
-export type Transport = (path: string, init: { method: 'GET' | 'POST'; body?: unknown }) => Promise<ApiResponse>;
+export type OpenRouterRequest = { method: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal };
+export type Transport = (path: string, init: OpenRouterRequest) => Promise<ApiResponse>;
 
 let transportOverride: Transport | null = null;
 const listeners = new Set<() => void>();
@@ -128,11 +129,15 @@ async function problem(res: Response) {
 // ---- Requests ----
 
 /** A request to OpenRouter's API, from wherever the key is kept. */
-export async function openRouter(path: string, init: { method: 'GET' | 'POST'; body?: unknown }): Promise<ApiResponse> {
+export async function openRouter(path: string, init: OpenRouterRequest): Promise<ApiResponse> {
   if (transportOverride) return transportOverride(path, init);
   const place = await keyPlace();
   if (place === 'server') {
-    const res = await helper('/proxy', { method: 'POST', body: JSON.stringify({ path, method: init.method, body: init.body }) });
+    const res = await helper('/proxy', {
+      method: 'POST',
+      body: JSON.stringify({ path, method: init.method, body: init.body }),
+      signal: init.signal,
+    });
     return { status: res.status, body: await res.json().catch(() => null) };
   }
   const key =
@@ -160,6 +165,7 @@ export async function openRouter(path: string, init: { method: 'GET' | 'POST'; b
     method: init.method,
     headers,
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    signal: init.signal,
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
