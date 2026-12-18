@@ -1,5 +1,5 @@
 // The More tab holds your budget's own records and what's connected to it:
-// bills, rules, payees and tags; Gmail receipts, bank sync, home values and
+// bills, rules, payees and tags; receipts (scanned and from Gmail), bank sync, home values and
 // the assistant; which budget is open and which server you're on. Choices you
 // set once live in Settings. Each thing has one home: things that already live
 // where you use them (sync, undo, reordering) are not repeated here. Rows show
@@ -54,9 +54,9 @@ export function MoreScreen() {
 
       <Section title={t('Connections')}>
         <ListRow
-          icon="mail"
-          title={t('Receipts from Gmail')}
-          subtitle={gmail.connected ? (gmail.email ?? t('Connected')) : t('Match order emails to your charges')}
+          icon="receipt"
+          title={t('Receipts')}
+          subtitle={gmail.connected ? t('Scanned, and from {{email}}', { email: gmail.email ?? t('Gmail') }) : t('Scan paper receipts, or match order emails')}
           right={needs.receipts > 0 ? <Count testId="receipts-count">{t('{{count}} to match', { count: needs.receipts })}</Count> : undefined}
           onClick={() => navigate('/receipts')}
           chevron

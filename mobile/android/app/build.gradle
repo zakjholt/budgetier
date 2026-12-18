@@ -44,6 +44,9 @@ dependencies {
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     // Google's own sign-in, for read-only Gmail access (GmailAuthPlugin).
     implementation "com.google.android.gms:play-services-auth:22.0.0"
+    // Reading receipt photos on the phone (TextReaderPlugin). The model is
+    // bundled, so it works offline from the first scan.
+    implementation "com.google.mlkit:text-recognition:16.0.1"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"

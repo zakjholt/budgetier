@@ -1,6 +1,8 @@
 import Capacitor
 import CryptoKit
 import Security
+import UIKit
+import Vision
 
 // The bridge view controller named in Main.storyboard. Plugins that come from
 // pods register themselves; the ones written in this app are added here.
@@ -10,6 +12,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(AppLockPlugin())
         bridge?.registerPluginInstance(ServerCertificatePlugin())
         bridge?.registerPluginInstance(SecretStorePlugin())
+        bridge?.registerPluginInstance(TextReaderPlugin())
     }
 
 }
@@ -205,4 +208,66 @@ class SecretStorePlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+}
+
+// Reads the text on a receipt photo with Apple's Vision, on the phone, so
+// nothing is sent anywhere. Each line comes back with its place on the photo
+// (fractions of its width and height, from the top left), so the app can put
+// a label and its amount back on one row.
+@objc(TextReaderPlugin)
+class TextReaderPlugin: CAPPlugin, CAPBridgedPlugin {
+
+    let identifier = "TextReaderPlugin"
+    let jsName = "TextReader"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cleanup", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func read(_ call: CAPPluginCall) {
+        guard let data = call.getString("image").flatMap({ Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }),
+              let image = UIImage(data: data),
+              let cgImage = image.cgImage else {
+            call.reject("The photo couldn't be opened")
+            return
+        }
+        let request = VNRecognizeTextRequest { request, error in
+            if let error = error {
+                call.reject(error.localizedDescription)
+                return
+            }
+            let observations = request.results as? [VNRecognizedTextObservation] ?? []
+            let lines: [[String: Any]] = observations.compactMap { observation in
+                guard let best = observation.topCandidates(1).first else { return nil }
+                // Vision measures from the bottom left.
+                let box = observation.boundingBox
+                return [
+                    "text": best.string,
+                    "x": Double(box.minX),
+                    "y": Double(1 - box.maxY),
+                    "w": Double(box.width),
+                    "h": Double(box.height)
+                ]
+            }
+            call.resolve(["lines": lines])
+        }
+        request.recognitionLevel = .accurate
+        // Receipts are mostly names, codes and amounts, which "correction"
+        // turns into dictionary words.
+        request.usesLanguageCorrection = false
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                // The app turns the photo upright before sending it.
+                try VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:]).perform([request])
+            } catch {
+                call.reject(error.localizedDescription)
+            }
+        }
+    }
+
+    // Photos taken through the web view aren't kept by iOS, so there is
+    // nothing to tidy up.
+    @objc func cleanup(_ call: CAPPluginCall) {
+        call.resolve()
+    }
 }

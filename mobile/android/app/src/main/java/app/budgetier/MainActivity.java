@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GmailAuthPlugin.class);
         registerPlugin(SecretStorePlugin.class);
         registerPlugin(BudgetWidgetsPlugin.class);
+        registerPlugin(TextReaderPlugin.class);
         super.onCreate(savedInstanceState);
         // There is no bridge when the device has no web view to show the app in.
         if (getBridge() != null) {

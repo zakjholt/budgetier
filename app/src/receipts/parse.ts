@@ -32,6 +32,18 @@ export type Receipt = {
   /** Amazon's category label, or an item name the subject quotes. */
   label: string | null;
   count: number | null;
+  /** Set for a paper receipt scanned with the camera (its messageId is `scan:<id>`). */
+  source?: 'scan';
+  /** A scanned receipt's printed tip, in cents. */
+  tip?: number | null;
+  /** A scanned receipt left room for a tip, so the charge can be more than its total. */
+  tipAdded?: boolean;
+  /** What the bank charged, in cents, when that differs from the receipt's total. */
+  charged?: number;
+  /** When a paper receipt was scanned, in milliseconds. */
+  scannedAt?: number;
+  /** Whether a scanned receipt's photo was kept (on the phone that took it). */
+  photo?: boolean;
 };
 
 const MONEY = String.raw`(?:USD|US\$)?\s*\$\s?([\d,]+\.\d{2})(?!\d)`;

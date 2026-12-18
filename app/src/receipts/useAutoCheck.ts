@@ -5,12 +5,15 @@
 import { useEffect } from 'react';
 
 import { checkReceipts, finishHelperConnect } from './check';
+import { useScanAutoLink } from './scan/useScans';
 import { detectHelper, gmailAvailable } from './gmail';
 import { loadState } from './store';
 
 const EVERY = 30 * 60 * 1000;
 
 export function useReceiptAutoCheck() {
+  // Scanned paper receipts link as their charges arrive.
+  useScanAutoLink();
   useEffect(() => {
     const maybe = () => {
       const state = loadState();

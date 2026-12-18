@@ -588,7 +588,7 @@ function Editor({
           </div>
         )}
 
-        {!isAdding && <ReceiptCard transactionId={parent.id} />}
+        {!isAdding && <ReceiptCard transactionId={parent.id} amount={parent.amount} />}
 
         {isFuture && !parent.schedule && (
           <Button block icon="repeat" onClick={() => void schedule()}>

@@ -357,6 +357,17 @@
 .s-receipt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 2px; }
 .s-receipt-actions .s-btn { min-width: 0; padding: 0 10px; white-space: nowrap; }
 .s-receipt-wide, .s-receipt-unlink { grid-column: 1 / -1; }
+/* Scanning a paper receipt */
+.s-hidden-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
+.s-scan-start { margin: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.s-scan-start p { margin: 0; }
+.s-scan-photo { display: block; max-width: calc(100% - 32px); max-height: 38vh; margin: 14px auto 0; border-radius: calc(10px * var(--round)); border: 1px solid var(--rule); object-fit: contain; background: var(--panel-2); }
+.s-scan-full { display: block; width: 100%; height: auto; border-radius: calc(10px * var(--round)); }
+.s-check-row { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; }
+.s-check-row input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
+.s-check-row > span { display: flex; flex-direction: column; gap: 2px; }
+.s-scan-after { margin: 0; text-align: center; }
 .s-receipt-unlink.s-btn { height: 36px; color: var(--dim); font-size: 14px; }
 
 /* Cover overspending, one category at a time */

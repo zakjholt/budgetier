@@ -1,8 +1,8 @@
-// More › Receipts from Gmail: connect Gmail, see what was matched, and link the
-// receipts that couldn't be matched on their own.
+// More › Receipts: scan paper receipts, connect Gmail, see what was matched,
+// and link the receipts that couldn't be matched on their own.
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import { Banner, Button, Empty, Header, ListRow, Money, Screen, Section } from '../ui/kit';
 import { ActionSheet, Sheet } from '../ui/Sheet';
@@ -15,6 +15,7 @@ import type { MatchTx } from './match';
 import { gmailLink } from './parse';
 import type { Receipt } from './parse';
 import { friendlyDay, itemsLabel } from './ReceiptCard';
+import { PaperReceipts } from './scan/PaperReceipts';
 import { loadLinks, loadState, saveLink, saveState } from './store';
 import { useDeviceState } from './useOpenReceipts';
 import type { ReceiptLink } from './store';
@@ -26,6 +27,8 @@ function signed(receipt: Receipt) {
 export function ReceiptsScreen() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const scanned = (location.state as { scanned?: 'linked' | 'waiting' } | null)?.scanned;
   const state = useDeviceState();
   const [links, setLinks] = useState<Array<[string, ReceiptLink]>>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -106,6 +109,18 @@ export function ReceiptsScreen() {
 
   return (
     <Screen testId="receipts-screen" header={<Header back title={t('Receipts')} />}>
+      {scanned === 'linked' && (
+        <Banner icon="check">
+          <span data-testid="scan-outcome">{t('Saved and matched to its charge.')}</span>
+        </Banner>
+      )}
+      {scanned === 'waiting' && (
+        <Banner icon="check">
+          <span data-testid="scan-outcome">{t('Saved. It’s matched to its charge when the charge posts.')}</span>
+        </Banner>
+      )}
+      <PaperReceipts />
+
       <Section title={t('Gmail')}>
         {!available && (
           <Banner>{t('Reading receipts from Gmail works in the Android app, and on the web when Budgetier runs on your own server.')}</Banner>

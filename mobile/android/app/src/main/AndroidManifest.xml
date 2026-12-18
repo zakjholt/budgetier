@@ -90,6 +90,14 @@
     <!-- Remove the permission added by Capacitor Haptics; view haptic feedback does not require it. -->
     <uses-permission android:name="android.permission.VIBRATE" tools:node="remove" />
 
+    <!-- Scanning receipts: the web view's photo button opens the camera app
+         (Android 11 and later only list apps that are declared here). -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
