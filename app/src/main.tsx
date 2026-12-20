@@ -22,6 +22,7 @@ import React from 'react';
 import { Capacitor } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 
+import { handOffToApp } from './assistant/returnPage';
 import { createSignal, Root } from './Root';
 import { startAppearance } from './theme/appearance';
 
@@ -48,8 +49,13 @@ if (import.meta.env.PROD && !Capacitor.isNativePlatform() && 'serviceWorker' in 
     .catch(() => undefined);
 }
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <Root signal={signal} />
-  </React.StrictMode>,
-);
+// The phone apps' OpenRouter sign-in comes back through this page; it hands
+// the code on to the app and the web app doesn't start.
+const root = document.getElementById('root')!;
+if (!handOffToApp(root)) {
+  createRoot(root).render(
+    <React.StrictMode>
+      <Root signal={signal} />
+    </React.StrictMode>,
+  );
+}

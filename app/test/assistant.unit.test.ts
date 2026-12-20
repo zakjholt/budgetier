@@ -1,10 +1,14 @@
 // The assistant's OpenRouter sign-in pieces and spending count, without a budget.
+import { appLinkFor } from '../src/assistant/returnPage';
 import {
   callbackUrl,
+  cleanSite,
   codeFromReturn,
   createPkce,
   errorMessage,
   resetConnectionForTests,
+  returnSite,
+  setReturnSite,
   startSignIn,
   waitingForCode,
 } from '../src/assistant/openrouter';
@@ -59,6 +63,28 @@ test('only https and this computer get a return address on the web', () => {
   } finally {
     Object.defineProperty(window, 'location', { configurable: true, value: real });
   }
+});
+
+test('a phone comes back through the hosted web app once it knows the address', () => {
+  // No address: the phone uses a code.
+  expect(callbackUrl(true)).toBeNull();
+  expect(cleanSite('budgetier.example.com/')).toBe('https://budgetier.example.com');
+  expect(cleanSite('https://example.com/budgetier/')).toBe('https://example.com/budgetier');
+  expect(cleanSite('http://budgetier.example.com')).toBeNull();
+  expect(cleanSite('https://me:pw@example.com')).toBeNull();
+  expect(setReturnSite(' budgetier.example.com ')).toBe('https://budgetier.example.com');
+  expect(returnSite()).toBe('https://budgetier.example.com');
+  expect(callbackUrl(true)).toBe('https://budgetier.example.com/openrouter-return');
+  setReturnSite('');
+  expect(callbackUrl(true)).toBeNull();
+  localStorage.removeItem('budgetier.assistant.returnSite');
+});
+
+test('the return page hands only OpenRouter’s answer on to the app', () => {
+  expect(appLinkFor('https://budgetier.example.com/openrouter-return?code=abc&extra=x')).toBe('actualbudget://openrouter-cb?code=abc');
+  expect(appLinkFor('https://example.com/budgetier/openrouter-return/?error=access_denied')).toBe('actualbudget://openrouter-cb?error=access_denied');
+  expect(appLinkFor('https://budgetier.example.com/?code=abc')).toBeNull();
+  expect(appLinkFor('https://budgetier.example.com/budget')).toBeNull();
 });
 
 test('a returning address only counts while a sign-in is waiting', async () => {

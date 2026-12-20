@@ -20,6 +20,9 @@ const BROWSER_KEY = 'budgetier.assistant.key';
 const PKCE_KEY = 'budgetier.assistant.pkce';
 /** Where OpenRouter sends the phone apps back to, through the app's URL scheme. */
 export const NATIVE_CALLBACK = 'actualbudget://openrouter-cb';
+/** The page on the hosted web app that hands OpenRouter's code to the phone app. */
+export const RETURN_PAGE = 'openrouter-return';
+const RETURN_SITE_KEY = 'budgetier.assistant.returnSite';
 
 export type KeyPlace = 'device' | 'server' | 'browser';
 
@@ -245,17 +248,55 @@ function clearPending() {
 }
 
 /**
+ * The phone's Budgetier web address (the self-hosted web app), cleaned up to
+ * its https origin and path, or null when it isn't one OpenRouter can return
+ * to. Kept on this phone only.
+ */
+export function cleanSite(text: string): string | null {
+  let trimmed = text.trim();
+  if (!trimmed) return null;
+  if (!/^[a-z]+:\/\//i.test(trimmed)) trimmed = `https://${trimmed}`;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return null;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
+export function returnSite(): string | null {
+  return cleanSite(browserStorage()?.getItem(RETURN_SITE_KEY) ?? '');
+}
+
+/** Saves the web address the phone comes back through; empty forgets it. */
+export function setReturnSite(text: string): string | null {
+  const site = cleanSite(text);
+  if (site) browserStorage()?.setItem(RETURN_SITE_KEY, site);
+  else browserStorage()?.removeItem(RETURN_SITE_KEY);
+  notify();
+  return site;
+}
+
+/**
  * Where OpenRouter should send this app back to, or null to have OpenRouter
  * show a code to paste instead.
  *
- * The phone apps always use the code: OpenRouter documents only https and
- * localhost return addresses, and a return to the app's own actualbudget://
- * address left people on OpenRouter's site. The web app comes back to itself
- * when it is served over https or from this computer; over plain http on a
- * home network, OpenRouter may refuse the address, so it uses the code too.
+ * OpenRouter documents only https and localhost return addresses, and a
+ * return straight to the app's own actualbudget:// address left people on
+ * OpenRouter's site. So the phone apps come back through a page on the
+ * hosted web app, when this phone knows its address: the page hands the code
+ * on to actualbudget://openrouter-cb. Without one they use the code.
+ *
+ * The web app comes back to itself when it is served over https or from this
+ * computer; over plain http on a home network, OpenRouter may refuse the
+ * address, so it uses the code too.
  */
-export function callbackUrl(): string | null {
-  if (Capacitor.isNativePlatform()) return null;
+export function callbackUrl(native = Capacitor.isNativePlatform()): string | null {
+  if (native) {
+    const site = returnSite();
+    return site ? `${site}/${RETURN_PAGE}` : null;
+  }
   if (typeof location === 'undefined') return null;
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (location.protocol !== 'https:' && !(location.protocol === 'http:' && local)) return null;

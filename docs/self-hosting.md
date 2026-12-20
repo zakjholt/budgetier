@@ -102,6 +102,17 @@ read packages: `docker login ghcr.io -u zakjholt`.
 **Disconnect Gmail** on the Receipts screen tells Google to end the sign-in, and
 deletes everything the helper saved.
 
+## Signing in to OpenRouter from the phone apps
+
+OpenRouter only sends a sign-in back to an https page, so the phone apps come
+back through this web app. In the phone app, open **More → Assistant**, type
+your Budgetier web address (`budgetier.example.com`) and tap **Sign in with
+OpenRouter**. After **Authorize**, OpenRouter opens
+`https://budgetier.example.com/openrouter-return`, which opens the app and
+connects it. If the phone doesn't open the app, that page shows the code to
+paste instead. The page keeps nothing; the rest of the sign-in stays on the
+phone.
+
 ## Updating
 
 Each release publishes `:latest` and a version tag such as `:0.1.32`.

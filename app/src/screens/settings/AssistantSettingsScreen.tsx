@@ -17,6 +17,8 @@ import {
   saveKey,
   callbackUrl,
   cancelSignIn,
+  returnSite,
+  setReturnSite,
   startSignIn,
   subscribeConnection,
   waitingForCode,
@@ -45,6 +47,10 @@ export function AssistantSettingsScreen() {
   // A sign-in that ends with a code is still waiting after a reload or when the
   // phone app comes back from the browser.
   const [entry, setEntry] = useState<'none' | 'code' | 'key'>(() => (waitingForCode() ? 'code' : 'none'));
+  // On a phone, whether the sign-in under way comes back by itself through the web app.
+  const [returning, setReturning] = useState(false);
+  const [siteText, setSiteText] = useState(() => returnSite() ?? '');
+  const [siteError, setSiteError] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -120,11 +126,15 @@ export function AssistantSettingsScreen() {
     setError(null);
     setValue('');
     const started = startSignIn(useCode);
-    // Coming back by itself: leave for OpenRouter in this tab.
-    if (!useCode && callbackUrl() !== null) {
+    const back = !useCode && callbackUrl() !== null;
+    // Coming back by itself on the web: leave for OpenRouter in this tab.
+    if (back && !native) {
       void run(async () => location.assign((await started).url));
       return;
     }
+    // On a phone it comes back through the web app's page, which opens the
+    // app; the code that page shows can still be pasted here.
+    setReturning(back);
     setEntry('code');
     openOutside(started.then(s => s.url));
     started.catch(e => setError(e instanceof Error ? e.message : String(e)));
@@ -182,14 +192,49 @@ export function AssistantSettingsScreen() {
                 {t('Sign in with OpenRouter')}
               </Button>
             )}
-            {entry === 'code' && (
+            {native && entry === 'none' && (
+              <Field
+                label={t('Budgetier web address')}
+                hint={
+                  siteError ??
+                  t('Optional. Where your Budgetier web app is hosted, like budgetier.example.com. OpenRouter sends you back to the app through it, so there’s no code to copy.')
+                }
+              >
+                <Input
+                  value={siteText}
+                  onChange={e => {
+                    setSiteText(e.target.value);
+                    setSiteError(null);
+                  }}
+                  onBlur={() => {
+                    const saved = setReturnSite(siteText);
+                    if (siteText.trim() && !saved) setSiteError(t('Type an https address, like budgetier.example.com.'));
+                    else setSiteText(saved ?? '');
+                  }}
+                  inputMode="url"
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="budgetier.example.com"
+                  data-testid="assistant-return-site"
+                />
+              </Field>
+            )}
+            {entry === 'code' && returning && (
+              <ol className="s-steps" data-testid="assistant-return-steps">
+                <li>{t('Sign in on the OpenRouter page that opened, and tap Authorize.')}</li>
+                <li>{t('Your Budgetier web page then opens Budgetier, and it connects by itself.')}</li>
+                <li>{t('If Budgetier doesn’t open, copy the code that page shows and paste it below.')}</li>
+              </ol>
+            )}
+            {entry === 'code' && !returning && (
               <ol className="s-steps" data-testid="assistant-code-steps">
                 <li>{t('Sign in on the OpenRouter page that opened. If it asks you to sign up, tap Sign in at the bottom to use your account.')}</li>
                 <li>{t('Tap Authorize. OpenRouter then shows a code.')}</li>
                 <li>{native ? t('Copy the code, come back to Budgetier and paste it below.') : t('Copy the code, come back to this tab and paste it below.')}</li>
               </ol>
             )}
-            {entry === 'none' && !native && callbackUrl() !== null && (
+            {entry === 'none' && callbackUrl() !== null && (
               <Button block variant="ghost" onClick={() => signIn(true)} data-testid="assistant-use-code">
                 {t('Use a code instead')}
               </Button>

@@ -24,6 +24,17 @@ import { ActionSheet } from '../../ui/Sheet';
 import { phoneLocale, regionPrefs } from './regionFormat';
 import { Brand, ServerSetup } from './ServerSetup';
 
+// A new budget writes amounts and dates the way this phone's region does.
+async function startInRegion(dispatch: ReturnType<typeof useDispatch>) {
+  const prefs = regionPrefs(phoneLocale());
+  if (!Object.keys(prefs).length) return;
+  try {
+    await dispatch(saveSyncedPrefs({ prefs }));
+  } catch {
+    // The budget still works in Actual's default format, changeable in Settings.
+  }
+}
+
 function describe(file: File, t: (s: string) => string) {
   switch (file.state) {
     case 'remote':
@@ -101,16 +112,6 @@ export function BudgetFiles({
   // to be empty: with a server, after the server's own list has come back,
   // so a budget that is already there never gets a second one beside it.
   const listKnown = !serverURL || remoteFiles != null;
-  // A new budget writes amounts and dates the way this phone's region does.
-  const startInRegion = async () => {
-    const prefs = regionPrefs(phoneLocale());
-    if (!Object.keys(prefs).length) return;
-    try {
-      await dispatch(saveSyncedPrefs({ prefs }));
-    } catch {
-      // The budget still works in Actual's default format, changeable in Settings.
-    }
-  };
   const autoCreated = useRef(false);
   const [autoMaking, setAutoMaking] = useState(false);
   useEffect(() => {
@@ -130,7 +131,7 @@ export function BudgetFiles({
       setAutoMaking(true);
       try {
         await dispatch(createBudget({}));
-        await startInRegion();
+        await startInRegion(dispatch);
       } finally {
         setAutoMaking(false);
       }
@@ -162,7 +163,7 @@ export function BudgetFiles({
     setCreating(true);
     try {
       await dispatch(createBudget({}));
-      await startInRegion();
+      await startInRegion(dispatch);
     } finally {
       setCreating(false);
     }

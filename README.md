@@ -95,6 +95,7 @@ An Ask button on the budget, accounts, categories, transactions and reports open
 - It can't change anything itself. Its suggestions (categorize, set or move budgeted money, add a rule) wait on a Review screen; you apply the ones you tick, and one Undo puts them all back. There are no delete tools.
 - By default it only uses providers that keep no data (OpenRouter's zero data retention) and never ones that train on requests. "See what was sent last time" shows the full request.
 - It stops at a monthly spending limit you set (counted on each device) and after a set number of steps per question.
+- In the phone apps, sign-in comes back to the app by itself once you type your hosted Budgetier web address under More → Assistant (see [docs/self-hosting.md](docs/self-hosting.md)): OpenRouter only returns to https pages, so it returns to that web app's `/openrouter-return` page, which opens the app. Without it, the phone shows a code to paste.
 - The key is kept in the iPhone Keychain or the Android Keystore. On the web it's kept on your Budgetier server when it runs the self-hosted helper (encrypted with `BUDGETIER_SECRET`), otherwise in the browser's storage.
 
 #### Home values (RentCast)
