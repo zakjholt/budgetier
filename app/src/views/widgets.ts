@@ -13,7 +13,6 @@ import type { CategoryEntity } from '@actual-app/core/types/models';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
-import { usePrivacyMode } from '@actual-app/web/src/hooks/usePrivacyMode';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 
 import { themes } from '../theme/themes';
@@ -23,6 +22,7 @@ import { useAppearance } from '../theme/appearance';
 import { useCategoryNumbers, useSelectedView, useViews } from './useViews';
 import { daysLeft, liveCategories, perDay, usedPercent, viewTotals } from './views';
 import type { BudgetView, CategoryNumbers } from './views';
+import { useHideAmounts } from '../screens/settings/hideAmounts';
 
 type Plugin = {
   setSnapshot(options: { json: string }): Promise<void>;
@@ -221,7 +221,7 @@ export function WidgetBridge() {
   const navigate = useNavigate();
   const format = useFormat();
   const locale = useLocale();
-  const privacy = usePrivacyMode();
+  const [privacy] = useHideAmounts();
   const appearance = useAppearance();
   const [views] = useViews();
   const [, setSelected] = useSelectedView();

@@ -166,12 +166,16 @@ test('undo and redo a new transaction', async () => {
   await waitFor(async () => expect(await count()).toBe(before + 1), T);
 }, 240000);
 
-test('privacy mode hides amounts and shows them again', async () => {
+test('hide amounts blurs this phone only and shows them again', async () => {
   const { user } = app;
   await go('#/preferences');
   await user.click(await screen.findByTestId('privacy-mode', {}, T));
   await go('#/accounts');
   await waitFor(() => expect(screen.getByTestId('net-worth').className).toMatch(/s-private/), T);
+  // A choice for this phone, not saved in the budget for everyone.
+  expect(localStorage.getItem('budgetier.hideAmounts')).toBe('true');
+  const { data } = (await aqlQuery(q('preferences').filter({ id: 'isPrivacyEnabled' }).select('value'))) as { data: Array<{ value: string }> };
+  expect(data[0]?.value ?? 'false').toBe('false');
   await go('#/preferences');
   await user.click(await screen.findByTestId('privacy-mode', {}, T));
   await go('#/accounts');

@@ -171,18 +171,22 @@ test('move money from one category to another', async () => {
   await waitFor(() => expect(num(cell('Food', 'balance'))).toBeCloseTo(foodBefore + 5, 2), T);
 }, 240000);
 
-test('switch to tracking budget and back', async () => {
+test('switch to tracking budget and back, with one confirm each way', async () => {
   const { user } = app;
-  await go('#/settings/general');
-  await user.click(await screen.findByRole('button', { name: /switch to tracking budgeting/i }, { timeout: 60000 }));
-  await screen.findByRole('button', { name: /switch to envelope budgeting/i }, { timeout: 60000 });
+  await go('#/preferences/budget-type');
+  await user.click(await screen.findByTestId('budget-type-switch', {}, { timeout: 60000 }));
+  const confirm = await screen.findByTestId('budget-type-confirm', {}, T);
+  expect(confirm.textContent).toMatch(/every phone and computer/);
+  await user.click(within(confirm).getByTestId('budget-type-confirm-switch'));
+  await waitFor(() => expect(screen.getByTestId('budget-type-current').textContent).toMatch(/Tracking/), { timeout: 60000 });
   await go('#/budget');
   await screen.findByTestId('saved', {}, T);
   expect(screen.queryByTestId('to-budget')).toBeNull();
 
-  await go('#/settings/general');
-  await user.click(await screen.findByRole('button', { name: /switch to envelope budgeting/i }, { timeout: 60000 }));
-  await screen.findByRole('button', { name: /switch to tracking budgeting/i }, { timeout: 60000 });
+  await go('#/preferences/budget-type');
+  await user.click(await screen.findByTestId('budget-type-switch', {}, { timeout: 60000 }));
+  await user.click(within(await screen.findByTestId('budget-type-confirm', {}, T)).getByTestId('budget-type-confirm-switch'));
+  await waitFor(() => expect(screen.getByTestId('budget-type-current').textContent).toMatch(/Envelope/), { timeout: 60000 });
   await go('#/budget');
   await screen.findByTestId('to-budget', {}, T);
 }, 240000);

@@ -29,7 +29,7 @@ afterEach(() => {
 
 test('enable encryption; desktop Actual needs the password', async () => {
   const { user } = app;
-  window.location.hash = '#/settings/general';
+  window.location.hash = '#/preferences/encryption';
   await user.click(await screen.findByRole('button', { name: 'Enable encryption' }, { timeout: 60000 }));
   const password = await waitFor(
     () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="password"], [role="dialog"] input') ?? Promise.reject(new Error('no field')),

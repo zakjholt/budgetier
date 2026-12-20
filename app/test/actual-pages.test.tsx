@@ -96,21 +96,24 @@ async function pref(name: string) {
   return data[0]?.value;
 }
 
-async function pick(buttonText: string, option: RegExp) {
-  await app.user.click(await screen.findByRole('button', { name: buttonText }, T));
-  const menu = await screen.findByRole('menu', {}, T);
-  const choice = within(menu).getAllByRole('button').find(c => option.test(c.textContent ?? ''));
+async function choose(rowId: string, sheetId: string, option: RegExp) {
+  await app.user.click(await screen.findByTestId(rowId, {}, T));
+  const sheet = await screen.findByTestId(sheetId, {}, T);
+  const choice = within(sheet).getAllByRole('button').find(c => option.test(c.textContent ?? ''));
   expect(choice).toBeDefined();
   await app.user.click(choice!);
-  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull(), T);
+  await waitFor(() => expect(screen.queryByTestId(sheetId)).toBeNull(), T);
 }
 
-test('settings: number format changes how Signal shows amounts; date format is saved', async () => {
-  await go('#/settings/general');
-  await pick('1,000.33', /1\.000,33/);
+test('settings: number format changes how Signal shows amounts; date format and week start are saved', async () => {
+  await go('#/preferences/format');
+  await choose('format-number', 'number-format-sheet', /1\.000,33/);
   await waitFor(async () => expect(await pref('numberFormat')).toBe('dot-comma'), T);
-  await pick('MM/DD/YYYY', /YYYY-MM-DD/);
+  await waitFor(() => expect(screen.getByTestId('format-sample').textContent).toMatch(/1\.250,50/), T);
+  await choose('format-date', 'date-format-sheet', /YYYY-MM-DD/);
   await waitFor(async () => expect(await pref('dateFormat')).toBe('yyyy-MM-dd'), T);
+  await choose('format-week', 'week-start-sheet', /Monday/);
+  await waitFor(async () => expect(await pref('firstDayOfWeekIdx')).toBe('1'), T);
 
   await go('#/accounts');
   const netWorth = await screen.findByTestId('net-worth', {}, T);
@@ -125,8 +128,9 @@ test('settings: number format changes how Signal shows amounts; date format is s
   }, T);
 
   // Put them back for the other tests.
-  await go('#/settings/general');
-  await pick('1.000,33', /1,000\.33/);
-  await pick('YYYY-MM-DD', /MM\/DD\/YYYY/);
+  await go('#/preferences/format');
+  await choose('format-number', 'number-format-sheet', /1,000\.33/);
+  await choose('format-date', 'date-format-sheet', /MM\/DD\/YYYY/);
+  await choose('format-week', 'week-start-sheet', /Sunday/);
   await waitFor(async () => expect(await pref('numberFormat')).toBe('comma-dot'), T);
 }, 240000);

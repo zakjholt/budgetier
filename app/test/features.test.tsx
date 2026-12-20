@@ -225,15 +225,50 @@ test('more: payees opens Actual’s page', async () => {
   await waitFor(() => expect(page.textContent).toMatch(/Kroger/), T);
 }, 240000);
 
-test('more: settings is one plain screen, with Actual’s full settings behind it', async () => {
+test('more: settings is one list, and Actual’s own settings pages lead back to it', async () => {
   const { user } = await openApp('#/more');
   await user.click(await screen.findByTestId('nav-settings', {}, T));
   const plain = await screen.findByTestId('settings-screen', {}, T);
-  expect(plain.textContent).toMatch(/Hide amounts/);
-  expect(plain.textContent).toMatch(/Back up/);
-  await user.click(screen.getByTestId('nav-actual-settings'));
-  const page = await screen.findByTestId('actual-screen', {}, T);
-  await waitFor(() => expect(page.textContent).toMatch(/settings/i), T);
+  for (const text of [/This phone/, /Hide amounts/, /Everyone using this budget/, /Early features/, /Back up/, /Encryption/, /About and repair/]) {
+    expect(plain.textContent).toMatch(text);
+  }
+  expect(plain.textContent).not.toMatch(/All of Actual/);
+  expect(within(plain).queryByTestId('hide-fraction')).toBeNull();
+  for (const [hash, id] of [
+    ['#/settings', 'settings-screen'],
+    ['#/settings/general', 'settings-screen'],
+    ['#/settings/advanced', 'about-screen'],
+    ['#/settings/experimental', 'early-features-screen'],
+  ]) {
+    await openApp(hash);
+    await screen.findByTestId(id, {}, T);
+  }
+}, 240000);
+
+test('settings: early features turn on for the budget, and the row counts them', async () => {
+  const { user } = await openApp('#/preferences');
+  await user.click(await screen.findByTestId('nav-early', {}, T));
+  const early = await screen.findByTestId('early-features-screen', {}, T);
+  expect(early.textContent).not.toMatch(/Mobile calculator|Rule action templating|Native app features/);
+  await user.click(within(early).getByTestId('early-sankeyReport'));
+  await waitFor(() => expect(within(early).getByTestId('early-sankeyReport').textContent).toMatch(/On/), T);
+  await openApp('#/preferences');
+  await waitFor(() => expect(screen.getByTestId('nav-early').textContent).toMatch(/1 on/), T);
+  await user.click(screen.getByTestId('nav-early'));
+  await user.click(await screen.findByTestId('early-sankeyReport', {}, T));
+  await waitFor(() => expect(screen.getByTestId('early-sankeyReport').textContent).toMatch(/Off/), T);
+}, 240000);
+
+test('settings: about and repair shows the IDs and asks before it recalculates', async () => {
+  const { user } = await openApp('#/preferences/about');
+  const about = await screen.findByTestId('about-screen', {}, T);
+  expect(within(about).getByTestId('about-version').textContent).toMatch(/Budgetier/);
+  expect(within(about).getByTestId('about-budget-id').textContent).toMatch(/Budget ID/);
+  await user.click(within(about).getByTestId('repair-cache'));
+  const confirm = await screen.findByTestId('repair-confirm', {}, T);
+  await user.click(within(confirm).getByTestId('repair-run'));
+  await waitFor(() => expect(screen.queryByTestId('repair-confirm')).toBeNull(), T);
+  await waitFor(() => expect(document.body.textContent).toMatch(/The budget was recalculated/), T);
 }, 240000);
 
 test('settings: appearance switches this phone to Gumdrop and back', async () => {
@@ -304,10 +339,11 @@ test('settings: format and budget type open the exact setting', async () => {
   await user.click(within(plain).getByTestId('nav-format'));
   const format = await screen.findByTestId('format-screen', {}, T);
   await waitFor(() => expect(format.textContent).toMatch(/Number format/), T);
+  expect(within(format).getByTestId('hide-fraction')).toBeInTheDocument();
   await openApp('#/preferences');
   await user.click(await screen.findByTestId('nav-budget-type', {}, T));
   const type = await screen.findByTestId('budget-type-screen', {}, T);
-  await waitFor(() => expect(type.textContent).toMatch(/Switch to (tracking|envelope) budgeting/), T);
+  await waitFor(() => expect(type.textContent).toMatch(/Switch to (tracking|envelope)/), T);
 }, 240000);
 
 test('the tab bar keeps its tab lit on screens under it', async () => {

@@ -99,6 +99,8 @@ export default defineConfig(async ({ command, mode }) => {
     ]);
     process.env.REACT_APP_BACKEND_WORKER_HASH = hash;
   }
+  // The release workflow sets VERSION (0.1.<run>); Settings › About and repair shows it.
+  process.env.REACT_APP_BUDGETIER_VERSION = process.env.VERSION ?? '';
 
   return {
     base: './',

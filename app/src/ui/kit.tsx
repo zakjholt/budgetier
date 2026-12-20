@@ -10,12 +10,12 @@ import type {
 } from 'react';
 
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
-import { usePrivacyMode } from '@actual-app/web/src/hooks/usePrivacyMode';
 import { useNavigate } from 'react-router';
 
 import { Icon } from './icons';
 import type { IconName } from './icons';
 import { PullIndicator, usePullToRefresh } from './pullToRefresh';
+import { useHideAmounts } from '../screens/settings/hideAmounts';
 
 export function cx(...names: Array<string | false | null | undefined>) {
   return names.filter(Boolean).join(' ');
@@ -236,7 +236,7 @@ export function Money({
   testId?: string;
 }) {
   const format = useFormat();
-  const privacy = usePrivacyMode();
+  const [privacy] = useHideAmounts();
   // `|| 0` turns negative zero (like -spent when nothing is spent) into 0, so it never reads -0.00.
   const text = format(value || 0, sign ? 'financial-with-sign' : 'financial');
   return (

@@ -6,9 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
-import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
+import { useHideAmounts } from '../settings/hideAmounts';
 
 export function BudgetMenuSheet({
   showHidden,
@@ -24,15 +24,14 @@ export function BudgetMenuSheet({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [budgetName] = useMetadataPref('budgetName');
-  const [privacy, setPrivacy] = useSyncedPref('isPrivacyEnabled');
-  const privacyOn = String(privacy) === 'true';
+  const [privacyOn, setPrivacy] = useHideAmounts();
 
   const actions: SheetAction[] = [
     { key: 'group', label: t('Add a category group'), icon: 'plus', onSelect: onAddGroup },
     { key: 'hidden', label: showHidden ? t('Hide hidden categories') : t('Show hidden categories'), icon: showHidden ? 'eyeOff' : 'eye', onSelect: onToggleHidden },
     { key: 'reorder', label: t('Reorder categories'), icon: 'grip', onSelect: () => navigate('/reorder/categories') },
     { key: 'changes', label: t('Recent changes'), icon: 'history', onSelect: () => navigate('/changes') },
-    { key: 'privacy', label: privacyOn ? t('Show amounts') : t('Hide amounts'), icon: privacyOn ? 'eye' : 'eyeOff', onSelect: () => setPrivacy(privacyOn ? 'false' : 'true') },
+    { key: 'privacy', label: privacyOn ? t('Show amounts') : t('Hide amounts'), icon: privacyOn ? 'eye' : 'eyeOff', onSelect: () => setPrivacy(!privacyOn) },
   ];
 
   return <ActionSheet title={budgetName || t('Budget')} actions={actions} onClose={onClose} testId="budget-menu" />;

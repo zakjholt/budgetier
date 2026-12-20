@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import { closeBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
-import { useMultiuserEnabled, useServerURL, useServerVersion } from '@actual-app/web/src/components/ServerContext';
+import { useLoginMethod, useMultiuserEnabled, useServerURL, useServerVersion } from '@actual-app/web/src/components/ServerContext';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { signOut } from '@actual-app/web/src/users/usersSlice';
@@ -37,6 +37,7 @@ export function MoreScreen() {
   const serverURL = useServerURL();
   const serverVersion = useServerVersion();
   const multiuser = useMultiuserEnabled();
+  const loginMethod = useLoginMethod();
   const user = useSelector(state => state.user.data);
   const needs = useNeedsYou();
   const gmail = useDeviceState();
@@ -100,7 +101,7 @@ export function MoreScreen() {
           testId="switch-budget"
         />
         <ListRow icon="history" title={t('Recent changes')} subtitle={t('Bulk changes, what each changed, and undo')} onClick={() => navigate('/changes')} chevron testId="nav-changes" />
-        <ListRow icon="settings" title={t('Settings')} subtitle={t('Looks, number format, budget type and backups')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
+        <ListRow icon="settings" title={t('Settings')} subtitle={t('Looks, app lock, number format, budget type and backups')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
       </Section>
 
       {serverURL && (
@@ -110,6 +111,17 @@ export function MoreScreen() {
             title={serverURL.replace(/^https?:\/\//, '')}
             subtitle={[user?.displayName, serverVersion ? t('Actual server {{version}}', { version: serverVersion }) : null].filter(Boolean).join(' · ') || undefined}
           />
+          <ListRow
+            icon="user"
+            title={t('Sign-in method')}
+            right={<span className="t-dim s-label">{loginMethod === 'openid' ? t('OpenID') : t('Password')}</span>}
+            onClick={() => navigate('/server/sign-in')}
+            chevron
+            testId="nav-sign-in-method"
+          />
+          {cloudFileId && (
+            <ListRow icon="key" title={t('API keys')} subtitle={t('Keys for scripts that use this budget')} onClick={() => navigate('/server/api-keys')} chevron testId="nav-api-keys" />
+          )}
           {multiuser && (
             <>
               <ListRow icon="key" title={t('Who can open this budget')} onClick={() => navigate('/user-access')} chevron testId="nav-user-access" />

@@ -23,13 +23,7 @@ import { MobileTagsPage } from '@actual-app/web/src/components/mobile/tags/Mobil
 import { NotificationsPage } from '@actual-app/web/src/components/news/NotificationsPage';
 import { Reports } from '@actual-app/web/src/components/reports';
 import { useMultiuserEnabled } from '@actual-app/web/src/components/ServerContext';
-import {
-  AdvancedSettings,
-  ExperimentalSettings,
-  GeneralSettings,
-  Settings,
-  SettingsIndex,
-} from '@actual-app/web/src/components/settings';
+import { Settings } from '@actual-app/web/src/components/settings';
 
 export function ActualRoutes({ slot }: { slot: ReactNode }) {
   const multiuserEnabled = useMultiuserEnabled();
@@ -51,16 +45,13 @@ export function ActualRoutes({ slot }: { slot: ReactNode }) {
         <Route path="/bank-sync/account/:accountId/edit" element={<MobileBankSyncAccountEditPage />} />
         <Route path="/enablebanking/auth_callback" element={<EnableBankingCallback />} />
         <Route path="/notifications" element={<NotificationsPage />} />
+        {/* Settings' own pages (index, general, advanced, experimental) go to Budgetier's Settings (Finances.tsx). */}
         <Route path="/settings" element={<Settings />}>
-          <Route index element={<SettingsIndex />} />
-          <Route path="general" element={<GeneralSettings />} />
           <Route path="schedules" element={<MobileSchedulesPage />} />
           <Route path="payees" element={<MobilePayeesPage />} />
           <Route path="tags" element={<MobileTagsPage />} />
           <Route path="rules" element={<MobileRulesPage />} />
           <Route path="bank-sync" element={<MobileBankSyncPage />} />
-          <Route path="advanced" element={<AdvancedSettings />} />
-          <Route path="experimental" element={<ExperimentalSettings />} />
         </Route>
         {multiuserEnabled && (
           <Route

@@ -81,8 +81,9 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Export an account's transactions as CSV, as filtered or searched (`files.test`)
 
 ## Settings and phone
-- [x] Hide amounts, from Settings or the budget menu (one switch for everyone on the budget) (`files.test`)
-- [~] Currency, number and date format, first day of week, language, schedule look-ahead, repair tools: Actual's settings page; number and date format tested (`actual-pages.test`), the rest not tested. Signal's own register shows dates in fixed friendly forms
+- [x] Hide amounts, from Settings or the budget menu, for this phone only (`files.test`)
+- [x] Number and date format and first day of week, in Budgetier's own Settings screen (`actual-pages.test`); budget type with one confirm (`budget.test`); early features (`features.test`); recalculate, repair transactions and reset sync in About and repair, recalculate tested (`features.test`). Signal's own register shows dates in fixed friendly forms
+- [~] Currency (an early feature, shown in Number and date format), sign-in method and API keys (More, Your server): Actual's own controls, not tested. Language is offered only once translations ship with the app; schedule look-ahead is not offered
 - [~] iPhone and Android apps (`mobile/`), adapted from Actual's own: app lock with Face ID or fingerprint, share sheet, open OFX/QIF files, server certificates. GitHub Actions builds a signed Android APK and an unsigned iPhone `.ipa` (for SideStore) on every push; the Android app is in use on a phone. Each native feature is not covered by an automated test
 
 ## Checks before each release

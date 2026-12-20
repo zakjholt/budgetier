@@ -631,6 +631,12 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-appearance-hint { padding: 12px 16px 0; margin: 0; }
 .s-settings-hint { padding: 6px 16px 0; margin: 0; }
 .s-actual-setting { padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 16px; font-family: var(--sans); }
+.s-format-sample { margin: 14px 16px 2px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; background: var(--panel); border: 1px solid var(--rule); border-radius: calc(12px * var(--round)); }
+.s-format-sample .s-money { font-size: 22px; font-weight: 600; }
+.s-budget-type-about { padding: 14px 16px 24px; display: flex; flex-direction: column; gap: 10px; }
+.s-budget-type-about p, .s-confirm-body p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.s-confirm-body { padding: 4px 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+.s-early-intro { padding: 14px 16px 0; margin: 0; }
 /* A count on a More row when something there needs you. */
 .s-count { flex-shrink: 0; padding: 2px 8px; border-radius: calc(10px * var(--round)); background: var(--flare-fill); color: var(--on-flare); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .s-tab-icon { position: relative; display: flex; }
