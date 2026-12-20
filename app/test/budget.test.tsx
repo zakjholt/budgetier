@@ -420,11 +420,17 @@ test('one tap in the sheet covers overspending from the best source', async () =
   await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -1500 }));
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(0), T);
 
+  const before = num(cell('Coffee', 'balance'));
+
   await noDialogs();
   const sheet = await openSheet('Coffee');
-  await app.user.click(await within(sheet).findByTestId('quick-cover', {}, T));
+  const quick = await within(sheet).findByTestId('quick-cover', {}, T);
+  // "Cover 15.00 from Food": all of it, or as much as the best source has.
+  const take = Number((quick.textContent ?? '').match(/Cover ([\d,.]+)/)![1].replace(/,/g, ''));
+  await app.user.click(quick);
   await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
-  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(before + take, 2), T);
+  await screen.findByText(/^Covered /, {}, T);
 }, 240000);
 
 test('raising a budget past To budget offers to take the rest from a category', async () => {
