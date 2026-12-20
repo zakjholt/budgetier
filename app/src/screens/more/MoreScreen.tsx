@@ -64,10 +64,10 @@ export function MoreScreen() {
         />
         <ListRow
           icon="bank"
-          title={t('Bank sync')}
+          title={t('Banks')}
           subtitle={needs.linked === 0 ? t('Link a bank account') : needs.linked === 1 ? t('1 account linked') : t('{{count}} accounts linked', { count: needs.linked })}
           right={needs.banks > 0 ? <Count testId="banks-count">{needs.banks === 1 ? t('1 needs you') : t('{{count}} need you', { count: needs.banks })}</Count> : undefined}
-          onClick={() => navigate('/connections')}
+          onClick={() => navigate('/banks')}
           chevron
           testId="nav-bank"
         />

@@ -886,3 +886,12 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-kind-row + .s-kind-row { border-top: 1px solid var(--rule); }
 .s-kind-row .s-switch { position: relative; flex: none; }
 .s-kind-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Banks (banks/BanksScreen.tsx, banks/LinkBankScreen.tsx) */
+.s-bank-fix { margin: 12px 16px 0; display: flex; flex-direction: column; gap: 10px; }
+.s-bank-fix > .s-btn { align-self: flex-start; }
+.s-bank-match { margin: 12px 16px 0; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); border-radius: calc(12px * var(--round)); }
+.s-bank-match-head { display: flex; justify-content: space-between; gap: 10px; }
+.s-bank-match-head > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.s-bank-match-why { font-size: 12px; color: var(--dim); }
+.s-bank-match-why.t-volt { color: var(--volt); }

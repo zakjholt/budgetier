@@ -26,21 +26,21 @@ export function MiniCard({ label, binding, testId }: { label: string; binding: B
   );
 }
 
-export function BankSyncCard({ account, onSync, onLink }: { account: AccountEntity; onSync: () => void; onLink: () => void }) {
+export function BankSyncCard({ account, onSync, onLink, onFix }: { account: AccountEntity; onSync: () => void; onLink: () => void; onFix: () => void }) {
   const { t } = useTranslation();
   const syncing = useSelector(state => state.account.accountsSyncing.includes(account.id));
   const failed = useSelector(state => !!state.account.failedAccounts[account.id]) || isAccountFailedSync(account);
   if (!account.bank) {
     return (
-      <button type="button" className="s-minicard" onClick={onLink}>
+      <button type="button" className="s-minicard" onClick={onLink} data-testid="bank-link-card">
         <Label>{t('Bank sync')}</Label>
-        <span className="s-minicard-value t-dim">{t('Not linked')}</span>
+        <span className="s-minicard-value t-link">{t('Link to bank')}</span>
       </button>
     );
   }
   const last = account.last_sync ? new Date(Number(account.last_sync)) : null;
   return (
-    <button type="button" className="s-minicard" onClick={onSync} data-testid="bank-sync-card">
+    <button type="button" className="s-minicard" onClick={failed && !syncing ? onFix : onSync} data-testid="bank-sync-card">
       <Label>{t('Bank sync')}</Label>
       <span className={cx('s-minicard-value', syncing ? 't-wire' : failed ? 't-flare' : 't-volt')}>
         {syncing ? t('Syncing…') : failed ? t('Needs attention') : last ? relativeTime(last) : t('Linked')}

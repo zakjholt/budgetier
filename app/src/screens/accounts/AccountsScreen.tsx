@@ -19,7 +19,7 @@ import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
 import { AskButton } from '../../assistant/AskSheet';
 import { Icon } from '../../ui/icons';
-import { Button, Empty, Header, IconButton, Label, Money, Screen, cx, toneFor } from '../../ui/kit';
+import { Banner, Button, Empty, Header, IconButton, Label, Money, Screen, cx, toneFor } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 import { useSyncNow } from '../../ui/useSyncNow';
 
@@ -149,6 +149,7 @@ export function AccountsScreen() {
       )}
     </>
   );
+  const stopped = accounts.filter(a => a.bank != null && !a.closed && isAccountFailedSync(a));
 
   const header = (
     <Header
@@ -188,6 +189,21 @@ export function AccountsScreen() {
         <Label>{t('Net worth')}</Label>
         <Money value={total} tone={toneFor(total, { zero: 'text' })} className="s-big" testId="net-worth" />
       </button>
+      {stopped.length > 0 && (
+        <button
+          type="button"
+          className="s-plain-button"
+          style={{ display: 'block', width: '100%', padding: '0 16px 12px' }}
+          onClick={() => navigate(stopped.length === 1 ? `/banks?account=${stopped[0].id}` : '/banks')}
+          data-testid="banks-stopped"
+        >
+          <Banner tone="flare" icon="alert">
+            {stopped.length === 1
+              ? t('{{name}} stopped syncing. Tap to fix it.', { name: stopped[0].name })
+              : t('{{count}} accounts stopped syncing. Tap to fix them.', { count: stopped.length })}
+          </Banner>
+        </button>
+      )}
       {onBudget.length > 0 && (
         <>
           <SideHeader id="onbudget" label={t('On budget')} binding={bindings.onBudgetAccountBalance()} />

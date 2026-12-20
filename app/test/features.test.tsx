@@ -252,19 +252,41 @@ test('settings: appearance switches this phone to Gumdrop and back', async () =>
   expect(document.documentElement.dataset.mode).toBe('dark');
 }, 240000);
 
-test('more: connections list Gmail, bank sync and the assistant', async () => {
+test('more: connections list Gmail, banks and the assistant', async () => {
   const { user } = await openApp('#/more');
   const more = await screen.findByTestId('more', {}, T);
   for (const id of ['nav-receipts', 'nav-bank', 'nav-assistant']) {
     expect(within(more).getByTestId(id)).toBeInTheDocument();
   }
   await user.click(within(more).getByTestId('nav-bank'));
-  const page = await screen.findByTestId('connections-screen', {}, T);
+  const page = await screen.findByTestId('banks-screen', {}, T);
   expect(page.textContent).not.toMatch(/Gmail/);
-  expect(within(page).getByTestId('nav-bank-sync')).toBeInTheDocument();
+  expect(within(page).getByTestId('bank-link-new')).toBeInTheDocument();
   await openApp('#/more');
   await user.click(await screen.findByTestId('nav-assistant', {}, T));
   await screen.findByTestId('assistant-settings', {}, T);
+}, 240000);
+
+test('banks: one list of accounts, and every door opens the same link screen', async () => {
+  const { user } = await openApp('#/connections');
+  const page = await screen.findByTestId('banks-screen', {}, T);
+  // The demo budget has no linked banks, so its accounts wait under Not linked.
+  const link = await within(page).findByTestId('bank-link-Bank of America', {}, T);
+  await user.click(link);
+  const linkScreen = await screen.findByTestId('link-bank', {}, T);
+  await waitFor(() => expect(window.location.hash).toMatch(/#\/banks\/link\?account=/));
+  // The test server has no bank service set up, so it says so instead of a dead end.
+  await waitFor(() => expect(linkScreen.textContent).toMatch(/none is set up yet/), T);
+
+  // From the register: the bank card offers the link for that account.
+  const id = await idOf('accounts', 'Bank of America');
+  await openApp(`#/accounts/${id}`);
+  await user.click(await screen.findByTestId('bank-link-card', {}, T));
+  await waitFor(() => expect(window.location.hash).toBe(`#/banks/link?account=${id}`));
+
+  // Actual's bank sync page addresses open Banks too.
+  await openApp('#/bank-sync');
+  await screen.findByTestId('banks-screen', {}, T);
 }, 240000);
 
 test('settings: format and budget type open the exact setting', async () => {

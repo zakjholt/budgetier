@@ -395,12 +395,17 @@ export function Register(props: RegisterProps) {
       onSelect: () => void exportTransactions(),
     });
     if (account.bank) {
-      viewActions.push({
-        key: 'sync',
-        label: t('Sync with bank'),
-        icon: 'sync',
-        onSelect: () => syncAndDownload.mutate({ id: account.id }),
-      });
+      viewActions.push(
+        {
+          key: 'sync',
+          label: t('Sync with bank'),
+          icon: 'sync',
+          onSelect: () => syncAndDownload.mutate({ id: account.id }),
+        },
+        { key: 'bank', label: t('Bank link'), icon: 'bank', onSelect: () => navigate(`/banks?account=${account.id}`) },
+      );
+    } else if (!account.closed) {
+      viewActions.push({ key: 'link', label: t('Link to my bank'), icon: 'link', onSelect: () => navigate(`/banks/link?account=${account.id}`) });
     }
   }
   viewActions.push({
@@ -458,7 +463,14 @@ export function Register(props: RegisterProps) {
         <div className="s-minicards">
           {cleared && <MiniCard label={t('Cleared')} binding={cleared} testId="cleared-balance" />}
           {uncleared && <MiniCard label={t('Uncleared')} binding={uncleared} testId="uncleared-balance" />}
-          {account && <BankSyncCard account={account} onSync={() => syncAndDownload.mutate({ id: account.id })} onLink={openAccountMenu} />}
+          {account && (
+            <BankSyncCard
+              account={account}
+              onSync={() => syncAndDownload.mutate({ id: account.id })}
+              onLink={() => navigate(`/banks/link?account=${account.id}`)}
+              onFix={() => navigate(`/banks?account=${account.id}`)}
+            />
+          )}
         </div>
       )}
 

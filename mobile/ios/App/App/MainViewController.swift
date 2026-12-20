@@ -1,5 +1,6 @@
 import Capacitor
 import CryptoKit
+import SafariServices
 import Security
 import UIKit
 import Vision
@@ -13,6 +14,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ServerCertificatePlugin())
         bridge?.registerPluginInstance(SecretStorePlugin())
         bridge?.registerPluginInstance(TextReaderPlugin())
+        bridge?.registerPluginInstance(BankBrowserPlugin())
     }
 
 }
@@ -269,5 +271,57 @@ class TextReaderPlugin: CAPPlugin, CAPBridgedPlugin {
     // nothing to tidy up.
     @objc func cleanup(_ call: CAPPluginCall) {
         call.resolve()
+    }
+}
+
+// Web pages the app sends people to (a bank's sign-in, SimpleFIN Bridge) open
+// in Safari's view over the app, which keeps Safari's saved passwords. A bank
+// sign-in ends on the sync server's page that opens actualbudget://localhost;
+// the app then calls close() to take the page down.
+@objc(BankBrowserPlugin)
+class BankBrowserPlugin: CAPPlugin, CAPBridgedPlugin, SFSafariViewControllerDelegate {
+
+    let identifier = "BankBrowserPlugin"
+    let jsName = "BankBrowser"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var safari: SFSafariViewController?
+
+    @objc func open(_ call: CAPPluginCall) {
+        guard let text = call.getString("url"), let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+            call.reject("Only web addresses can be opened.")
+            return
+        }
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else {
+                call.reject("The app isn't ready to show a page.")
+                return
+            }
+            self.safari?.dismiss(animated: false)
+            let page = SFSafariViewController(url: url)
+            page.delegate = self
+            page.dismissButtonStyle = .done
+            self.safari = page
+            presenter.present(page, animated: true)
+            call.resolve()
+        }
+    }
+
+    @objc func close(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.safari?.dismiss(animated: true)
+            self.safari = nil
+            call.resolve()
+        }
+    }
+
+    // Done tapped: the app stayed in front the whole time, so tell it the page closed.
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        safari = nil
+        notifyListeners("browserFinished", data: [:])
     }
 }

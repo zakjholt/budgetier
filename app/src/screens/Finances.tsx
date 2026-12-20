@@ -31,7 +31,6 @@ import { ChangeEntryScreen, RecentChangesScreen } from './changes/RecentChangesS
 import { ChangesProvider } from '../changes/ChangesProvider';
 import { WidgetBridge, widgetsSupported } from '../views/widgets';
 import { BillsScreen } from './bills/BillsScreen';
-import { ConnectionsScreen } from './connections/ConnectionsScreen';
 import { RulesScreen } from './rules/RulesScreen';
 import { AppearanceScreen } from './settings/AppearanceScreen';
 import { AssistantSettingsScreen } from './settings/AssistantSettingsScreen';
@@ -56,6 +55,8 @@ import { EdgeSwipeBack } from '../ui/EdgeSwipeBack';
 
 import { CoverScreen } from './budget/CoverScreen';
 import { AssignScreen } from './budget/AssignScreen';
+import { BanksScreen } from '../banks/BanksScreen';
+import { LinkBankScreen } from '../banks/LinkBankScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { useNeedsYou } from './more/needsYou';
 import { ReportCategoriesScreen } from './reports/ReportCategoriesScreen';
@@ -83,7 +84,7 @@ const tabs: Array<{ to: string; label: string; icon: IconName; match: RegExp }> 
     to: '/more',
     label: 'More',
     icon: 'more',
-    match: /^\/(more|bills|schedules|rules|payees|tags|connections|receipts|email|bank-sync|changes|preferences|settings|notifications|user-)/,
+    match: /^\/(more|bills|schedules|rules|payees|tags|connections|banks|receipts|email|bank-sync|changes|preferences|settings|notifications|user-)/,
   },
 ];
 
@@ -239,7 +240,12 @@ export function Finances() {
             <Route path="/schedules" element={<Guard><BillsScreen /></Guard>} />
             <Route path="/rules" element={<Guard><RulesScreen /></Guard>} />
             <Route path="/settings/rules" element={<Guard><RulesScreen /></Guard>} />
-            <Route path="/connections" element={<Guard><ConnectionsScreen /></Guard>} />
+            <Route path="/banks" element={<Guard><BanksScreen /></Guard>} />
+            <Route path="/banks/link" element={<Guard><LinkBankScreen /></Guard>} />
+            {/* Older addresses for bank sync, Actual's list included, now open Banks. */}
+            <Route path="/connections" element={<Navigate to="/banks" replace />} />
+            <Route path="/bank-sync" element={<Navigate to="/banks" replace />} />
+            <Route path="/settings/bank-sync" element={<Navigate to="/banks" replace />} />
             <Route path="/home-values" element={<Guard><HomeValuesScreen /></Guard>} />
             <Route path="/home-values/new" element={<Guard><HomeScreen /></Guard>} />
             <Route path="/home-values/:accountId" element={<Guard><HomeScreen /></Guard>} />
