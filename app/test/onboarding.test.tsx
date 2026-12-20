@@ -66,10 +66,21 @@ const moreFor = (id: string) => within(screen.getByTestId(`file-${id}`)).getByRo
 
 test('create a budget, close it, duplicate it and delete the copy', async () => {
   const { user } = app;
-  await user.click(screen.getByRole('button', { name: 'Create a budget' }));
-  await screen.findByTestId('budget-screen', {}, { timeout: 60000 });
-  const id = (app.signal.store.getState() as { prefs: { local: { id: string } } }).prefs.local.id;
+  // A phone set to British English: the new budget writes dates day first and starts weeks on Monday.
+  const languages = Object.getOwnPropertyDescriptor(Navigator.prototype, 'languages');
+  Object.defineProperty(navigator, 'languages', { value: ['en-GB'], configurable: true });
+  try {
+    await user.click(screen.getByRole('button', { name: 'Create a budget' }));
+    await screen.findByTestId('budget-screen', {}, { timeout: 60000 });
+  } finally {
+    delete (navigator as unknown as Record<string, unknown>).languages;
+    if (languages) Object.defineProperty(Navigator.prototype, 'languages', languages);
+  }
+  const state = () => app.signal.store.getState() as { prefs: { local: { id: string }; synced: Record<string, string> } };
+  const id = state().prefs.local.id;
   expect(id).toBeTruthy();
+  await waitFor(() => expect(state().prefs.synced).toMatchObject({ dateFormat: 'dd/MM/yyyy', firstDayOfWeekIdx: '1' }), T);
+  expect(state().prefs.synced.numberFormat ?? 'comma-dot').toBe('comma-dot');
 
   // Close it from More.
   window.location.hash = '#/more';

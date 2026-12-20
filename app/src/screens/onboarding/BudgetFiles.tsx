@@ -13,6 +13,7 @@ import {
 } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
 import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
+import { saveSyncedPrefs } from '@actual-app/web/src/prefs/prefsSlice';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
 
@@ -20,6 +21,7 @@ import { Icon } from '../../ui/icons';
 import { Button, Empty, IconButton, Label, Loading } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 
+import { phoneLocale, regionPrefs } from './regionFormat';
 import { Brand, ServerSetup } from './ServerSetup';
 
 function describe(file: File, t: (s: string) => string) {
@@ -99,6 +101,16 @@ export function BudgetFiles({
   // to be empty: with a server, after the server's own list has come back,
   // so a budget that is already there never gets a second one beside it.
   const listKnown = !serverURL || remoteFiles != null;
+  // A new budget writes amounts and dates the way this phone's region does.
+  const startInRegion = async () => {
+    const prefs = regionPrefs(phoneLocale());
+    if (!Object.keys(prefs).length) return;
+    try {
+      await dispatch(saveSyncedPrefs({ prefs }));
+    } catch {
+      // The budget still works in Actual's default format, changeable in Settings.
+    }
+  };
   const autoCreated = useRef(false);
   const [autoMaking, setAutoMaking] = useState(false);
   useEffect(() => {
@@ -118,6 +130,7 @@ export function BudgetFiles({
       setAutoMaking(true);
       try {
         await dispatch(createBudget({}));
+        await startInRegion();
       } finally {
         setAutoMaking(false);
       }
@@ -147,8 +160,12 @@ export function BudgetFiles({
 
   async function onCreate() {
     setCreating(true);
-    await dispatch(createBudget({}));
-    setCreating(false);
+    try {
+      await dispatch(createBudget({}));
+      await startInRegion();
+    } finally {
+      setCreating(false);
+    }
   }
 
   function onMenu(file: File) {
