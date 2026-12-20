@@ -12,6 +12,7 @@ import { Button, Chip, IconButton, Spinner } from '../ui/kit';
 import { stepList } from './agent';
 import { useAssistant } from './AssistantProvider';
 import { Markdown } from './Markdown';
+import { ensureModel } from './models';
 import { isConnected, subscribeConnection } from './openrouter';
 import { useAssistantSettings } from './settings';
 import { skillHints, skillsFor, type Skill, type SkillHints } from './skills';
@@ -123,6 +124,21 @@ export function AskSheet() {
   const hints = useSkillHints(assistant?.screen ?? { kind: 'general' }, assistant?.budgetType ?? 'envelope', !!assistant?.open && connected === true);
   const [text, setText] = useState('');
   const end = useRef<HTMLDivElement>(null);
+  // Connected with no model yet: start with the recommended one. Only when
+  // that fails does the sheet ask the person to pick.
+  const [choosing, setChoosing] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const needsModel = !!assistant?.open && connected === true && !settings.model;
+  useEffect(() => {
+    if (!needsModel) return;
+    let cancelled = false;
+    setChoosing('busy');
+    ensureModel()
+      .then(model => !cancelled && setChoosing(model ? 'idle' : 'failed'))
+      .catch(() => !cancelled && setChoosing('failed'));
+    return () => {
+      cancelled = true;
+    };
+  }, [needsModel]);
 
   const itemCount = assistant?.items.length ?? 0;
   useEffect(() => {
@@ -161,6 +177,10 @@ export function AskSheet() {
             <Button variant="primary" onClick={() => goTo('/preferences/assistant')} data-testid="ask-connect">
               {t('Set up the assistant')}
             </Button>
+          </div>
+        ) : connected && !settings.model && choosing !== 'failed' ? (
+          <div className="s-ask-empty" data-testid="ask-choosing-model">
+            <Spinner />
           </div>
         ) : connected && !settings.model ? (
           <div className="s-ask-empty">

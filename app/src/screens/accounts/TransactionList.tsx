@@ -36,6 +36,16 @@ export function LoadMore({ hasMore, loading, onMore }: { hasMore: boolean; loadi
 // ---------------------------------------------------------------------------
 // Rows
 
+/**
+ * What a day's rows add up to, counting each split once: search lists a split
+ * and its lines as separate rows, so a line whose split is also listed is
+ * skipped.
+ */
+export function dayTotal(rows: readonly Pick<TransactionEntity, 'id' | 'amount' | 'is_child' | 'parent_id'>[]): number {
+  const ids = new Set(rows.map(tx => tx.id));
+  return rows.reduce((sum, tx) => (tx.is_child && tx.parent_id && ids.has(tx.parent_id) ? sum : sum + (tx.amount ?? 0)), 0);
+}
+
 export function TxList({
   transactions,
   balances,
@@ -67,7 +77,6 @@ export function TxList({
     if (last && last.date === tx.date && last.preview === preview) last.rows.push(tx);
     else sections.push({ date: tx.date, preview, rows: [tx] });
   }
-  const dayTotal = (rows: TransactionEntity[]) => rows.reduce((sum, tx) => sum + (tx.amount ?? 0), 0);
 
   return (
     <div role="list" aria-label="Transactions">

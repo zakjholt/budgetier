@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
+import type { CategoryEntity } from '@actual-app/core/types/models';
+
+import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
 
@@ -12,6 +15,8 @@ import { Button, cx, Empty, Header, Screen } from '../ui/kit';
 
 import { useAssistant } from './AssistantProvider';
 import { ApplyError } from './apply';
+import { combinedDetails } from './combined';
+import { monthValues, type MonthValues } from './tools';
 
 export function ReviewScreen() {
   const { t } = useTranslation();
@@ -41,6 +46,26 @@ export function ReviewScreen() {
     });
 
   const selected = proposals.filter(p => chosen.has(p.id)).map(p => p.id);
+
+  // Budget changes preview what they do together, not each one alone.
+  const budgetType = assistant?.budgetType ?? 'envelope';
+  const months = [...new Set(proposals.flatMap(p => (p.kind === 'set-budget' || p.kind === 'move' ? [p.month] : [])))].sort().join(',');
+  const [values, setValues] = useState<Map<string, MonthValues>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    const list = months ? months.split(',') : [];
+    void Promise.all(list.map(async m => [m, await monthValues(budgetType, m)] as const))
+      .then(entries => !cancelled && setValues(new Map(entries)))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [months, budgetType, ids]);
+  const { data: { list: categories } = { list: [] } } = useCategories();
+  const details = useMemo(() => {
+    const names = new Map<string, string>(categories.map((c: CategoryEntity) => [c.id, c.name] as const));
+    return combinedDetails(proposals, chosen, values, budgetType, id => (id === 'to-budget' ? t('To budget') : (names.get(id) ?? '')));
+  }, [proposals, chosen, values, budgetType, categories, t]);
 
   const onApply = async () => {
     if (!assistant || !selected.length) return;
@@ -90,7 +115,9 @@ export function ReviewScreen() {
                 <span className={cx('s-review-box', on && 's-review-box-on')}>{on && <Icon name="check" size={14} />}</span>
                 <span className="s-review-body">
                   <span className="s-review-title">{p.title}</span>
-                  <span className="s-review-detail">{p.detail}</span>
+                  <span className="s-review-detail" data-testid="review-detail">
+                    {details.get(p.id) ?? p.detail}
+                  </span>
                   {p.reason && <span className="s-hint">{p.reason}</span>}
                 </span>
               </button>

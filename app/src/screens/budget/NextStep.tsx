@@ -100,7 +100,12 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   const toBudget = budgetType === 'envelope' ? envToBudget : 0;
   const budgeted = budgetType === 'envelope' ? envBudgeted : trkBudgeted;
 
-  const query = useMemo(() => uncategorizedTransactions().select('*'), []);
+  // Charges up to the end of this month: a past month doesn't count charges
+  // that came in after it.
+  const query = useMemo(
+    () => uncategorizedTransactions().filter({ date: { $lte: monthUtils.lastDayOfMonth(month) } }).select('*'),
+    [month],
+  );
   const { transactions: uncategorized, isPending } = useTransactions({ query, options: { pageSize: 1000 } });
   const { categories: overspent } = useOverspentCategories({ month });
 
@@ -125,6 +130,28 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
     type === 'copy-last'
       ? preview(type, undefined, t("Copy last month's budget into {{month}}?", { month: name }), t("Copy last month's budget · {{month}}", { month: name }), message)
       : preview(type, undefined, t('Fill {{month}} from your goals?', { month: name }), t('Fill from goals · {{month}}', { month: name }), message);
+
+  const coverOverspent = () =>
+    budgetType === 'envelope'
+      ? navigate('/budget/cover', { state: { month, ids: overspent.map(c => c.id) } satisfies CoverState })
+      : dispatch(
+          pushModal({
+            modal: {
+              name: 'category-autocomplete',
+              options: {
+                title: t('Overspent categories'),
+                month,
+                categoryGroups: menus.groups
+                  .filter(g => overspent.some(c => c.group === g.id))
+                  .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
+                showHiddenCategories: true,
+                onSelect: null,
+                clearOnSelect: true,
+                closeOnSelect: false,
+              },
+            },
+          } as never),
+        );
 
   let card: ReactNode;
   if (step === 'overbudgeted') {
@@ -182,19 +209,29 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
         kicker={t('Sort new charges')}
         onTools={openTools}
         actions={
-          <Button
-            variant="primary"
-            block
-            onClick={() => {
-              // Go straight into the first one; Save moves on to the next.
-              const ids = [...new Set(uncategorized.map(tx => tx.parent_id ?? tx.id))];
-              if (ids.length) navigate(`/transactions/${ids[0]}`, { state: { queue: { ids } } });
-              else navigate('/categories/uncategorized');
-            }}
-            data-testid="categorize"
-          >
-            {t('Categorize')}
-          </Button>
+          <>
+            <Button
+              variant="primary"
+              block
+              onClick={() => {
+                // Go straight into the first one; Save moves on to the next.
+                const ids = [...new Set(uncategorized.map(tx => tx.parent_id ?? tx.id))];
+                if (ids.length) navigate(`/transactions/${ids[0]}`, { state: { queue: { ids } } });
+                else navigate('/categories/uncategorized');
+              }}
+              data-testid="categorize"
+            >
+              {t('Categorize')}
+            </Button>
+            {/* Sorting first is best, but not required: what went over can be covered now. */}
+            {budgetType === 'envelope' && overspent.length > 0 && (
+              <Button variant="ghost" block onClick={coverOverspent} data-testid="next-cover-also">
+                {overspent.length === 1
+                  ? t('Cover {{name}}, which went over', { name: overspent[0].name })
+                  : t('Cover {{count}} categories that went over', { count: overspent.length })}
+              </Button>
+            )}
+          </>
         }
       >
         {t('{{count}} transactions need a category', { count: uncategorized.length })} ({money(total)}).{' '}
@@ -217,28 +254,7 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
             variant="primary"
             block
             data-testid="next-cover"
-            onClick={() =>
-              budgetType === 'envelope'
-                ? navigate('/budget/cover', { state: { month, ids: overspent.map(c => c.id) } satisfies CoverState })
-                : dispatch(
-                    pushModal({
-                      modal: {
-                        name: 'category-autocomplete',
-                        options: {
-                          title: t('Overspent categories'),
-                          month,
-                          categoryGroups: menus.groups
-                            .filter(g => overspent.some(c => c.group === g.id))
-                            .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
-                          showHiddenCategories: true,
-                          onSelect: null,
-                          clearOnSelect: true,
-                          closeOnSelect: false,
-                        },
-                      },
-                    } as never),
-                  )
-            }
+            onClick={coverOverspent}
           >
             {budgetType === 'envelope' ? t('Cover') : t('View them')}
           </Button>

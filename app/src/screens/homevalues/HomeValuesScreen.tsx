@@ -11,7 +11,7 @@ import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
-import { checkHome, FREE_CHECKS, needsYou, type Home } from '../../homevalues/homes';
+import { checkHome, FREE_CHECKS, isStale, needsYou, type Home } from '../../homevalues/homes';
 import {
   forgetKey,
   isConnected,
@@ -60,7 +60,9 @@ function HomeRow({ id, name, home, onClick }: { id: string; name: string; home: 
     ? t('A big change is waiting for your OK')
     : home.error
       ? t('The last check didn’t work')
-      : needsYou(home)
+      : isStale(home)
+        ? t('Not checked since {{date}}', { date: shortDate(home.checkedAt ?? home.addedAt) })
+        : needsYou(home)
         ? t('Time to update the value')
         : home.source === 'manual'
           ? home.updatedAt

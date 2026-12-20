@@ -11,8 +11,34 @@ import type { Mode, ModePref, ThemeId } from './themes';
 export type Appearance = { theme: ThemeId; mode: ModePref };
 
 const KEY = 'budgetier.appearance';
-// Before themes existed the app was Signal in dark, so that stays the default.
-export const defaultAppearance: Appearance = { theme: 'signal', mode: 'dark' };
+// A new install follows the phone's light or dark setting.
+export const defaultAppearance: Appearance = { theme: 'signal', mode: 'system' };
+// Before themes existed the app was Signal in dark, so people who used it then
+// keep that look until they pick another.
+export const legacyAppearance: Appearance = { theme: 'signal', mode: 'dark' };
+
+/**
+ * Saves the starting look the first time this version runs. Someone who used
+ * the app before (anything else of the app's in storage) keeps Signal dark;
+ * a new install matches the phone. Saving it means the choice holds once the
+ * app has stored other things.
+ */
+export function settleFirstAppearance(storage: Pick<Storage, 'getItem' | 'setItem' | 'length' | 'key'> = localStorage) {
+  try {
+    if (storage.getItem(KEY) != null) return;
+    let usedBefore = false;
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key && key !== KEY && (key.startsWith('budgetier.') || key.startsWith('actual:'))) {
+        usedBefore = true;
+        break;
+      }
+    }
+    storage.setItem(KEY, JSON.stringify(usedBefore ? legacyAppearance : defaultAppearance));
+  } catch {
+    // No storage: the default applies each time.
+  }
+}
 
 export function readAppearance(): Appearance {
   try {
@@ -35,7 +61,7 @@ export function resolveMode(pref: ModePref): Mode {
 
 export type ResolvedAppearance = { theme: ThemeId; mode: Mode; pref: ModePref };
 
-let current: ResolvedAppearance = { ...defaultAppearance, pref: defaultAppearance.mode, mode: 'dark' };
+let current: ResolvedAppearance = { ...defaultAppearance, pref: defaultAppearance.mode, mode: resolveMode(defaultAppearance.mode) };
 const listeners = new Set<() => void>();
 
 function apply(next: Appearance) {
@@ -63,6 +89,7 @@ function apply(next: Appearance) {
 let started = false;
 // Called once before the first render so the app never flashes the wrong look.
 export function startAppearance() {
+  settleFirstAppearance();
   apply(readAppearance());
   if (started) return;
   started = true;

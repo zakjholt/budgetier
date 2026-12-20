@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router';
 import { Capacitor } from '@capacitor/core';
 
 import { lastRequest } from '../../assistant/agent';
-import { formatQuestionCost, loadCatalog, type CatalogModel } from '../../assistant/models';
+import { ensureModel, formatQuestionCost, loadCatalog, type CatalogModel } from '../../assistant/models';
 import {
   finishSignIn,
   forgetKey,
@@ -67,6 +67,8 @@ export function AssistantSettingsScreen() {
         setInfo(i);
         setModels(catalog.models);
         setModelError(null);
+        // Start with the recommended model, so picking one is optional.
+        await ensureModel(catalog.models);
       } catch (e) {
         if (!cancelled) setModelError(e instanceof Error ? e.message : String(e));
       }

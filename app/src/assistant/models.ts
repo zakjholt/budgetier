@@ -7,6 +7,7 @@
 // makers only, the newest general model of each maker in three price bands,
 // and only models whose providers keep no data when that setting is on.
 import { errorMessage, openRouter } from './openrouter';
+import { getSettings, updateSettings } from './settings';
 
 /** A typical question: a few steps, each sending the instructions, the tools and what was found so far. */
 export const TYPICAL_QUESTION = { promptTokens: 24_000, completionTokens: 1_600 };
@@ -158,4 +159,37 @@ export async function loadCatalog(): Promise<Catalog> {
 export function formatQuestionCost(dollars: number) {
   if (dollars < 0.01) return `${(dollars * 100).toFixed(dollars < 0.001 ? 2 : 1)}¢`;
   return `$${dollars.toFixed(2)}`;
+}
+
+/**
+ * The model the assistant starts with, so picking one is optional: the
+ * newest recommended model in the lowest price band that has one, keeping no
+ * data when `needZdr`. Null when nothing fits.
+ */
+export function defaultModel(catalog: CatalogModel[], needZdr: boolean): CatalogModel | null {
+  return recommend(catalog, needZdr)[0] ?? null;
+}
+
+let choosing: Promise<string | null> | null = null;
+
+/**
+ * Sets the recommended model when none is picked yet, and returns the model
+ * in use. Pass a catalog already loaded to skip loading it again.
+ */
+export function ensureModel(catalog?: CatalogModel[]): Promise<string | null> {
+  const current = getSettings();
+  if (current.model) return Promise.resolve(current.model);
+  if (!choosing) {
+    choosing = (async () => {
+      const models = catalog ?? (await loadCatalog()).models;
+      const settings = getSettings();
+      if (settings.model) return settings.model;
+      const pick = defaultModel(models, settings.zdr);
+      if (pick) updateSettings({ model: pick.id });
+      return pick?.id ?? null;
+    })().finally(() => {
+      choosing = null;
+    });
+  }
+  return choosing;
 }

@@ -196,11 +196,24 @@ export function isDue(home: Home, now = Date.now()) {
   return now - home.checkedAt >= EVERY_DAYS[home.every] * DAY;
 }
 
-/** Whether this home is waiting on you: a big change, a failed check, or a value to enter by hand. */
+/** Days past due before a RentCast home that nobody checked counts as stale. */
+export const STALE_GRACE_DAYS = 14;
+
+/**
+ * Whether a RentCast home has gone unchecked well past when it was due. Checks
+ * only run on a device with the RentCast key, so with no such device (after
+ * Disconnect, or a key on a phone that isn't opened) the value would just age.
+ */
+export function isStale(home: Home, now = Date.now()) {
+  if (home.source !== 'rentcast' || home.every === 'never' || home.pending) return false;
+  return now - (home.checkedAt ?? home.addedAt) >= (EVERY_DAYS[home.every] + STALE_GRACE_DAYS) * DAY;
+}
+
+/** Whether this home is waiting on you: a big change, a failed check, a check long overdue, or a value to enter by hand. */
 export function needsYou(home: Home, now = Date.now()) {
   if (home.pending || home.error) return true;
   if (home.source === 'manual') return now - (home.updatedAt ?? home.addedAt) >= MANUAL_DAYS * DAY;
-  return false;
+  return isStale(home, now);
 }
 
 const valuation = (e: Estimate, at = Date.now()): Valuation => ({ price: e.price, low: e.low, high: e.high, at });

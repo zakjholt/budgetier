@@ -1,6 +1,7 @@
 // Saved views on the Budget screen: a row of chips under the month, a panel
 // with just a view's categories, and the sheet that makes or edits a view.
 import { useMemo, useRef, useState } from 'react';
+import { GridList } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -10,11 +11,12 @@ import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 
 import { Icon } from '../ui/icons';
 import { Button, Empty, Field, Input, Label, Money, Segmented, cx, toneFor } from '../ui/kit';
+import { ReorderRow, beforeId, useListDnd } from '../ui/Reorderable';
 import { Sheet } from '../ui/Sheet';
 import type { BudgetType } from '../screens/budget/useBudgetMenus';
 
 import { useCategoryNumbers } from './useViews';
-import { daysLeft, liveCategories, newViewId, perDay, usedPercent, viewTotals } from './views';
+import { daysLeft, liveCategories, moveBefore, newViewId, perDay, usedPercent, viewTotals } from './views';
 import type { BudgetView, CategoryNumbers, ViewShow } from './views';
 import { pinViewWidget, widgetsSupported } from './widgets';
 
@@ -262,9 +264,17 @@ export function ViewEditor({
       ),
     }))
     .filter(g => g.categories.length > 0);
-  // Keep the budget's order so a view reads like the budget it came from.
+  // A view keeps its own order: the order categories were picked in, changed
+  // by dragging in the Order list. The budget's order isn't touched.
   const order = shownGroups.flatMap(g => g.categories.map(c => c.id));
   const kept = picked.filter(id => order.includes(id));
+  const byId = new Map(shownGroups.flatMap(g => g.categories).map(c => [c.id, c]));
+  const keptCategories = kept.map(id => byId.get(id)!).filter(Boolean);
+  const { dragAndDropHooks } = useListDnd({
+    type: 'application/x-signal-view-category',
+    getId: key => (kept.includes(key) ? key : undefined),
+    onMove: (id, target) => setPicked(p => moveBefore(p.filter(x => order.includes(x)), id, beforeId(keptCategories, target))),
+  });
   const trimmed = name.trim();
   const valid = trimmed.length > 0 && kept.length > 0;
 
@@ -287,8 +297,7 @@ export function ViewEditor({
       }
       return;
     }
-    const categories = order.filter(id => kept.includes(id));
-    onSave({ id: view?.id ?? newViewId(), name: trimmed, categories, show });
+    onSave({ id: view?.id ?? newViewId(), name: trimmed, categories: kept, show });
   };
 
   return (
@@ -352,6 +361,23 @@ export function ViewEditor({
             </div>
           ))}
         </div>
+        {keptCategories.length > 1 && (
+          <>
+            <Label>{t('Order')}</Label>
+            <span className="t-dim">{t('Press and hold a category to move it. Only this view changes.')}</span>
+            <GridList
+              aria-label={t('Order of this view')}
+              items={keptCategories}
+              dragAndDropHooks={dragAndDropHooks}
+              className="s-reorder-list"
+              data-testid="view-order"
+            >
+              {(category: CategoryEntity) => (
+                <ReorderRow id={category.id} name={category.name} testId={`view-order-${category.name}`} />
+              )}
+            </GridList>
+          </>
+        )}
         {view &&
           (confirmDelete ? (
             <Button variant="danger" block icon="trash" onClick={() => onDelete(view.id)} data-testid="view-delete-confirm">

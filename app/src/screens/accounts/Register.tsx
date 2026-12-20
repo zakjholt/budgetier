@@ -38,6 +38,7 @@ import { Icon } from '../../ui/icons';
 import { Banner, Button, Chip, Empty, Header, IconButton, Label, Loading, Money, Screen } from '../../ui/kit';
 import { ActionSheet, type SheetAction } from '../../ui/Sheet';
 import { useSyncNow } from '../../ui/useSyncNow';
+import { ReconcileSheet } from './ReconcileSheet';
 import { LoadMore, TxList } from './TransactionList';
 import { useWaitingForAccount } from '../../receipts/useOpenReceipts';
 import { type Binding, useNumber, MiniCard, BankSyncCard, ReconcileBar } from './RegisterCards';
@@ -274,29 +275,26 @@ export function Register(props: RegisterProps) {
   const [, setShowBalancesPref] = useSyncedPref(`show-balances-${account?.id ?? 'none'}`);
   const [hideReconciledPref, setHideReconciledPref] = useSyncedPref(`hide-reconciled-${account?.id ?? 'none'}`);
 
+  // Budgetier's own sheet, which starts empty so the balance comes from the bank.
+  const [reconcileOpen, setReconcileOpen] = useState(false);
   const startReconcile = useCallback(() => {
     if (!account) return;
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'account-reconcile',
-          options: {
-            accountId: account.id,
-            onReconcile: (amount: number) => {
-              setSearchParams(
-                prev => {
-                  prev.set('reconcile', String(amount));
-                  return prev;
-                },
-                { replace: true },
-              );
-              dispatch(collapseModals({ rootModalName: 'account-menu' }));
-            },
-          },
+    dispatch(collapseModals({ rootModalName: 'account-menu' }));
+    setReconcileOpen(true);
+  }, [account, dispatch]);
+  const beginReconcile = useCallback(
+    (amount: number) => {
+      setReconcileOpen(false);
+      setSearchParams(
+        prev => {
+          prev.set('reconcile', String(amount));
+          return prev;
         },
-      }),
-    );
-  }, [account, dispatch, setSearchParams]);
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
 
   const exitReconcile = useCallback(() => {
     setSearchParams(
@@ -490,6 +488,9 @@ export function Register(props: RegisterProps) {
         />
       )}
 
+      {reconcileOpen && account && (
+        <ReconcileSheet account={account} onReconcile={beginReconcile} onClose={() => setReconcileOpen(false)} />
+      )}
       {searchOpen && (
         <label className="s-search">
           <Icon name="search" size={16} />

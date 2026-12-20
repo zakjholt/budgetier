@@ -5,7 +5,7 @@
 // The data handling mirrors Actual's own mobile editor: transactions are
 // kept as a flat list (parent then split children), changed with the shared
 // helpers from loot-core, and saved with one transactions-batch-update.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { send } from '@actual-app/core/platform/client/connection';
@@ -46,6 +46,7 @@ import { useShowError } from '../../ui/errors';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
+import { ActionSheet } from '../../ui/Sheet';
 import { CategoryPicker } from './CategoryPicker';
 import { addCategoryRule, justCategorized, payeeHasCategoryRule, type Learned } from './offerRule';
 import { RepeatSheet } from './RepeatSheet';
@@ -127,6 +128,16 @@ function Editor({
   const { transactions, setTransactions, fetched, setFetched, ruleApplied, onUpdate } = useTransactionEdits();
   const [saving, setSaving] = useState(false);
   const [repeating, setRepeating] = useState(false);
+  // Closing with unsaved changes asks first, so edits aren't lost by a stray tap.
+  const start = useRef<string | null>(null);
+  useEffect(() => {
+    if (start.current === null && transactions.length) start.current = JSON.stringify(transactions);
+  }, [transactions]);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const close = () => {
+    if (start.current !== null && JSON.stringify(transactions) !== start.current) setConfirmClose(true);
+    else navigate(-1);
+  };
 
   const byIdOrName = <T extends { id: string; name: string }>(items: T[], value: string | null) =>
     value ? (items.find(i => i.id === value) ?? items.find(i => i.name === value))?.id : undefined;
@@ -149,7 +160,8 @@ function Editor({
       setTransactions([
         {
           id: 'temp',
-          date: !isNaN(Date.parse(dateParam)) ? dateParam : (lastTransaction?.date ?? monthUtils.currentDay()),
+          // A new charge is dated today unless the link says otherwise.
+          date: !isNaN(Date.parse(dateParam)) ? dateParam : monthUtils.currentDay(),
           payee: byIdOrName(payees, searchParams.get('payee')),
           account:
             byIdOrName(accounts.filter(a => !a.closed), searchParams.get('account')) ??
@@ -434,7 +446,7 @@ function Editor({
         <Header
           left={
             <>
-              <IconButton icon="x" label={t('Close')} onClick={() => navigate(-1)} />
+              <IconButton icon="x" label={t('Close')} onClick={close} />
               {!isAdding && <AskButton screen={{ kind: 'transaction', transactionId: parent.id, label: payeeName || t('This transaction') }} />}
             </>
           }
@@ -603,6 +615,26 @@ function Editor({
           onDelete={isAdding ? undefined : () => void remove(parent.id)}
         />
       </div>
+      {confirmClose && (
+        <ActionSheet
+          title={isAdding ? t('Discard this transaction?') : t('Discard your changes?')}
+          testId="discard-changes"
+          onClose={() => setConfirmClose(false)}
+          actions={[
+            { key: 'keep', label: t('Keep editing'), icon: 'edit', onSelect: () => setConfirmClose(false) },
+            {
+              key: 'discard',
+              label: isAdding ? t('Discard it') : t('Discard changes'),
+              icon: 'trash',
+              danger: true,
+              onSelect: () => {
+                setConfirmClose(false);
+                navigate(-1);
+              },
+            },
+          ]}
+        />
+      )}
       {repeating && <RepeatSheet transaction={parent} payeeName={payeeName} onClose={() => setRepeating(false)} />}
       {picking && (
         <CategoryPicker

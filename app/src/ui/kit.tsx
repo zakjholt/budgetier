@@ -237,7 +237,8 @@ export function Money({
 }) {
   const format = useFormat();
   const privacy = usePrivacyMode();
-  const text = format(value ?? 0, sign ? 'financial-with-sign' : 'financial');
+  // `|| 0` turns negative zero (like -spent when nothing is spent) into 0, so it never reads -0.00.
+  const text = format(value || 0, sign ? 'financial-with-sign' : 'financial');
   return (
     <span
       className={cx('s-money', tone && `t-${tone}`, privacy && 's-private', className)}

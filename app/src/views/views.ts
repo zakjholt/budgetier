@@ -111,3 +111,12 @@ export function liveCategories<T extends { id: string }>(view: BudgetView, all: 
   const byId = new Map(all.map(c => [c.id, c]));
   return view.categories.map(id => byId.get(id)).filter((c): c is T => !!c);
 }
+
+/** Moves `id` to just before `before` (null: to the end), keeping the rest in order. */
+export function moveBefore(ids: string[], id: string, before: string | null): string[] {
+  if (!ids.includes(id) || id === before) return ids;
+  const rest = ids.filter(x => x !== id);
+  const at = before === null ? -1 : rest.indexOf(before);
+  if (at < 0) return [...rest, id];
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}

@@ -1,7 +1,12 @@
 // The budget's next-step card, the To budget math sheet, the month tools
 // sheet, and the shrinking timer on notifications.
+import { send } from '@actual-app/core/platform/client/connection';
+import * as monthUtils from '@actual-app/core/shared/months';
+import { q } from '@actual-app/core/shared/query';
+
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
+import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { pickStep } from '../src/screens/budget/NextStep';
 
@@ -51,6 +56,37 @@ describe('on the demo budget', () => {
     expect(parts.reduce((a, b) => a + b, 0)).toBeCloseTo(toBudget, 2);
     await user.click(within(sheet).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('budget-math')).toBeNull());
+  }, 240000);
+
+  test('charges to sort don’t hide covering, and only count up to the month shown', async () => {
+    const { user } = app;
+    const month = monthUtils.currentMonth();
+    const one = async (table: string, filter: Record<string, unknown>) =>
+      ((await aqlQuery(q(table).filter(filter).select('id'))).data as { id: string }[])[0].id;
+    const account = await one('accounts', { offbudget: false, closed: false });
+    const gift = await one('categories', { name: 'Gift' });
+    // A charge with no category today, and Gift over.
+    await act(() => send('transactions-batch-update', { added: [{ id: 'quickfix-uncat', account, date: monthUtils.currentDay(), amount: -1234 }] } as never));
+    await act(() => send('budget/budget-amount', { month, category: gift, amount: -5000000 }));
+
+    const card = () => screen.getByTestId('next-step');
+    await waitFor(() => expect(card().dataset.step).toBe('categorize'), T);
+    // Cover is still one tap away while charges wait for a category.
+    const also = await within(card()).findByTestId('next-cover-also', {}, T);
+    expect(also.textContent).toMatch(/went over/);
+    await user.click(also);
+    await screen.findByTestId('cover-screen', {}, T);
+    await user.click(within(screen.getByTestId('cover-screen')).getByRole('button', { name: 'Close' }));
+    await screen.findByTestId('next-step', {}, T);
+
+    // Last month doesn't count this month's charge.
+    await user.click(screen.getByRole('button', { name: /previous month/i }));
+    await waitFor(() => expect(card().dataset.step).not.toBe('categorize'), T);
+    await user.click(screen.getByRole('button', { name: /next month/i }));
+    await waitFor(() => expect(card().dataset.step).toBe('categorize'), T);
+
+    await act(() => send('transactions-batch-update', { deleted: [{ id: 'quickfix-uncat' }] } as never));
+    await waitFor(() => expect(card().dataset.step).not.toBe('categorize'), T);
   }, 240000);
 
   test('a month with nothing budgeted asks to fill it, and filling moves it on', async () => {

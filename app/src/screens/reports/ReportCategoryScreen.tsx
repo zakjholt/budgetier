@@ -1,6 +1,6 @@
 // One category's year: twelve months of spending against this month's plan
-// and a usual month, where the money went this month, and a way to set the
-// plan to the usual month.
+// and a usual month, where the money went this month, a way to cover it now
+// when it went over, and a way to plan a usual month for next month.
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
@@ -18,6 +18,7 @@ import { useChanges } from '../../changes/ChangesProvider';
 import { UNCATEGORIZED, categoryMonths, countIn, firstMonth, topPayees, usualMonths } from '../../reports/monthReport';
 import { useBudgetNumbers, useReportTransactions } from '../../reports/useMonthReport';
 import { Button, Header, Label, ListRow, Loading, Money, Screen } from '../../ui/kit';
+import type { CoverState } from '../budget/CoverScreen';
 
 import { useBudgetType, useCategoryInfo } from './ReportsScreen';
 
@@ -41,8 +42,11 @@ export function ReportCategoryScreen() {
   const months = useMemo(() => Array.from({ length: 12 }, (_, i) => monthUtils.subMonths(month, 11 - i)), [month]);
   const real = id !== UNCATEGORIZED;
   const budgetMonths = useMemo(() => (real && bounds ? months.filter(m => m >= bounds.start && m <= bounds.end) : []), [bounds, months, real]);
+  const nextMonth = monthUtils.addMonths(month, 1);
+  const hasNext = real && month === current && !!bounds && nextMonth <= bounds.end;
+  const numberMonths = useMemo(() => (hasNext ? [...budgetMonths, nextMonth] : budgetMonths), [budgetMonths, hasNext, nextMonth]);
   const ids = useMemo(() => (real ? [id] : []), [id, real]);
-  const numbers = useBudgetNumbers(budgetType, budgetMonths, ids);
+  const numbers = useBudgetNumbers(budgetType, numberMonths, ids);
 
   const name = info.names.get(id) ?? '';
   const header = <Header back backLabel={t('Back')} title={name || t('Category')} />;
@@ -67,17 +71,24 @@ export function ReportCategoryScreen() {
   const top = topPayees(txs, id, month);
   const count = countIn(txs, id, month);
   const monthName = monthUtils.format(month, 'MMMM', locale);
-  const canPlan = real && month === current && usualAvg != null && usualAvg > 0 && plan != null && plan.budgeted !== usualAvg;
+  // Over this month: cover it now. A usual month goes on next month's plan,
+  // since lowering this month's plan wouldn't undo what's already spent.
+  const over = real && month === current && budgetType === 'envelope' && plan != null && plan.balance < 0 ? -plan.balance : 0;
+  const nextPlan = hasNext ? numbers.get(`${nextMonth}:${id}`) : undefined;
+  const nextName = monthUtils.format(nextMonth, 'MMMM', locale);
+  const canPlan = hasNext && usualAvg != null && usualAvg > 0 && nextPlan != null && nextPlan.budgeted !== usualAvg;
+
+  const coverNow = () => navigate('/budget/cover', { state: { month, ids: [id] } satisfies CoverState });
 
   const planUsual = () => {
     if (usualAvg == null) return;
     const amount = format(usualAvg, 'financial');
     void changes.runBudgetAction(
-      { month, type: 'budget-amount', args: { category: id, amount: usualAvg } },
+      { month: nextMonth, type: 'budget-amount', args: { category: id, amount: usualAvg } },
       {
-        title: t('Plan {{amount}} for {{name}}?', { amount, name }),
+        title: t('Plan {{amount}} for {{name}} in {{month}}?', { amount, name, month: nextName }),
         label: t('Plan a usual month · {{name}}', { name }),
-        done: t('Planned {{amount}} for {{name}} in {{month}}.', { amount, name, month: monthName }),
+        done: t('Planned {{amount}} for {{name}} in {{month}}.', { amount, name, month: nextName }),
         source: 'reports',
         budgetType,
       },
@@ -124,9 +135,14 @@ export function ReportCategoryScreen() {
             )}
           </div>
         </div>
+        {over > 0 && (
+          <Button variant="primary" block onClick={coverNow} data-testid="report-category-cover">
+            {t('Cover the {{amount}} over now', { amount: format(over, 'financial') })}
+          </Button>
+        )}
         {canPlan && (
           <Button variant="secondary" block onClick={planUsual} data-testid="report-category-plan-usual">
-            {t('Plan {{amount}}, a usual month', { amount: format(usualAvg, 'financial') })}
+            {t('Plan {{amount}} for {{month}}, a usual month', { amount: format(usualAvg, 'financial'), month: nextName })}
           </Button>
         )}
       </section>

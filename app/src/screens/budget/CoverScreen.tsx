@@ -25,6 +25,8 @@ import { Icon } from '../../ui/icons';
 import { Button, IconButton, Input, Money, cx } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
+import { setAsideCategories, useBillsDue } from './coverSources';
+
 export const TO_BUDGET = 'to-budget';
 const SUGGESTED = 3;
 
@@ -123,18 +125,28 @@ export function CoverScreen() {
   const groupName = (id: string) => groups.find(g => g.id === id)?.name ?? '';
   const visible = categories.filter(c => !c.hidden && !groups.find(g => g.id === c.group)?.hidden);
 
+  // Savings, savings goals and bills still due this month are kept out of
+  // the suggestions; they can still be found with search.
+  const billsDue = useBillsDue(month);
+  const setAside = useMemo(() => setAsideCategories(categories, groupName, billsDue ?? new Set()), [categories, groups, billsDue]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Every place the money could come from, best first.
   const ranked: Source[] = (() => {
     if (!current) return [];
     const sources = visible
       .filter(c => c.id !== current.id && (balances[c.id] ?? 0) > 0)
       .map(c => ({ id: c.id, name: c.name, group: c.group, left: balances[c.id] }))
-      .sort((a, b) => Number(b.group === current.group) - Number(a.group === current.group) || b.left - a.left);
+      .sort(
+        (a, b) =>
+          Number(setAside.has(a.id)) - Number(setAside.has(b.id)) ||
+          Number(b.group === current.group) - Number(a.group === current.group) ||
+          b.left - a.left,
+      );
     const toBudget = balances[TO_BUDGET] ?? 0;
     return toBudget > 0 ? [{ id: TO_BUDGET, name: t('To budget'), group: '', left: toBudget }, ...sources] : sources;
   })();
 
-  const suggested = ranked.slice(0, SUGGESTED);
+  const suggested = ranked.filter(s => !setAside.has(s.id)).slice(0, SUGGESTED);
   const shown = [...suggested, ...extra.map(id => ranked.find(s => s.id === id)).filter((s): s is Source => !!s && !suggested.includes(s))];
   const more = ranked.filter(s => !shown.includes(s));
   const emptyCount = visible.filter(c => c.id !== currentId && (balances[c.id] ?? 0) <= 0).length;
@@ -146,6 +158,16 @@ export function CoverScreen() {
     setPicked([]);
     setExtra([]);
   }
+
+  // Start each category with the best source already picked, so covering is
+  // one tap. Tapping it again, or another source, changes the pick.
+  const best = suggested[0]?.id;
+  const prePicked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || !billsDue || !current || !best || prePicked.current === current.id) return;
+    prePicked.current = current.id;
+    setPicked([best]);
+  }, [ready, billsDue, current, best]);
 
   function finish() {
     record.current();

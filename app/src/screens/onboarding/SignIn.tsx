@@ -163,7 +163,7 @@ export function Bootstrap({ onChangeServer, onDone }: { onChangeServer: () => vo
     <form className="s-onboard" onSubmit={onSubmit} data-testid="bootstrap">
       <Brand />
       <h2>{t('Set a server password')}</h2>
-      <p>{t('This server is new. Choose the password you will use to sign in to it from Signal and desktop Actual.')}</p>
+      <p>{t('This server is new. Choose the password you will use to sign in to it from Budgetier and desktop Actual.')}</p>
       <Field label={t('Password')}>
         <Input type="password" value={password} onChange={e => setPassword(e.target.value)} aria-label={t('Password')} />
       </Field>

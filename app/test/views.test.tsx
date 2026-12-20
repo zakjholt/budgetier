@@ -210,4 +210,38 @@ describe('on the demo budget', () => {
     await waitFor(() => expect(screen.queryByTestId('view-chip-Daily')).toBeNull(), T);
     await screen.findByTestId('to-budget', {}, T);
   }, 240000);
+
+  test('a view keeps its own order, not the budget’s', async () => {
+    const { user } = app;
+    await screen.findByTestId('view-chips', {}, T);
+    const rows = (panel: HTMLElement) => within(panel).getAllByTestId(/^view-row-/).map(r => r.dataset.testid!.replace('view-row-', ''));
+    // Food comes after General in the budget; pick it first.
+    await user.click(screen.getByTestId('view-new'));
+    const editor = await screen.findByTestId('view-editor', {}, T);
+    await user.type(within(editor).getByTestId('view-name'), 'Mine');
+    await user.click(within(editor).getByTestId('view-pick-Food'));
+    await user.click(within(editor).getByTestId('view-pick-General'));
+    // The order list shows the picks in the order they were picked.
+    const order = within(editor).getByTestId('view-order');
+    expect(within(order).getAllByTestId(/^view-order-/).map(r => r.dataset.testid)).toEqual(['view-order-Food', 'view-order-General']);
+    await user.click(within(editor).getByTestId('view-save'));
+    await waitFor(() => expect(screen.queryByTestId('view-editor')).toBeNull(), T);
+    const panel = await screen.findByTestId('view-panel', {}, T);
+    await within(panel).findByTestId('view-row-General', {}, T);
+    expect(rows(panel)).toEqual(['Food', 'General']);
+
+    // Editing keeps that order, and a new pick goes at the end.
+    await user.click(screen.getByTestId('view-edit'));
+    const edit = await screen.findByTestId('view-editor', {}, T);
+    await user.click(within(edit).getByTestId('view-pick-Internet'));
+    await user.click(within(edit).getByTestId('view-save'));
+    await waitFor(() => expect(screen.queryByTestId('view-editor')).toBeNull(), T);
+    await waitFor(() => expect(rows(screen.getByTestId('view-panel'))).toEqual(['Food', 'General', 'Internet']), T);
+
+    await user.click(screen.getByTestId('view-edit'));
+    const del = await screen.findByTestId('view-editor', {}, T);
+    await user.click(within(del).getByTestId('view-delete'));
+    await user.click(within(del).getByTestId('view-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('view-chip-Mine')).toBeNull(), T);
+  }, 240000);
 });

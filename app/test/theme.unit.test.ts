@@ -1,4 +1,4 @@
-import { readAppearance, setAppearance } from '../src/theme/appearance';
+import { readAppearance, setAppearance, settleFirstAppearance } from '../src/theme/appearance';
 import { themeIds, themes, themeVars } from '../src/theme/themes';
 
 const css = (name: string) => document.documentElement.style.getPropertyValue(name);
@@ -29,7 +29,7 @@ test('Signal in dark keeps the colours the app had before themes', () => {
 });
 
 test('the choice is saved on this phone and applied to the page', () => {
-  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'dark' });
+  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'system' });
   setAppearance({ theme: 'gumdrop', mode: 'light' });
   expect(JSON.parse(localStorage.getItem('budgetier.appearance')!)).toEqual({ theme: 'gumdrop', mode: 'light' });
   expect(document.documentElement.dataset.look).toBe('gumdrop');
@@ -52,9 +52,31 @@ test('Ledger, Terminal, Tide and Moss can be picked, each with its own fonts', (
   expect(themeIds).toEqual(['signal', 'gumdrop', 'ledger', 'terminal', 'tide', 'moss']);
 });
 
-test('a broken saved value falls back to Signal in dark', () => {
+test('a broken saved value falls back to Signal, matching the phone', () => {
   localStorage.setItem('budgetier.appearance', '{"theme":"nope","mode":"purple"}');
-  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'dark' });
+  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'system' });
   localStorage.setItem('budgetier.appearance', 'not json');
+  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'system' });
+});
+
+test('a new install matches the phone, and that choice is kept', () => {
+  settleFirstAppearance();
+  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'system' });
+  // Things the app stores later don't turn it into an older install.
+  localStorage.setItem('budgetier.homevalues.lastAuto', '1');
+  settleFirstAppearance();
+  expect(readAppearance()).toEqual({ theme: 'signal', mode: 'system' });
+});
+
+test('someone who used the app before themes keeps Signal in dark', () => {
+  localStorage.setItem('budgetier.homevalues.lastAuto', '1');
+  settleFirstAppearance();
   expect(readAppearance()).toEqual({ theme: 'signal', mode: 'dark' });
+});
+
+test('a look already picked is never changed', () => {
+  setAppearance({ theme: 'tide', mode: 'light' });
+  localStorage.setItem('budgetier.homevalues.lastAuto', '1');
+  settleFirstAppearance();
+  expect(readAppearance()).toEqual({ theme: 'tide', mode: 'light' });
 });

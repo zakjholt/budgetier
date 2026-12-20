@@ -48,9 +48,17 @@ async function closeAll() {
   await noDialogs();
 }
 
+// The cover screen starts with the best source picked; untick it to choose your own.
+async function clearPicks(cover: HTMLElement) {
+  const list = within(cover).getByRole('group', { name: /take it from/i });
+  for (const b of within(list).queryAllByRole('button', { pressed: true })) await app.user.click(b);
+  await waitFor(() => expect(within(list).queryAllByRole('button', { pressed: true })).toHaveLength(0));
+}
+
 // Tap a source on the cover screen, searching for it when it isn't one of
 // the suggestions.
 async function pickSource(cover: HTMLElement, name: string) {
+  await clearPicks(cover);
   const shown = within(cover).queryByTestId(`source-${name}`);
   if (shown) return app.user.click(shown);
   await app.user.click(within(cover).getByRole('button', { name: /search \d+ more/i }));
@@ -224,6 +232,43 @@ test('cover overspending from another category, then turn on rollover', async ()
   await screen.findByRole('button', { name: /^rollover overspending/i }, T);
 }, 240000);
 
+test('cover suggests spending money, not savings, and starts with the best source picked', async () => {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  const id = async (name: string) => ((await aqlQuery(q('categories').filter({ name }).select('id'))).data as { id: string }[])[0].id;
+  const [coffee, savings] = await Promise.all([id('Coffee'), id('Savings')]);
+  const savingsBudget = Math.round(num(cell('Savings', 'budgeted')) * 100);
+  // Savings holds the most of any category, which used to put it first.
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: savings, amount: 90000000 }));
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -2000 }));
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(0), T);
+  await waitFor(() => expect(num(cell('Savings', 'balance'))).toBeGreaterThan(100000), T);
+
+  await noDialogs();
+  await sheetAction('Coffee', 'Move money or roll over');
+  await tapInSheet(/cover overspending/i);
+  const cover = await screen.findByTestId('cover-screen', {}, T);
+  const list = within(cover).getByRole('group', { name: /take it from/i });
+  // One source is already picked, so Cover is one tap; it isn't Savings.
+  await waitFor(() => expect(within(list).getAllByRole('button', { pressed: true })).toHaveLength(1), T);
+  expect(within(list).queryByTestId('source-Savings')).toBeNull();
+  expect(within(cover).getByRole('button', { name: /^Cover$/ })).toBeEnabled();
+  // Savings can still be found with search.
+  await app.user.click(within(cover).getByRole('button', { name: /search \d+ more/i }));
+  const sheet = await screen.findByTestId('cover-search', {}, T);
+  expect(within(sheet).getByText('Savings')).toBeInTheDocument();
+  await app.user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('cover-search')).toBeNull(), T);
+  await app.user.click(within(cover).getByRole('button', { name: /^Cover$/ }));
+  await screen.findByTestId('category-Coffee', {}, T);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
+  // Unspent rows read 0.00, never -0.00.
+  expect(document.body.textContent).not.toMatch(/-0\.00/);
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: savings, amount: savingsBudget }));
+}, 240000);
+
 test('cover overspending one at a time, split across categories and found by search', async () => {
   const { user } = app;
   const { send } = await import('@actual-app/core/platform/client/connection');
@@ -265,6 +310,8 @@ test('cover overspending one at a time, split across categories and found by sea
 
     if (title === 'Coffee') {
       // Split it: tap two suggested categories, then add one from search.
+      await waitFor(() => expect(within(list).getAllByRole('button', { pressed: true }).length).toBeGreaterThan(0), T);
+      await clearPicks(cover);
       const options = within(list).getAllByRole('button', { pressed: false }).filter(b => b.dataset.testid !== 'source-To budget');
       await user.click(options[0]);
       await user.click(options[1]);

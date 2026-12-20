@@ -177,6 +177,42 @@ test('reports answer four questions about the month', async () => {
   await waitFor(() => expect(screen.getByTestId('report-category-usual').textContent).toMatch(/\d/), T);
 }, 240000);
 
+test('reports: a category over plan offers Cover now, and a usual month goes on next month', async () => {
+  const months = await import('@actual-app/core/shared/months');
+  const month = months.currentMonth();
+  const next = months.addMonths(month, 1);
+  const { data } = (await aqlQuery(q('categories').filter({ name: 'Entertainment' }).select('id'))) as { data: Array<{ id: string }> };
+  const id = data[0].id;
+  // Over this month, and a plan next month that isn't a usual month.
+  await act(() => send('budget/budget-amount', { month, category: id, amount: -2000000 }));
+  await act(() => send('budget/budget-amount', { month: next, category: id, amount: 1 }));
+
+  const { user } = await openApp(`#/reports/category/${id}?month=${month}`);
+  const cover = await screen.findByTestId('report-category-cover', {}, T);
+  expect(cover.textContent).toMatch(/over now/);
+  const plan = await screen.findByTestId('report-category-plan-usual', {}, T);
+  expect(plan.textContent).toContain(months.format(next, 'MMMM'));
+  const usual = amountText(screen.getByTestId('report-category-usual'));
+
+  // A usual month is planned for next month; this month's plan stays.
+  await user.click(plan);
+  await user.click(within(await screen.findByTestId('preview-sheet', {}, T)).getByTestId('preview-confirm'));
+  await waitFor(() => expect(screen.queryByTestId('preview-sheet')).toBeNull(), T);
+  const budgeted = async (m: string) => {
+    const cells = (await send('envelope-budget-month', { month: m } as never)) as Array<{ name: string; value: number }>;
+    return cells.find(c => c.name.endsWith(`budget-${id}`))?.value;
+  };
+  await waitFor(async () => expect(await budgeted(next)).toBe(Math.round(usual * 100)), T);
+  expect(await budgeted(month)).toBe(-2000000);
+
+  // Cover now opens the cover screen for this category.
+  await user.click(screen.getByTestId('report-category-cover'));
+  const screenEl = await screen.findByTestId('cover-screen', {}, T);
+  expect(within(screenEl).getByText(/Entertainment is over by/)).toBeInTheDocument();
+  await user.click(within(screenEl).getByRole('button', { name: 'Close' }));
+  await act(() => send('budget/budget-amount', { month, category: id, amount: 10000 }));
+}, 240000);
+
 async function idOf(table: 'payees' | 'categories' | 'accounts', name: string) {
   const { data } = (await aqlQuery(q(table).filter({ name }).select('id'))) as { data: Array<{ id: string }> };
   return data[0].id;

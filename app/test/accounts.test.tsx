@@ -120,11 +120,16 @@ test('add transactions, clear one, then reconcile and lock', async () => {
     expect(within(cleared).queryByText('Pending')).toBeNull();
   }, T);
 
-  // Reconcile at the cleared balance: starting balance (cleared) minus 20.
+  // Reconcile at the statement's balance: starting balance (cleared) minus 20.
+  // The balance starts empty, so it can't be confirmed without typing it.
   await app.user.click(screen.getByRole('button', { name: 'More options' }));
   await app.user.click(await screen.findByRole('button', { name: 'Reconcile' }, T));
-  const buttons = await screen.findAllByRole('button', { name: 'Reconcile' }, T);
-  await app.user.click(buttons[buttons.length - 1]);
+  const sheet = await screen.findByTestId('reconcile-sheet', {}, T);
+  const amount = within(sheet).getByTestId('reconcile-amount') as HTMLInputElement;
+  expect(amount.value).toBe('');
+  expect(within(sheet).getByTestId('reconcile-start')).toBeDisabled();
+  await app.user.type(amount, '480.00');
+  await app.user.click(within(sheet).getByTestId('reconcile-start'));
   const bar = await screen.findByTestId('reconcile-bar', {}, T);
   await waitFor(() => expect(bar.textContent).toMatch(/all reconciled/i), T);
   await app.user.click(within(bar).getByRole('button', { name: 'Lock reconciled' }));
@@ -136,6 +141,39 @@ test('add transactions, clear one, then reconcile and lock', async () => {
     expect(list.find(x => x.amount === -500)!.reconciled).toBe(false);
   }, T);
   await waitFor(() => expect(screen.queryByTestId('reconcile-bar')).toBeNull(), T);
+}, 240000);
+
+test('a new charge is dated today, and closing with changes asks first', async () => {
+  const { currentDay } = await import('@actual-app/core/shared/months');
+  const id = (await accountId())!;
+  await go(`#/accounts/${id}`);
+  await screen.findByTestId('register', {}, T);
+  const before = (await txs(id)).length;
+
+  // Dated today, not with the last date entered.
+  await app.user.click(screen.getByRole('button', { name: 'Add transaction' }));
+  await screen.findByTestId('transaction-editor', {}, T);
+  const date = screen.getByTestId('date-field') as HTMLInputElement;
+  expect(date.value).toBe(currentDay());
+
+  // Nothing typed: Close just closes.
+  await app.user.click(screen.getByRole('button', { name: 'Close' }));
+  await screen.findByTestId('register', {}, T);
+
+  // Something typed: Close asks, Keep editing stays, Discard leaves nothing behind.
+  await app.user.click(screen.getByRole('button', { name: 'Add transaction' }));
+  await screen.findByTestId('transaction-editor', {}, T);
+  await app.user.type(screen.getByTestId('amount'), '12');
+  await app.user.tab();
+  await app.user.click(screen.getByRole('button', { name: 'Close' }));
+  const ask = await screen.findByTestId('discard-changes', {}, T);
+  await app.user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+  await waitFor(() => expect(screen.queryByTestId('discard-changes')).toBeNull(), T);
+  expect(screen.getByTestId('transaction-editor')).toBeInTheDocument();
+  await app.user.click(screen.getByRole('button', { name: 'Close' }));
+  await app.user.click(within(await screen.findByTestId('discard-changes', {}, T)).getByRole('button', { name: 'Discard it' }));
+  await screen.findByTestId('register', {}, T);
+  expect((await txs(id)).length).toBe(before);
 }, 240000);
 
 test('reconcile with a difference creates an adjustment', async () => {
@@ -203,6 +241,13 @@ test('close an empty account from its menu, then reopen it', async () => {
   await go('#/accounts');
   await go(`#/accounts/${id}`);
   await screen.findByText(/Closed: Signal Old Savings/, {}, T);
-  await menu('Reopen account');
+  // The menu reads the account when it opens; open it again until it has
+  // caught up with the close.
+  await waitFor(async () => {
+    app.signal.store.dispatch(closeModal());
+    await app.user.click(screen.getByTestId('account-title'));
+    await screen.findByRole('button', { name: 'Reopen account' }, { timeout: 2000 });
+  }, T);
+  await app.user.click(screen.getByRole('button', { name: 'Reopen account' }));
   await waitFor(async () => expect(!!(await closed())).toBe(false), T);
 }, 240000);

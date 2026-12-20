@@ -23,6 +23,7 @@ import {
   startTracking,
   saveHome,
   type Every,
+  isStale,
   type Home,
   type Source,
 } from '../../homevalues/homes';
@@ -342,6 +343,13 @@ function TrackedHome({ id, home }: { id: string; home: Home }) {
         {home.error && !home.pending && (
           <Banner tone="flare" icon="alert">
             {t('The last check, {{date}}, didn’t work: {{message}}', { date: shortDate(home.error.at), message: home.error.message })}
+          </Banner>
+        )}
+        {!home.error && isStale(home) && (
+          <Banner tone="flare" icon="alert">
+            {t('RentCast hasn’t checked this home since {{date}}. Checks run only on a device with your RentCast key, so add the key here, check now, or update the value by hand.', {
+              date: shortDate(home.checkedAt ?? home.addedAt),
+            })}
           </Banner>
         )}
 
