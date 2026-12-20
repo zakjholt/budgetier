@@ -2,7 +2,6 @@
 // monthly limit set from income or typed in, with a line where it runs out.
 import { q } from '@actual-app/core/shared/query';
 
-import { saveSyncedPrefs } from '@actual-app/web/src/prefs/prefsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { pickUp } from './harness/dnd';
