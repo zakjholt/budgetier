@@ -28,6 +28,7 @@ import { goalsFromAutomations, latestGoalsNote, writeGoalsNote } from './goalSto
 import { AmountInput, useSentence } from './GoalsScreen';
 import { setGoalPriorities } from './movePriority';
 import { noteWithAmount, quickGoal, type QuickForm } from './quickAmount';
+import { useGoalFill } from './useGoalFill';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 
 export function useMethodText() {
@@ -58,6 +59,8 @@ export function GoalPlanScreen() {
   const whole = (cents: number) => format(cents, 'financial-no-decimals');
   // The row whose amount is being changed in place.
   const [quick, setQuick] = useState<{ row: WaterRow; goal: NoteGoal & { form: QuickForm } } | null>(null);
+  const [showNone, setShowNone] = useState(false);
+  const goalFill = useGoalFill(budgetType);
 
   const header = <Header back backLabel={t('Back')} title={t('Goals')} />;
   if (plan.error !== undefined && plan.rows.length === 0 && plan.others.length === 0) {
@@ -81,7 +84,7 @@ export function GoalPlanScreen() {
   const split = splitPlan(plan.rows, plan.order);
   const line = waterline(split.main, limit ?? Number.MAX_SAFE_INTEGER, plan.order);
   const leftover = fillFromLeft(split.leftover, limit != null ? limit - line.total : Number.MAX_SAFE_INTEGER, plan.order);
-  const open = (id: string) => navigate(`/categories/${id}/goals?month=${month}`);
+  const open = (id: string, fresh = false) => navigate(`/categories/${id}/goals?month=${month}${fresh ? '&new=1' : ''}`);
   const editAmount = (row: WaterRow) => {
     const goal = quickGoal(row.goals ?? []);
     if (!goal) return open(row.categoryId);
@@ -124,7 +127,7 @@ export function GoalPlanScreen() {
       segments.push({
         key: `${kind}:${i}`,
         kind,
-        title: !newKind ? null : kind === 'top' ? t('Top priority · always filled, even past the limit') : t('In priority order'),
+        title: !newKind ? null : kind === 'top' ? t('Filled first') : t('In priority order'),
         lineBefore: lineHere && row.state === 'out',
         rows: [],
       });
@@ -136,7 +139,7 @@ export function GoalPlanScreen() {
     segments.push({
       key: 'leftover',
       kind: 'leftover',
-      title: t('Fills with what is left · up to its cap'),
+      title: t('Gets what’s left under the limit'),
       lineBefore: false,
       rows: leftover,
     });
@@ -223,7 +226,7 @@ export function GoalPlanScreen() {
       ) : (
         <>
           <p className="s-plan-intro">
-            {t('Goals are filled in this order, the same order Actual uses: lowest number first. A normal month runs out at the line.')}
+            {t('Goals fill in this order, and a normal month runs out at the line.')}
           </p>
           <div data-testid="goal-plan-list">
             {segments.map(seg => (
@@ -239,35 +242,61 @@ export function GoalPlanScreen() {
               {t('Goals that share a number are filled in category order. Move any goal and each one gets its own number, in this same order.')}
             </p>
           )}
-          {leftover.length > 0 && (
-            <p className="s-hint s-plan-leftover-hint">
-              {t('Refills at the end of the list get whatever the goals above leave, so they are not counted against the limit.')}
-            </p>
-          )}
         </>
       )}
 
-      {plan.others.length > 0 && (
-        <>
-          <div className="s-plan-prio">{t('Not in the monthly total')}</div>
-          {plan.others.map(o => (
-            <button key={`${o.id}:${o.kind}`} type="button" className="s-plan-row" onClick={() => open(o.id)} data-testid="goal-plan-other">
-              <span className="s-plan-row-text">
-                <span>{o.name}</span>
-                <span className="t-dim">
-                  {o.kind === 'long' ? t('A long-term balance, not a monthly amount') : o.kind === 'remainder' ? t('Gets whatever is left over') : t('No goal yet')}
-                </span>
+      {(() => {
+        const listed = plan.others.filter(o => o.kind !== 'none');
+        const none = plan.others.filter(o => o.kind === 'none');
+        const row = (o: (typeof plan.others)[number]) => (
+          <button key={`${o.id}:${o.kind}`} type="button" className="s-plan-row" onClick={() => open(o.id, o.kind === 'none')} data-testid="goal-plan-other">
+            <span className="s-plan-row-text">
+              <span>{o.name}</span>
+              <span className="t-dim">
+                {o.kind === 'long' ? t('A long-term balance, not a monthly amount') : o.kind === 'remainder' ? t('Gets whatever is left over') : t('No goal yet')}
               </span>
-              {o.kind === 'none' && <span className="t-volt s-plan-add">{t('Add')}</span>}
-            </button>
-          ))}
-        </>
+            </span>
+            {o.kind === 'none' && <span className="t-volt s-plan-add">{t('Add')}</span>}
+          </button>
+        );
+        return (
+          <>
+            {listed.length > 0 && (
+              <>
+                <div className="s-plan-prio">{t('Not in the monthly total')}</div>
+                {listed.map(row)}
+              </>
+            )}
+            {none.length > 0 &&
+              (showNone ? (
+                <>
+                  <div className="s-plan-prio">{t('No goal yet')}</div>
+                  {none.map(row)}
+                </>
+              ) : (
+                <button type="button" className="s-plan-row" onClick={() => setShowNone(true)} data-testid="goal-plan-none">
+                  <span className="s-plan-row-text">
+                    <span>{none.length === 1 ? t('1 category has no goal') : t('{{count}} categories have no goal', { count: none.length })}</span>
+                  </span>
+                  <span className="t-volt s-plan-add">{t('Add')}</span>
+                </button>
+              ))}
+          </>
+        );
+      })()}
+      <p className="s-hint s-plan-foot">{t('Tap an amount to change it. Press and hold a goal to drag it to a new place in the order.')}</p>
+      {(line.rows.length > 0 || leftover.length > 0) && (
+        <div className="s-plan-fill">
+          <Button variant="primary" block onClick={() => void goalFill.fill(month, 'empty', 'goals')} data-testid="goal-plan-fill">
+            {t('Fill {{month}} from goals', { month: monthUtils.format(month, 'MMMM', locale) })}
+          </Button>
+          <span className="s-hint">
+            {limit != null
+              ? t('Fills categories with nothing budgeted yet, in this order, up to your {{limit}} limit.', { limit: money(limit) })
+              : t('Fills categories with nothing budgeted yet, in this order.')}
+          </span>
+        </div>
       )}
-      <p className="s-hint s-plan-foot">
-        {t(
-          "Tap an amount to change it, or tap a goal for everything else about it. Press and hold a goal, then drag it to where it should be filled. Goals stay as lines in each category's notes, so desktop Actual uses them too.",
-        )}
-      </p>
       {quick && (
         <QuickAmountSheet
           key={quick.row.key}

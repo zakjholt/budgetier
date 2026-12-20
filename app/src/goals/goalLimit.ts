@@ -99,7 +99,7 @@ export type GoalRow = {
   key: string;
   categoryId: string;
   name: string;
-  /** 0 is the top priority (a #template line with no number): Actual fills it first and never stops it at the limit. */
+  /** 0 is the top priority (a #template line with no number): it fills first, and counts against the limit like the rest. */
   priority: number;
   /** What the goals at this priority ask for this month, in cents. */
   amount: number;
@@ -132,8 +132,8 @@ export type Waterline = {
 
 /**
  * Orders goals the way Actual fills them (lowest priority number first, then
- * category order) and works out where a month of `limit` runs out. Goals with
- * no priority are filled even past the limit, as Actual does.
+ * category order) and works out where a month of `limit` runs out. Top goals
+ * fill first but stop at the limit too, as Budgetier's fill does.
  */
 export function waterline(rows: GoalRow[], limit: number, order: (categoryId: string) => number): Waterline {
   const sorted = fillOrder(rows, order);
@@ -144,7 +144,7 @@ export function waterline(rows: GoalRow[], limit: number, order: (categoryId: st
     running += r.amount;
     let got = r.amount;
     let state: WaterRow['state'] = 'in';
-    if (r.priority > 0 && running > limit) {
+    if (running > limit) {
       got = Math.max(0, Math.min(r.amount, limit - before));
       state = got > 0 ? 'partial' : 'out';
       if (lineAt < 0) lineAt = i;

@@ -41,6 +41,7 @@ const ICONS: Record<JournalEntry['source'], IconName> = {
   assistant: 'ask',
   undo: 'undo',
   reports: 'reports',
+  goals: 'budget',
 };
 
 function dayLabel(at: number, locale: string | undefined, t: TFunction) {

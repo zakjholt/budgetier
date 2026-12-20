@@ -151,6 +151,9 @@
 .s-catsheet-stat .s-money { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
 .s-catsheet-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: calc(12px * var(--round)); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; }
 .s-catsheet-card-flare { border-color: var(--flare-edge); }
+.s-goalcard-head { display: flex; align-items: center; gap: 8px; color: var(--volt); font-weight: 500; }
+.s-goalcard-links { display: flex; gap: 20px; }
+.s-goalcard-links .s-link { font-size: 14px; min-height: 36px; }
 .s-catsheet-actions { display: flex; flex-direction: column; margin: 0 -16px; border-top: 1px solid var(--rule); }
 .s-cell { background: none; border: 0; padding: 0; height: 100%; display: flex; align-items: center; justify-content: flex-end; color: var(--text-2); font-size: 13px; }
 .s-cell .s-money { font-size: 13px; }
@@ -832,3 +835,8 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-kind-row + .s-kind-row { border-top: 1px solid var(--rule); }
 .s-kind-row .s-switch { position: relative; flex: none; }
 .s-kind-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-plan-fill { display: flex; flex-direction: column; gap: 8px; padding: 4px 16px 20px; }
+.s-goal-fit { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: calc(12px * var(--round)); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; }
+.s-goal-fit-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.s-goal-order { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.s-goal-raw summary { color: var(--dim); font-size: 13px; cursor: pointer; min-height: 36px; display: flex; align-items: center; }

@@ -129,7 +129,8 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   const fill = (type: 'apply-goal-template' | 'copy-last', message: string) =>
     type === 'copy-last'
       ? preview(type, undefined, t("Copy last month's budget into {{month}}?", { month: name }), t("Copy last month's budget · {{month}}", { month: name }), message)
-      : preview(type, undefined, t('Fill {{month}} from your goals?', { month: name }), t('Fill from goals · {{month}}', { month: name }), message);
+      : void menus.goalFill.fill(month, 'empty', 'next-step');
+  const goalLimit = menus.goalFill.limit;
 
   const coverOverspent = () =>
     budgetType === 'envelope'
@@ -197,7 +198,11 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
         {budgetType === 'envelope' && toBudget > 0
           ? t('Nothing is budgeted for {{month}} yet. Give your {{amount}} a job.', { month: name, amount: money(toBudget) })
           : t('Nothing is budgeted for {{month}} yet.', { month: name })}{' '}
-        {hasGoals ? t('Your goals fill each category in priority order, and you can change any amount after.') : null}
+        {hasGoals
+          ? goalLimit != null
+            ? t('Your goals fill each category in order, up to your {{limit}} monthly limit, and you can change any amount after.', { limit: money(goalLimit) })
+            : t('Your goals fill each category in order, and you can change any amount after.')
+          : null}
       </Card>
     );
   } else if (step === 'categorize') {
@@ -375,13 +380,13 @@ function MonthTools({
 
   const actions: SheetAction[] = [];
   if (hasGoals) {
-    actions.push({ key: 'goals', label: t('Fill from goals'), icon: 'budget', onSelect: run('apply-goal-template', t('Filled {{month}} from your goals.', { month: name }), t('Fill from goals')) });
-    actions.push({
-      key: 'overwrite',
-      label: t('Refill everything from goals'),
-      icon: 'repeat',
-      onSelect: run('overwrite-goal-template', t('Refilled {{month}} from your goals.', { month: name }), t('Refill everything from goals')),
-    });
+    // Budgetier's own fill: goals in order, up to the monthly limit.
+    const goalFill = (mode: 'empty' | 'all') => () => {
+      onClose();
+      void menus.goalFill.fill(month, mode, 'month-tools');
+    };
+    actions.push({ key: 'goals', label: t('Fill from goals'), icon: 'budget', onSelect: goalFill('empty') });
+    actions.push({ key: 'overwrite', label: t('Refill everything from goals'), icon: 'repeat', onSelect: goalFill('all') });
   }
   actions.push(
     { key: 'copy', label: t("Copy last month's budget"), icon: 'copy', onSelect: run('copy-last', t("Copied last month's budget into {{month}}.", { month: name }), t("Copy last month's budget")) },

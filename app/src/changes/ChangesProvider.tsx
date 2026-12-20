@@ -41,7 +41,20 @@ export type BudgetActionOptions = {
   danger?: boolean;
 };
 
-type Outcome = 'applied' | 'cancelled' | 'nothing' | 'unsupported';
+export type Outcome = 'applied' | 'cancelled' | 'nothing' | 'unsupported';
+
+export type ExtraOptions = {
+  /** Replaces the sheet's line under the title. */
+  subtitle?: ReactNode;
+  /** A note under a category's row, by category id. */
+  notes?: Map<string, ReactNode>;
+  /** Replaces the sheet's closing hint. */
+  hint?: ReactNode;
+  /** The toast when nothing would change. */
+  nothing?: string;
+  /** Goals that couldn't be read, from the engine. */
+  problems?: string;
+};
 
 export type RecordOptions = {
   label: string;
@@ -52,6 +65,8 @@ export type RecordOptions = {
 
 type ChangesApi = {
   runBudgetAction: (action: AppBudgetAction, options: BudgetActionOptions) => Promise<Outcome>;
+  /** Shows budget changes worked out already (preview cells, joined) and applies the ticked ones. */
+  runChanges: (changes: Cell[], month: string, options: BudgetActionOptions & ExtraOptions) => Promise<Outcome>;
   /** Records budget changes already made (one step or several, joined with
    *  mergeCells) as one entry in Recent changes, with a toast that undoes
    *  all of them at once. */
@@ -303,6 +318,66 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [budgetId, close, dispatch, monthName, queryClient, show, t, toast],
   );
 
+  // Shows changes worked out already (a preview's, or several joined) and
+  // applies the ticked ones, recorded in Recent changes with one Undo.
+  const showChanges = useCallback(
+    async (changes: Cell[], month: string, options: BudgetActionOptions & ExtraOptions): Promise<Outcome> => {
+      if (!budgetId) return 'unsupported';
+      const problems = options.problems ?? '';
+      const preview = buildPreview(changes, names.current.categories);
+      if (preview.rows.length === 0 && !preview.order) {
+        if (problems) {
+          dispatch(addNotification({ notification: { type: 'error', message: t('Some goals could not be read, so nothing changed.'), pre: problems } }));
+        } else {
+          toast(options.nothing ?? t('Nothing would change, so nothing was done.'));
+        }
+        return 'nothing';
+      }
+      let rows = rowsFor(preview);
+      if (options.notes) {
+        rows = rows.map(row => {
+          const note = options.notes?.get(row.key.split('/')[0]);
+          return note ? { ...row, note: row.note ?? note } : row;
+        });
+      }
+      rows = await overNotes(preview, rows);
+      const multi = preview.rows.length > 1;
+
+      return new Promise<Outcome>(resolve => {
+        show({
+          title: options.title,
+          subtitle:
+            options.subtitle ??
+            (preview.months.length === 1
+              ? t('{{month}}. Nothing changes until you tap Apply.', { month: monthName(preview.months[0]) })
+              : t('Nothing changes until you tap Apply.')),
+          rows,
+          tickable: multi,
+          order: preview.order,
+          stats: preview.order ? undefined : statsFor(preview, options.budgetType, preview.rows.length),
+          warning: problems ? t('Some goals could not be read and are left out: {{problems}}', { problems }) : undefined,
+          danger: options.danger,
+          actionLabel: n => (preview.order ? t('Apply new order') : n === 1 ? t('Apply 1 change') : t('Apply {{count}} changes', { count: n })),
+          hint: options.hint ?? t('You can undo this later from Recent changes.'),
+          onCancel: () => {
+            close();
+            resolve('cancelled');
+          },
+          onConfirm: async keys => {
+            const cells = cellsFor(preview, keys);
+            const applied = (await send('budgetier/apply' as never, { cells: engineCells(cells) } as never)) as Cell[];
+            await queryClient.invalidateQueries();
+            const entry = addEntry(budgetId, { label: options.label, source: options.source, month, kind: 'budget', cells: applied });
+            close();
+            toast(options.done, entry, () => undoRef.current(entry));
+            resolve('applied');
+          },
+        });
+      });
+    },
+    [budgetId, close, dispatch, monthName, overNotes, queryClient, rowsFor, show, statsFor, t, toast],
+  );
+
   const runBudgetAction = useCallback(
     async (action: AppBudgetAction, options: BudgetActionOptions): Promise<Outcome> => {
       const call = engineCall(action);
@@ -313,51 +388,9 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         result?: { type?: string; message?: string; pre?: string } | null;
       };
       const problems = result?.message === 'template-errors' || result?.type === 'error' ? result.pre ?? '' : '';
-      const preview = buildPreview(changes, names.current.categories);
-      if (preview.rows.length === 0 && !preview.order) {
-        if (problems) {
-          dispatch(addNotification({ notification: { type: 'error', message: t('Some goals could not be read, so nothing changed.'), pre: problems } }));
-        } else {
-          toast(t('Nothing would change, so nothing was done.'));
-        }
-        return 'nothing';
-      }
-      let rows = rowsFor(preview);
-      rows = await overNotes(preview, rows);
-      const multi = preview.rows.length > 1;
-
-      return new Promise<Outcome>(resolve => {
-        show({
-          title: options.title,
-          subtitle:
-            preview.months.length === 1
-              ? t('{{month}}. Nothing changes until you tap Apply.', { month: monthName(preview.months[0]) })
-              : t('Nothing changes until you tap Apply.'),
-          rows,
-          tickable: multi,
-          order: preview.order,
-          stats: preview.order ? undefined : statsFor(preview, options.budgetType, preview.rows.length),
-          warning: problems ? t('Some goals could not be read and are left out: {{problems}}', { problems }) : undefined,
-          danger: options.danger,
-          actionLabel: n => (preview.order ? t('Apply new order') : n === 1 ? t('Apply 1 change') : t('Apply {{count}} changes', { count: n })),
-          hint: t('You can undo this later from Recent changes.'),
-          onCancel: () => {
-            close();
-            resolve('cancelled');
-          },
-          onConfirm: async keys => {
-            const cells = cellsFor(preview, keys);
-            const applied = (await send('budgetier/apply' as never, { cells: engineCells(cells) } as never)) as Cell[];
-            await queryClient.invalidateQueries();
-            const entry = addEntry(budgetId, { label: options.label, source: options.source, month: action.month, kind: 'budget', cells: applied });
-            close();
-            toast(options.done, entry, () => undoRef.current(entry));
-            resolve('applied');
-          },
-        });
-      });
+      return showChanges(changes, action.month, { ...options, problems });
     },
-    [budgetId, close, dispatch, monthName, overNotes, queryClient, rowsFor, runRecorded, show, statsFor, t, toast],
+    [budgetId, runRecorded, showChanges],
   );
 
   const fieldText = useCallback(
@@ -624,8 +657,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ runBudgetAction, recordBudget, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
-    [budgetId, describeEntry, openUndo, recordBudget, recordChange, runBudgetAction, txInfo, undoEntry],
+    () => ({ runBudgetAction, runChanges: showChanges, recordBudget, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
+    [budgetId, describeEntry, openUndo, recordBudget, recordChange, runBudgetAction, showChanges, txInfo, undoEntry],
   );
 
   return (

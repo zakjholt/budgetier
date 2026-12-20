@@ -62,6 +62,7 @@ const paths = {
   mail: 'M3 6h18v12H3z M3 7l9 6 9-6',
   palette: 'M12 3a9 9 0 1 0 0 18c1 0 1.6-.7 1.6-1.6 0-.9-.7-1.4-.7-2.3 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.9 17 3 12 3z M7.5 11.5h.01 M10 7.5h.01 M15 8h.01',
   user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z M4 20c1-4 4-6 8-6s7 2 8 6',
+  target: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z M12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z',
 } as const;
 
 export type IconName = keyof typeof paths;

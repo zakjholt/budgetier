@@ -20,7 +20,6 @@ import {
 } from '@actual-app/web/src/budget';
 import { closeBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
-import { useFeatureFlag } from '@actual-app/web/src/hooks/useFeatureFlag';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
@@ -29,6 +28,8 @@ import { collapseModals, pushModal } from '@actual-app/web/src/modals/modalsSlic
 import { useDispatch } from '@actual-app/web/src/redux';
 
 import { useChanges } from '../../changes/ChangesProvider';
+import { useGoalFill } from '../../goals/useGoalFill';
+import { useShowError } from '../../ui/errors';
 
 export type BudgetType = 'envelope' | 'tracking';
 
@@ -40,9 +41,11 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
   const navigate = useNavigate();
   const locale = useLocale();
   const format = useFormat();
+  const showError = useShowError();
   const { showUndoNotification } = useUndo();
   const changes = useChanges();
-  const goalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
+  // Goals are always offered: the first one saved turns on Actual's goal setting for the budget.
+  const goalFill = useGoalFill(budgetType);
   const { data: { list: categories, grouped: groups } = { list: [], grouped: [] } } = useCategories();
   const applyBudgetAction = useBudgetActions();
   const createCategory = useCreateCategoryMutation();
@@ -127,17 +130,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
               },
               // Both show what they change first, and are kept in Recent changes.
               onApplyBudgetTemplatesInGroup: async (cats: string[]) => {
-                const monthName = monthUtils.format(month, 'MMMM', locale);
-                await changes.runBudgetAction(
-                  { month, type: 'apply-multiple-templates', args: { categories: cats } },
-                  {
-                    title: t('Overwrite {{group}} from goals?', { group: group.name }),
-                    label: t('Overwrite {{group}} from goals · {{month}}', { group: group.name, month: monthName }),
-                    done: t('Overwrote {{group}} from goals for {{month}}.', { group: group.name, month: monthName }),
-                    source: 'group-menu',
-                    budgetType,
-                  },
-                );
+                await goalFill.fill(month, 'all', 'group-menu', { name: group.name, ids: cats });
               },
               onSortCategories: (groupId: string, direction: 'asc' | 'desc') =>
                 void changes.runBudgetAction(
@@ -155,12 +148,12 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
         } as never),
       );
     },
-    [budgetType, changes, deleteCategoryGroup, dispatch, locale, month, openNewCategory, openNotes, saveCategoryGroup, t],
+    [budgetType, changes, deleteCategoryGroup, dispatch, goalFill, month, openNewCategory, openNotes, saveCategoryGroup, t],
   );
 
   const openCategoryMenu = useCallback(
     (category: CategoryEntity) => {
-      const canEditAutomations = goalTemplatesEnabled && !(category.is_income && budgetType !== 'tracking');
+      const canEditAutomations = !(category.is_income && budgetType !== 'tracking');
       dispatch(
         pushModal({
           modal: {
@@ -186,7 +179,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
         } as never),
       );
     },
-    [budgetType, deleteCategory, dispatch, goalTemplatesEnabled, month, navigate, openNotes, saveCategory],
+    [budgetType, deleteCategory, dispatch, month, navigate, openNotes, saveCategory],
   );
 
   const openBudgetMenu = useCallback(
@@ -213,8 +206,17 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
           showUndoNotification({ message: t('{{name}} budget is now its {{n}} month average.', { name: category.name, n }) });
         },
         onApplyBudgetTemplate: () => {
-          budgetAction({ month, type: 'apply-single-category-template', args: { category: category.id } });
-          showUndoNotification({ message: t('Applied the budget template for {{name}}.', { name: category.name }) });
+          void goalFill
+            .capFor(category.id, month)
+            .then(({ gets, budgeted }) => {
+              if (gets <= budgeted) {
+                showUndoNotification({ message: t('{{name}} already has what its goal can get under your limit.', { name: category.name }) });
+                return;
+              }
+              budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount: gets } });
+              showUndoNotification({ message: t('{{name}} budget is now {{amount}}, from its goal.', { name: category.name, amount: format(gets, 'financial') }) });
+            })
+            .catch(e => showError(t('Couldn’t work out {{name}}’s goal.', { name: category.name }), e));
         },
       };
       if (budgetType === 'envelope') {
@@ -243,7 +245,7 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
         );
       }
     },
-    [budgetAction, budgetType, changes, dispatch, format, locale, month, openNotes, showUndoNotification, t],
+    [budgetAction, budgetType, changes, dispatch, format, goalFill, locale, month, openNotes, showError, showUndoNotification, t],
   );
 
   const openBalanceMenu = useCallback(
@@ -372,21 +374,22 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     [budgetAction, byId, dispatch, format.currency.code, month, showUndoNotification, t],
   );
 
-  // Fills one category with Actual's own template engine, the same call as
-  // desktop's "Apply budget template", so priorities and limits behave alike.
+  // Budgets a category from its goal card: the amount Budgetier's fill would
+  // give it under the limit, or all its goal asks for when the person says so.
   const fillGoal = useCallback(
-    (category: CategoryEntity) => {
-      budgetAction({ month, type: 'apply-single-category-template', args: { category: category.id } });
-      showUndoNotification({ message: t('Filled {{name}} from its goal.', { name: category.name }) });
+    (category: CategoryEntity, amount: number) => {
+      budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount } });
+      showUndoNotification({ message: t('{{name}} budget is now {{amount}}, from its goal.', { name: category.name, amount: format(amount, 'financial') }) });
     },
-    [budgetAction, month, showUndoNotification, t],
+    [budgetAction, format, month, showUndoNotification, t],
   );
 
   return {
     groups,
     categories,
     showHidden: !!showHidden,
-    goalsEnabled: !!goalTemplatesEnabled,
+    goalsEnabled: true,
+    goalFill,
     fillGoal,
     budgetAction,
     openGroupMenu,

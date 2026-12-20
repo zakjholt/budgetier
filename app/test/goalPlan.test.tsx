@@ -26,7 +26,7 @@ test('the goals screen lines goals up against the monthly limit', async () => {
 
   window.location.hash = '#/budget';
   await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(4), T);
-  // The button only shows once goal templates are on.
+  // The button only shows once a category has a goal.
   expect(screen.queryByTestId('budget-goals')).toBeNull();
 
   const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
@@ -39,7 +39,6 @@ test('the goals screen lines goals up against the monthly limit', async () => {
     // A refill to a balance cap, with a long-term goal of the same balance.
     await send('notes-save', { id: refill.id, note: '#template-3 up to 50\n#goal 50' });
     await send('budget/store-note-templates' as never);
-    await app.signal.store.dispatch(saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true' } }) as never);
   });
 
   await app.user.click(await screen.findByTestId('budget-goals', {}, T));
@@ -51,8 +50,8 @@ test('the goals screen lines goals up against the monthly limit', async () => {
   expect(screen.getAllByTestId('goal-plan-row').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   expect(screen.queryAllByTestId('goal-plan-other').filter(r => r.textContent?.includes(refill.name))).toHaveLength(0);
   const names = () => screen.getAllByTestId('goal-plan-row').map(r => r.textContent ?? '');
-  // Top priority first, then priority 1, then 2.
-  expect(screen.getByText(/Top priority/)).toBeTruthy();
+  // Top first, then priority 1, then 2.
+  expect(screen.getByText('Filled first')).toBeTruthy();
   expect(names()[0]).toContain(always.name);
   expect(names()[1]).toContain(first.name);
   expect(names()[2]).toContain(second.name);

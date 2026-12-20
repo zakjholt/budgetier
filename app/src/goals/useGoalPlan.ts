@@ -18,6 +18,7 @@ import { automationsAsNote, incomeCategories } from './automationGoals';
 import { noteGoals, type GoalForm } from './goalLines';
 import { goalsFromAutomations } from './goalStore';
 import { goalsAtPriority } from './quickAmount';
+import type { Remainder } from './fill';
 
 type BudgetType = 'envelope' | 'tracking';
 
@@ -104,6 +105,8 @@ export type OtherCategory = { id: string; name: string; kind: 'long' | 'remainde
 export type GoalPlan = {
   rows: GoalRow[];
   others: OtherCategory[];
+  /** Categories whose goal is "whatever is left over", with their weights. */
+  remainders: Remainder[];
   /** Category order, as Actual walks categories within a priority. */
   order: (categoryId: string) => number;
   loading: boolean;
@@ -111,59 +114,138 @@ export type GoalPlan = {
   error?: unknown;
 };
 
+type Projection = { byCategory: Map<string, number[]>; notes: Map<string, string> };
+
+const defOf = (c: CategoryEntity) => (c as { goal_def?: string | null }).goal_def;
+
+/**
+ * The templates Actual's engine is asked about for a category. A share of all
+ * income is planned against a normal month, so the plan leaves it out and works
+ * it out itself; a fill (`withShare`) asks the engine, with this month's income.
+ */
+function dryTemplates(all: Template[], withShare: boolean) {
+  return all.filter(t => t.directive === 'template' && t.type !== 'remainder' && (withShare || !isShareOfAllIncome(t)));
+}
+
+/** The budget categories goals can be set on, in Actual's order. */
+export function goalCategories(grouped: Array<{ is_income?: boolean; hidden?: boolean; categories?: CategoryEntity[] }>): CategoryEntity[] {
+  return grouped.filter(g => !g.is_income && !g.hidden).flatMap(g => (g.categories ?? []).filter(c => !c.hidden));
+}
+
+/** What every category's templates ask for in `month`, by Actual's own engine, and each one's goal lines. Only reads. */
+export async function projectGoals(month: string, categories: CategoryEntity[], withShare = false): Promise<Projection> {
+  // Every category is worked out at once; each one only reads.
+  const byCategory = new Map<string, number[]>();
+  const ids = categories.map(c => c.id);
+  const automated = categories.filter(c => goalsFromAutomations(c as never));
+  const [, { data }, income] = await Promise.all([
+    Promise.all(
+      categories.map(async c => {
+        const templates = dryTemplates(parseTemplates(defOf(c)), withShare);
+        if (!templates.length) return;
+        try {
+          const r = (await send('budget/dry-run-category-template', { month, categoryId: c.id, templates })) as { perTemplate: number[] } | null;
+          byCategory.set(c.id, r?.perTemplate ?? templates.map(() => 0));
+        } catch {
+          byCategory.set(c.id, templates.map(() => 0));
+        }
+      }),
+    ),
+    aqlQuery(q('notes').filter({ id: { $oneof: ids } }).select(['id', 'note'])) as Promise<{ data: Array<{ id: string; note: string | null }> }>,
+    automated.length ? incomeCategories() : Promise.resolve([]),
+  ]);
+  const notes = new Map(data.map(n => [n.id, n.note ?? '']));
+  // Goals kept as automations are read as the goal lines desktop Actual would write for them.
+  await Promise.all(
+    automated.map(async c => {
+      try {
+        notes.set(c.id, await automationsAsNote(defOf(c), income));
+      } catch {
+        notes.set(c.id, '');
+      }
+    }),
+  );
+  return { byCategory, notes };
+}
+
+/** One row per category and priority, from a projection. */
+export function buildPlan(
+  categories: CategoryEntity[],
+  projected: Projection,
+  normal: number | null,
+  sentence: (form: GoalForm) => string,
+  withShare = false,
+): Pick<GoalPlan, 'rows' | 'others' | 'remainders'> {
+  const rows: GoalRow[] = [];
+  const others: OtherCategory[] = [];
+  const remainders: Remainder[] = [];
+  for (const c of categories) {
+    const all = parseTemplates(defOf(c));
+    const dry = dryTemplates(all, withShare);
+    const amounts = projected.byCategory.get(c.id) ?? [];
+    const byPriority = new Map<number, number>();
+    const onlyRefill = new Map<number, boolean>();
+    dry.forEach((t, i) => {
+      // A balance cap only limits a refill; it asks for nothing itself.
+      if (t.type === 'limit') return;
+      byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + (amounts[i] ?? 0));
+      onlyRefill.set(priorityOf(t), (onlyRefill.get(priorityOf(t)) ?? true) && isRefill(t));
+    });
+    if (!withShare) {
+      for (const t of all.filter(isShareOfAllIncome)) {
+        const share = t.type === 'percentage' ? Math.round(((normal ?? 0) * t.percent) / 100) : 0;
+        byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + share);
+        onlyRefill.set(priorityOf(t), false);
+      }
+    }
+    const remainder = all.find(t => t.type === 'remainder');
+    if (remainder) remainders.push({ categoryId: c.id, weight: Number((remainder as { weight?: number }).weight ?? 100) || 100 });
+    const note = projected.notes.get(c.id) ?? '';
+    const forms = noteGoals(note).map(g => g.form);
+    for (const [priority, amount] of [...byPriority].sort((a, b) => a[0] - b[0])) {
+      const detail = forms
+        .filter(f => f.kind !== 'goal' && f.kind !== 'remainder' && ('priority' in f ? f.priority : 0) === priority)
+        .map(sentence)
+        .join(' · ');
+      rows.push({
+        key: `${c.id}:${priority}`,
+        categoryId: c.id,
+        name: c.name,
+        priority,
+        amount,
+        detail,
+        refill: !!onlyRefill.get(priority),
+        goals: goalsAtPriority(note, priority),
+      });
+    }
+    if (!byPriority.size) {
+      const kind = remainder ? 'remainder' : all.some(t => t.directive === 'goal') ? 'long' : 'none';
+      others.push({ id: c.id, name: c.name, kind });
+    }
+  }
+  return { rows, others, remainders };
+}
+
 /** What every category's goals ask for in `month`, one row per category and priority. */
 export function useGoalPlan(month: string, normal: number | null, sentence: (form: GoalForm) => string): GoalPlan {
   const { data: { grouped = [] } = { grouped: [] } } = useCategories();
-  const categories = useMemo(
-    () => grouped.filter(g => !g.is_income && !g.hidden).flatMap(g => (g.categories ?? []).filter(c => !c.hidden)),
-    [grouped],
-  ) as CategoryEntity[];
+  const categories = useMemo(() => goalCategories(grouped as never), [grouped]);
   const orderMap = useMemo(() => new Map(categories.map((c, i) => [c.id, i])), [categories]);
-  const defsKey = categories.map(c => `${c.id}:${(c as { goal_def?: string | null }).goal_def ?? ''}`).join('|');
+  const defsKey = categories.map(c => `${c.id}:${defOf(c) ?? ''}`).join('|');
 
-  const [projected, setProjected] = useState<{ key: string; byCategory: Map<string, number[]>; notes: Map<string, string> } | null>(null);
+  const [projected, setProjected] = useState<(Projection & { key: string }) | null>(null);
   const [error, setError] = useState<{ key: string; error: unknown } | null>(null);
   const key = `${month}|${defsKey}`;
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      // Every category is worked out at once; each one only reads.
-      const byCategory = new Map<string, number[]>();
-      const defOf = (c: CategoryEntity) => (c as { goal_def?: string | null }).goal_def;
-      const ids = categories.map(c => c.id);
-      const automated = categories.filter(c => goalsFromAutomations(c as never));
-      const [, { data }, income] = await Promise.all([
-        Promise.all(
-          categories.map(async c => {
-            const templates = parseTemplates(defOf(c)).filter(t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t));
-            if (!templates.length) return;
-            try {
-              const r = (await send('budget/dry-run-category-template', { month, categoryId: c.id, templates })) as { perTemplate: number[] } | null;
-              byCategory.set(c.id, r?.perTemplate ?? templates.map(() => 0));
-            } catch {
-              byCategory.set(c.id, templates.map(() => 0));
-            }
-          }),
-        ),
-        aqlQuery(q('notes').filter({ id: { $oneof: ids } }).select(['id', 'note'])) as Promise<{ data: Array<{ id: string; note: string | null }> }>,
-        automated.length ? incomeCategories() : Promise.resolve([]),
-      ]);
-      const notes = new Map(data.map(n => [n.id, n.note ?? '']));
-      // Goals kept as automations are read as the goal lines desktop Actual would write for them.
-      await Promise.all(
-        automated.map(async c => {
-          try {
-            notes.set(c.id, await automationsAsNote(defOf(c), income));
-          } catch {
-            notes.set(c.id, '');
-          }
-        }),
-      );
-      if (!cancelled) setProjected({ key, byCategory, notes });
-    })().catch(e => {
-      if (!cancelled) setError({ key, error: e });
-    });
+    projectGoals(month, categories)
+      .then(p => {
+        if (!cancelled) setProjected({ ...p, key });
+      })
+      .catch(e => {
+        if (!cancelled) setError({ key, error: e });
+      });
     return () => {
       cancelled = true;
     };
@@ -175,49 +257,7 @@ export function useGoalPlan(month: string, normal: number | null, sentence: (for
     const order = (id: string) => orderMap.get(id) ?? Number.MAX_SAFE_INTEGER;
     // Keeps showing the last plan while a change (such as a new priority) is worked out.
     const failed = error?.key === key ? error.error : undefined;
-    if (!projected) return { rows: [], others: [], order, loading: failed === undefined, error: failed };
-    const rows: GoalRow[] = [];
-    const others: OtherCategory[] = [];
-    for (const c of categories) {
-      const all = parseTemplates((c as { goal_def?: string | null }).goal_def);
-      const dry = all.filter(t => t.directive === 'template' && t.type !== 'remainder' && !isShareOfAllIncome(t));
-      const amounts = projected.byCategory.get(c.id) ?? [];
-      const byPriority = new Map<number, number>();
-      const onlyRefill = new Map<number, boolean>();
-      dry.forEach((t, i) => {
-        // A balance cap only limits a refill; it asks for nothing itself.
-        if (t.type === 'limit') return;
-        byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + (amounts[i] ?? 0));
-        onlyRefill.set(priorityOf(t), (onlyRefill.get(priorityOf(t)) ?? true) && isRefill(t));
-      });
-      for (const t of all.filter(isShareOfAllIncome)) {
-        const share = t.type === 'percentage' ? Math.round(((normal ?? 0) * t.percent) / 100) : 0;
-        byPriority.set(priorityOf(t), (byPriority.get(priorityOf(t)) ?? 0) + share);
-        onlyRefill.set(priorityOf(t), false);
-      }
-      const note = projected.notes.get(c.id) ?? '';
-      const forms = noteGoals(note).map(g => g.form);
-      for (const [priority, amount] of [...byPriority].sort((a, b) => a[0] - b[0])) {
-        const detail = forms
-          .filter(f => f.kind !== 'goal' && f.kind !== 'remainder' && ('priority' in f ? f.priority : 0) === priority)
-          .map(sentence)
-          .join(' · ');
-        rows.push({
-          key: `${c.id}:${priority}`,
-          categoryId: c.id,
-          name: c.name,
-          priority,
-          amount,
-          detail,
-          refill: !!onlyRefill.get(priority),
-          goals: goalsAtPriority(note, priority),
-        });
-      }
-      if (!byPriority.size) {
-        const kind = all.some(t => t.type === 'remainder') ? 'remainder' : all.some(t => t.directive === 'goal') ? 'long' : 'none';
-        others.push({ id: c.id, name: c.name, kind });
-      }
-    }
-    return { rows, others, order, loading: false, error: failed };
+    if (!projected) return { rows: [], others: [], remainders: [], order, loading: failed === undefined, error: failed };
+    return { ...buildPlan(categories, projected, normal, sentence), order, loading: false, error: failed };
   }, [projected, error, key, categories, normal, sentence, orderMap]);
 }
