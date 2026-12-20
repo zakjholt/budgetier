@@ -144,14 +144,9 @@ describe('on the demo budget', () => {
     const food = balance('Food');
     const general = balance('General');
 
-    // Make a view with two categories.
+    // Make a view with two categories. The name is optional.
     await user.click(screen.getByTestId('view-new'));
     const editor = await screen.findByTestId('view-editor', {}, T);
-    await user.click(within(editor).getByTestId('view-save'));
-    expect(within(editor).getByText('Give the view a name.')).toBeInTheDocument();
-    // The reason also shows beside the pinned Save button, and the name gets focus.
-    expect(within(editor).getByTestId('view-problem').textContent).toMatch(/add a name/i);
-    expect(document.activeElement).toBe(within(editor).getByTestId('view-name'));
     await user.type(within(editor).getByTestId('view-name'), 'Daily');
     await user.click(within(editor).getByTestId('view-save'));
     expect(within(editor).getByText('Pick at least one category.')).toBeInTheDocument();
@@ -209,6 +204,40 @@ describe('on the demo budget', () => {
     await user.click(within(del).getByTestId('view-delete-confirm'));
     await waitFor(() => expect(screen.queryByTestId('view-chip-Daily')).toBeNull(), T);
     await screen.findByTestId('to-budget', {}, T);
+  }, 240000);
+
+  test('a view saved without a name is named after its first pick', async () => {
+    const { user } = app;
+    await screen.findByTestId('view-chips', {}, T);
+    await user.click(screen.getByTestId('view-new'));
+    const editor = await screen.findByTestId('view-editor', {}, T);
+    // Nothing picked: the only thing missing is a category.
+    await user.click(within(editor).getByTestId('view-save'));
+    expect(within(editor).getByTestId('view-problem').textContent).toMatch(/pick at least one category/i);
+    await user.click(within(editor).getByTestId('view-pick-Internet'));
+    await user.click(within(editor).getByTestId('view-pick-Food'));
+    expect((within(editor).getByTestId('view-name') as HTMLInputElement).placeholder).toBe('Internet');
+    await user.click(within(editor).getByTestId('view-save'));
+    await waitFor(() => expect(screen.queryByTestId('view-editor')).toBeNull(), T);
+    expect((await screen.findByTestId('view-chip-Internet', {}, T)).getAttribute('aria-selected')).toBe('true');
+    // Shown as Left, the default.
+    expect(within(await screen.findByTestId('view-panel', {}, T)).getByText(/left in/i)).toBeInTheDocument();
+
+    // A second one with the same first pick doesn't repeat the name.
+    await user.click(screen.getByTestId('view-new'));
+    const again = await screen.findByTestId('view-editor', {}, T);
+    await user.click(within(again).getByTestId('view-pick-Internet'));
+    await user.click(within(again).getByTestId('view-save'));
+    await screen.findByTestId('view-chip-Internet 2', {}, T);
+
+    for (const name of ['Internet 2', 'Internet']) {
+      await user.click(screen.getByTestId(`view-chip-${name}`));
+      await user.click(await screen.findByTestId('view-edit', {}, T));
+      const del = await screen.findByTestId('view-editor', {}, T);
+      await user.click(within(del).getByTestId('view-delete'));
+      await user.click(within(del).getByTestId('view-delete-confirm'));
+      await waitFor(() => expect(screen.queryByTestId(`view-chip-${name}`)).toBeNull(), T);
+    }
   }, 240000);
 
   test('a view keeps its own order, not the budget’s', async () => {

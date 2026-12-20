@@ -253,13 +253,23 @@ test('settings: early features turn on for the budget, and the row counts them',
   await user.click(await screen.findByTestId('nav-early', {}, T));
   const early = await screen.findByTestId('early-features-screen', {}, T);
   expect(early.textContent).not.toMatch(/Mobile calculator|Rule action templating|Native app features/);
+  // Turning one on asks once first; Not now leaves it off.
   await user.click(within(early).getByTestId('early-sankeyReport'));
+  const ask = await screen.findByTestId('early-confirm', {}, T);
+  expect(ask.textContent).toMatch(/Turn on Sankey report\?/);
+  expect(ask.textContent).toMatch(/every phone and computer/);
+  await user.click(within(ask).getByRole('button', { name: 'Not now' }));
+  await waitFor(() => expect(screen.queryByTestId('early-confirm')).toBeNull(), T);
+  expect(within(early).getByTestId('early-sankeyReport').textContent).toMatch(/Off/);
+  await user.click(within(early).getByTestId('early-sankeyReport'));
+  await user.click(within(await screen.findByTestId('early-confirm', {}, T)).getByTestId('early-confirm-on'));
   await waitFor(() => expect(within(early).getByTestId('early-sankeyReport').textContent).toMatch(/On/), T);
   await openApp('#/preferences');
   await waitFor(() => expect(screen.getByTestId('nav-early').textContent).toMatch(/1 on/), T);
   await user.click(screen.getByTestId('nav-early'));
   await user.click(await screen.findByTestId('early-sankeyReport', {}, T));
   await waitFor(() => expect(screen.getByTestId('early-sankeyReport').textContent).toMatch(/Off/), T);
+  expect(screen.queryByTestId('early-confirm')).toBeNull();
 }, 240000);
 
 test('settings: about and repair shows the IDs and asks before it recalculates', async () => {

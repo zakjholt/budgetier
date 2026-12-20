@@ -214,6 +214,7 @@ export function BudgetScreen() {
             view={editing === 'new' ? null : editing}
             groups={menus.groups}
             showHidden={menus.showHidden}
+            takenNames={views.filter(v => editing === 'new' || v.id !== editing.id).map(v => v.name)}
             onSave={saveView}
             onDelete={deleteView}
             onClose={() => setEditing(null)}

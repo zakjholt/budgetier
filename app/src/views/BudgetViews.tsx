@@ -1,6 +1,6 @@
 // Saved views on the Budget screen: a row of chips under the month, a panel
 // with just a view's categories, and the sheet that makes or edits a view.
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { GridList } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 
@@ -237,6 +237,7 @@ export function ViewEditor({
   view,
   groups,
   showHidden,
+  takenNames = [],
   onSave,
   onDelete,
   onClose,
@@ -244,6 +245,8 @@ export function ViewEditor({
   view: BudgetView | null;
   groups: CategoryGroupEntity[];
   showHidden: boolean;
+  /** Names of the other saved views, so a default name doesn't repeat one. */
+  takenNames?: string[];
   onSave: (view: BudgetView) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -275,40 +278,30 @@ export function ViewEditor({
     getId: key => (kept.includes(key) ? key : undefined),
     onMove: (id, target) => setPicked(p => moveBefore(p.filter(x => order.includes(x)), id, beforeId(keptCategories, target))),
   });
-  const trimmed = name.trim();
+  // With no name typed, a view is named after its first pick, so the name is
+  // never what stops a save. It can be changed in Edit.
+  const fallback = defaultViewName(keptCategories[0]?.name, takenNames);
+  const trimmed = name.trim() || fallback;
   const valid = trimmed.length > 0 && kept.length > 0;
 
   const toggle = (id: string) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
 
-  const nameRef = useRef<HTMLInputElement>(null);
-  const problem = !trimmed
-    ? t('Add a name for this view to save it.')
-    : kept.length === 0
-      ? t('Pick at least one category to save this view.')
-      : null;
+  const problem = kept.length === 0 ? t('Pick at least one category to save this view.') : null;
 
   const save = () => {
     setTried(true);
-    if (!valid) {
-      // The name is at the top of a long sheet, so bring it into view.
-      if (!trimmed) {
-        nameRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-        nameRef.current?.focus();
-      }
-      return;
-    }
+    if (!valid) return;
     onSave({ id: view?.id ?? newViewId(), name: trimmed, categories: kept, show });
   };
 
   return (
     <Sheet title={view ? t('Edit view') : t('New view')} onClose={onClose} testId="view-editor">
       <div className="s-view-editor">
-        <Field label={t('Name')} error={tried && !trimmed ? t('Give the view a name.') : undefined}>
+        <Field label={t('Name')}>
           <Input
-            ref={nameRef}
             value={name}
             onChange={e => setName(e.target.value)}
-            placeholder={t('Name this view, like Daily')}
+            placeholder={fallback || t('Named after your first pick')}
             maxLength={40}
             data-testid="view-name"
           />
@@ -403,4 +396,15 @@ export function ViewEditor({
       </div>
     </Sheet>
   );
+}
+
+/** A new view's name when none is typed: its first category, made unique. */
+export function defaultViewName(first: string | undefined, taken: string[]) {
+  if (!first) return '';
+  const names = new Set(taken.map(n => n.trim().toLowerCase()));
+  if (!names.has(first.toLowerCase())) return first;
+  for (let n = 2; ; n++) {
+    const name = `${first} ${n}`;
+    if (!names.has(name.toLowerCase())) return name;
+  }
 }
