@@ -3,7 +3,7 @@
 // the value by hand, or stop tracking.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import type { AccountEntity } from '@actual-app/core/types/models';
@@ -139,7 +139,9 @@ function SetupHome({ homes }: { homes: Map<string, Home> }) {
   const { data: accounts = [] } = useAccounts();
   const { connected } = useRentCast();
   const choices = accounts.filter(a => canTrack(a) && !homes.has(a.id));
-  const [account, setAccount] = useState('');
+  // Opened from Add account for a new home: that account is the one to track.
+  const [params] = useSearchParams();
+  const [account, setAccount] = useState(params.get('account') ?? '');
   const [newName, setNewName] = useState('');
   const [address, setAddress] = useState('');
   const [share, setShare] = useState('100');

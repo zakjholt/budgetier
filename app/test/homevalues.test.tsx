@@ -238,3 +238,29 @@ test('a home kept by hand: your share of the value typed in, and a reminder afte
   expect(await loadHome(cabin)).toBeNull();
   expect(await balanceOf(cabin)).toBe(17000000);
 });
+
+test('adding an off-budget account for a home offers to track its value, with that account picked', async () => {
+  const { user } = app;
+  const name = `Town house ${Math.floor(Math.random() * 9000) + 1000}`;
+  await go('#/accounts');
+  await user.click(await screen.findByRole('button', { name: 'Add account or group' }, T));
+  await user.click(within(await screen.findByTestId('add-account-menu', {}, T)).getByRole('button', { name: 'Add an account' }));
+  const sheet = await screen.findByTestId('add-account-sheet', {}, T);
+  const field = within(sheet).getByTestId('add-account-name');
+  await user.clear(field);
+  await user.type(field, name);
+  await user.type(within(sheet).getByTestId('add-account-balance'), '250000');
+  // The offer shows only once the account is kept off budget.
+  expect(within(sheet).queryByTestId('add-account-home')).toBeNull();
+  await user.click(within(sheet).getByRole('button', { name: /More options/ }));
+  await user.click(within(sheet).getByTestId('add-account-offbudget'));
+  await user.click(within(sheet).getByTestId('add-account-home'));
+  await user.click(within(sheet).getByTestId('add-account-submit'));
+
+  // Home values opens with the new account already picked.
+  await screen.findByTestId('home-setup', {}, T);
+  const { data } = (await aqlQuery(q('accounts').filter({ name }).select(['id', 'offbudget']))) as { data: Array<{ id: string; offbudget: boolean }> };
+  expect(data[0].offbudget).toBeTruthy();
+  await waitFor(() => expect((screen.getByTestId('home-account') as HTMLSelectElement).value).toBe(data[0].id), T);
+  expect((screen.getByTestId('home-account') as HTMLSelectElement).selectedOptions[0].textContent).toBe(name);
+});

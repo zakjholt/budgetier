@@ -64,6 +64,9 @@ export function AddAccountSheet({
   const [balance, setBalance] = useState('');
   const [more, setMore] = useState(false);
   const [offBudget, setOffBudget] = useState(false);
+  // An off-budget account can be a home; then Home values offers to follow its value.
+  const [trackHome, setTrackHome] = useState(false);
+  const navigate = useNavigate();
   const [group, setGroup] = useState('');
   const [error, setError] = useState<{ field: 'name' | 'balance'; text: string } | null>(null);
 
@@ -88,6 +91,8 @@ export function AddAccountSheet({
         onSuccess: id => {
           onClose();
           onAdded({ id: id as string, name: trimmed, balance: amount });
+          // Tracking opens on top, so Back from it lands where Add would have.
+          if (offBudget && trackHome) void navigate(`/home-values/new?account=${id as string}`);
         },
       },
     );
@@ -163,6 +168,24 @@ export function AddAccountSheet({
                 </span>
               </span>
             </div>
+            {offBudget && kind !== 'credit' && (
+              <div className="s-check-row">
+                <input
+                  id="add-account-home"
+                  type="checkbox"
+                  checked={trackHome}
+                  onChange={e => setTrackHome(e.target.checked)}
+                  aria-describedby="add-account-home-hint"
+                  data-testid="add-account-home"
+                />
+                <span>
+                  <label htmlFor="add-account-home">{t('It’s a home: track its value')}</label>
+                  <span className="s-hint" id="add-account-home-hint">
+                    {t('Next, Home values asks for the address, or you type the value. The balance then follows it.')}
+                  </span>
+                </span>
+              </div>
+            )}
             {groups.length > 0 && (
               <Field label={t('Group')}>
                 <Select value={group} onChange={e => setGroup(e.target.value)} aria-label={t('Group')}>
