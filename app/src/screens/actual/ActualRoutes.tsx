@@ -47,7 +47,8 @@ export function ActualRoutes({ slot }: { slot: ReactNode }) {
         <Route path="/notifications" element={<NotificationsPage />} />
         {/* Settings' own pages (index, general, advanced, experimental) go to Budgetier's Settings (Finances.tsx). */}
         <Route path="/settings" element={<Settings />}>
-          <Route path="schedules" element={<MobileSchedulesPage />} />
+          {/* Bills is the one list of schedules. */}
+          <Route path="schedules" element={<Navigate to="/bills" replace />} />
           <Route path="payees" element={<MobilePayeesPage />} />
           <Route path="tags" element={<MobileTagsPage />} />
           <Route path="rules" element={<MobileRulesPage />} />

@@ -41,6 +41,7 @@ import {
   isFutureTransaction,
 } from '@actual-app/web/src/util/schedule-actions';
 import { ReceiptCard } from '../../receipts/ReceiptCard';
+import { BillLinkCard } from '../bills/BillLinkCard';
 import { AskButton } from '../../assistant/AskSheet';
 import { useShowError } from '../../ui/errors';
 import { haptic } from '../../ui/haptics';
@@ -605,6 +606,10 @@ function Editor({
         )}
 
         {!isAdding && <ReceiptCard transactionId={parent.id} amount={parent.amount} />}
+
+        {!isAdding && !isFuture && parent.schedule && (
+          <BillLinkCard scheduleId={parent.schedule} onUnlink={locked ? undefined : () => update(parent, 'schedule', null)} />
+        )}
 
         {isFuture && !parent.schedule && (
           <Button block icon="repeat" onClick={() => void schedule()}>

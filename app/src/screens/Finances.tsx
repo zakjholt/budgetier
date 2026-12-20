@@ -30,6 +30,8 @@ import { ActualRoutes } from './actual/ActualRoutes';
 import { ChangeEntryScreen, RecentChangesScreen } from './changes/RecentChangesScreen';
 import { ChangesProvider } from '../changes/ChangesProvider';
 import { WidgetBridge, widgetsSupported } from '../views/widgets';
+import { BillForm } from './bills/BillForm';
+import { BillScreen } from './bills/BillScreen';
 import { BillsScreen } from './bills/BillsScreen';
 import { RulesScreen } from './rules/RulesScreen';
 import { AppearanceScreen } from './settings/AppearanceScreen';
@@ -238,6 +240,9 @@ export function Finances() {
             <Route path="/receipts/scan" element={<Guard><ScanScreen /></Guard>} />
             <Route path="/email/:messageId" element={<Guard><EmailScreen /></Guard>} />
             <Route path="/bills" element={<Guard><BillsScreen /></Guard>} />
+            <Route path="/bills/new" element={<Guard><BillForm /></Guard>} />
+            <Route path="/bills/:id" element={<Guard><BillScreen /></Guard>} />
+            <Route path="/bills/:id/edit" element={<Guard><BillForm /></Guard>} />
             {/* Actual's editors go back to these lists after saving. */}
             <Route path="/schedules" element={<Guard><BillsScreen /></Guard>} />
             <Route path="/rules" element={<Guard><RulesScreen /></Guard>} />

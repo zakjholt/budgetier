@@ -51,7 +51,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [x] Search and filters (`features.test`)
 - [x] Select many and delete (`accounts.test`). Set category, payee, account, date, notes and cleared use Actual's batch editors, not each tested
 - [x] Reconcile, including an adjustment for a difference (`accounts.test`)
-- [x] Bills: schedules grouped by week with totals, and Repeat on a charge to make one (`features.test`)
+- [x] Bills: every schedule once by date (no account and ended ones too), whether its category has the money, late bills on More with a link-skip-add sheet, a bill page, Budgetier's own add and edit form, and Repeat on a charge to make one (`bills.test`, `bills.unit.test`, `features.test`)
 - [x] Rules as plain sentences, and an offer to remember a category for a payee after you pick one (`features.test`)
 - [x] Undo and redo (`files.test`)
 - [x] Pull down on the budget, accounts, account and report screens to sync (`categorize.test`)

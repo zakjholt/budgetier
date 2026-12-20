@@ -63,8 +63,8 @@ test('create a rule in Actual\'s rule editor', async () => {
 }, 240000);
 
 test('create a repeating schedule in Actual\'s schedule editor', async () => {
-  await go('#/schedules');
-  await app.user.click(await screen.findByRole('button', { name: 'Add a bill' }, T));
+  // Bills' own + opens Budgetier's form, so open Actual's editor directly.
+  await go('#/schedules/new');
   const name = await screen.findByLabelText('Schedule Name', {}, T).catch(() => null);
   const nameInput = (name as HTMLInputElement | null) ?? (screen.getByText('Schedule Name').parentElement!.querySelector('input') as HTMLInputElement);
   await app.user.type(nameInput, 'Signal Rent');

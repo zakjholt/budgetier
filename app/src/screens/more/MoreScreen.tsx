@@ -47,7 +47,15 @@ export function MoreScreen() {
   return (
     <Screen testId="more" header={<Header title={t('More')} />}>
       <Section title={t('Money in and out')}>
-        <ListRow icon="calendar" title={t('Bills')} subtitle={nextBill ?? t('What’s coming up, and repeating charges')} onClick={() => navigate('/bills')} chevron testId="nav-bills" />
+        <ListRow
+          icon="calendar"
+          title={t('Bills')}
+          subtitle={nextBill ?? t('What’s coming up, and repeating charges')}
+          right={needs.bills > 0 ? <Count testId="bills-count">{needs.bills === 1 ? t('1 late') : t('{{count}} late', { count: needs.bills })}</Count> : undefined}
+          onClick={() => navigate('/bills')}
+          chevron
+          testId="nav-bills"
+        />
         <ListRow icon="rules" title={t('Rules')} subtitle={t('Where charges go on their own')} onClick={() => navigate('/rules')} chevron testId="nav-rules" />
         <ListRow icon="payee" title={t('Payees')} onClick={() => navigate('/payees')} chevron testId="nav-payees" />
         <ListRow icon="tag" title={t('Tags')} subtitle={t('Labels you add to transactions')} onClick={() => navigate('/tags')} chevron testId="nav-tags" />

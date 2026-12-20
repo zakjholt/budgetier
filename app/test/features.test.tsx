@@ -404,9 +404,12 @@ test('repeat a charge as a bill, then see it under Bills', async () => {
   await user.click(await screen.findByTestId('nav-bills', {}, T));
   const bills = await screen.findByTestId('bills-screen', {}, T);
   await waitFor(() => expect(bills.textContent).toMatch(/Kroger/), T);
-  await user.click(within(bills).getByTestId('nav-schedules'));
-  const page = await screen.findByTestId('actual-screen', {}, T);
-  await waitFor(() => expect(page.textContent).toMatch(/schedule/i), T);
+  // Bills is the one list now: no second All schedules page.
+  expect(within(bills).queryByTestId('nav-schedules')).toBeNull();
+  const id = ((await aqlQuery(q('transactions').filter({ id: tx.id }).select('schedule'))) as { data: Array<{ schedule: string }> }).data[0].schedule;
+  await user.click(within(bills).getByTestId(`bill-${id}`));
+  const page = await screen.findByTestId('bill-screen', {}, T);
+  await waitFor(() => expect(page.textContent).toMatch(/A charge from Kroger/), T);
 }, 240000);
 
 test('after picking a category, Always makes a rule for that payee', async () => {
