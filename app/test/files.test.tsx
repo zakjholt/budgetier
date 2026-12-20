@@ -63,16 +63,35 @@ async function importFile(account: string, file: string, count: number) {
 }
 
 test('import a QIF file into an account', async () => {
+  // A QIF row has no id, so Actual matches it to an existing charge of the
+  // same amount a few days either side. The demo budget is full of small
+  // charges around today, so these amounts are ones it never makes, and the
+  // payees are unique to the run because the budget outlasts a run.
+  const run = Math.floor(Math.random() * 900) + 100;
+  const bakery = -(432100 + run);
+  const parking = -(187600 + run);
+  const dollars = (c: number) => (c / 100).toFixed(2);
   const file = path.join(dir, 'bank.qif');
   fs.writeFileSync(
     file,
-    ['!Type:Bank', 'D12/01/2026', 'T-23.45', 'PQif Bakery', '^', 'D12/03/2026', 'T-7.00', 'PQif Parking', '^', ''].join('\n'),
+    [
+      '!Type:Bank',
+      'D12/01/2026',
+      `T${dollars(bakery)}`,
+      `PQif Bakery ${run}`,
+      '^',
+      'D12/03/2026',
+      `T${dollars(parking)}`,
+      `PQif Parking ${run}`,
+      '^',
+      '',
+    ].join('\n'),
   );
   const account = await accountId('Bank of America');
   await importFile(account, file, 2);
   await waitFor(async () => {
-    expect(await payeeTx(account, 'Qif Bakery')).toMatchObject([{ amount: -2345, date: '2026-12-01' }]);
-    expect(await payeeTx(account, 'Qif Parking')).toMatchObject([{ amount: -700, date: '2026-12-03' }]);
+    expect(await payeeTx(account, `Qif Bakery ${run}`)).toMatchObject([{ amount: bakery, date: '2026-12-01' }]);
+    expect(await payeeTx(account, `Qif Parking ${run}`)).toMatchObject([{ amount: parking, date: '2026-12-03' }]);
   }, T);
 }, 240000);
 
