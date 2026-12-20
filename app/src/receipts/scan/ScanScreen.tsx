@@ -14,6 +14,7 @@ import { parseAmountInput } from '../../goals/goalLines';
 import { useShowError } from '../../ui/errors';
 import { Icon } from '../../ui/icons';
 import { Banner, Button, Field, Header, Input, Loading, Screen } from '../../ui/kit';
+import { PhotoViewer } from '../../ui/PhotoViewer';
 import { localDay } from '../parse';
 
 import type { Scan } from './matchScan';
@@ -81,6 +82,7 @@ export function ScanScreen() {
   const [fields, setFields] = useState<Fields | null>(null);
   const [note, setNote] = useState<'no-reader' | 'unread' | 'failed' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [viewing, setViewing] = useState(false);
   const started = useRef(false);
 
   const take = async (file: Blob) => {
@@ -181,7 +183,16 @@ export function ScanScreen() {
         </div>
       )}
 
-      {url && <img className="s-scan-photo" src={url} alt={t('Receipt photo')} data-testid="scan-photo" />}
+      {url && (
+        <button type="button" className="s-scan-photo-button" onClick={() => setViewing(true)} data-testid="scan-photo-zoom">
+          <img className="s-scan-photo" src={url} alt={t('Receipt photo')} data-testid="scan-photo" />
+          <span className="s-scan-zoom">
+            <Icon name="search" size={14} />
+            {t('Tap to zoom')}
+          </span>
+        </button>
+      )}
+      {viewing && url && <PhotoViewer url={url} title={fields?.merchant || t('Receipt')} onClose={() => setViewing(false)} />}
 
       {phase === 'reading' && <Loading text={t('Reading the receipt…')} />}
 

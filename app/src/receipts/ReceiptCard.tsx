@@ -8,7 +8,7 @@ import { useNotes } from '@actual-app/web/src/hooks/useNotes';
 
 import { Icon } from '../ui/icons';
 import { Button, Money } from '../ui/kit';
-import { Sheet } from '../ui/Sheet';
+import { PhotoViewer } from '../ui/PhotoViewer';
 
 import { gmailAvailable } from './gmail';
 import { gmailLink, orderLink } from './parse';
@@ -55,16 +55,9 @@ export function usePhotoUrl(id: string | null) {
   return url;
 }
 
-/** A receipt photo, full width in a sheet. */
+/** A receipt photo over the whole screen, to zoom in on. */
 export function PhotoSheet({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <Sheet title={title} onClose={onClose} testId="receipt-photo">
-      <div style={{ padding: '0 16px 16px' }}>
-        <img className="s-scan-full" src={url} alt={t('Receipt photo')} />
-      </div>
-    </Sheet>
-  );
+  return <PhotoViewer url={url} title={title} onClose={onClose} />;
 }
 
 export function ReceiptCard({ transactionId, amount }: { transactionId: string; amount?: number }) {

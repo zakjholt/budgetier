@@ -364,6 +364,19 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-scan-start p { margin: 0; }
 .s-scan-photo { display: block; max-width: calc(100% - 32px); max-height: 38vh; margin: 14px auto 0; border-radius: calc(10px * var(--round)); border: 1px solid var(--rule); object-fit: contain; background: var(--panel-2); }
 .s-scan-full { display: block; width: 100%; height: auto; border-radius: calc(10px * var(--round)); }
+/* Full-screen photo with pinch to zoom */
+.s-viewer { position: fixed; inset: 0; z-index: 3100; background: #000; color: #fff; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.s-viewer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; }
+.s-viewer-bar .s-iconbtn { color: #fff; }
+.s-viewer-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-viewer-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.s-viewer-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; will-change: transform; -webkit-touch-callout: none; }
+.s-viewer-hint { padding: 10px 16px 14px; text-align: center; font-size: 13px; color: rgba(255, 255, 255, .7); }
+.s-scan-photo-button { display: block; position: relative; margin: 14px auto 0; padding: 0; border: 0; background: none; max-width: calc(100% - 32px); }
+.s-scan-photo-button .s-scan-photo { margin: 0; max-width: 100%; }
+.s-scan-zoom { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; font-size: 12px; }
 .s-check-row { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; }
 .s-check-row input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
 .s-check-row > span { display: flex; flex-direction: column; gap: 2px; }

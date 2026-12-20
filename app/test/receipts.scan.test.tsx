@@ -36,6 +36,9 @@ function linesOf(rows: string[]): TextLine[] {
 }
 
 beforeAll(async () => {
+  // jsdom can't make addresses for photos; the app shows them from these.
+  URL.createObjectURL ??= () => 'blob:receipt-photo';
+  URL.revokeObjectURL ??= () => undefined;
   setTextReader(async () => {
     readCount++;
     return linesOf(reading);
@@ -95,6 +98,22 @@ test('scan a restaurant receipt; it waits, then links itself when the charge wit
   expect((screen.getByTestId('scan-date') as HTMLInputElement).value).toBe(localDay(daysAgo(2)));
   expect((screen.getByTestId('scan-total') as HTMLInputElement).value).toBe(fmt(total));
   expect((screen.getByTestId('scan-tip') as HTMLInputElement).checked).toBe(true);
+
+  // Tapping the photo opens it over the whole screen, to zoom in on the total.
+  await user.click(screen.getByTestId('scan-photo-zoom'));
+  const viewer = await screen.findByTestId('photo-viewer', {}, T);
+  const photo = within(viewer).getByTestId('photo-viewer-photo');
+  expect(photo.style.transform).toContain('scale(1)');
+  await user.dblClick(within(viewer).getByTestId('photo-viewer-stage'));
+  expect(photo.style.transform).toContain('scale(3)');
+  expect(viewer.textContent).toMatch(/Double-tap to zoom out/);
+  await user.dblClick(within(viewer).getByTestId('photo-viewer-stage'));
+  expect(photo.style.transform).toContain('scale(1)');
+  await user.click(within(viewer).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('photo-viewer')).toBeNull(), T);
+  // What was typed is still there.
+  expect((screen.getByTestId('scan-merchant') as HTMLInputElement).value).toBe(`Diner ${run}`);
+
   await user.click(screen.getByTestId('save-scan'));
 
   // No charge yet: it waits, synced as a budget note, with its photo kept here.
