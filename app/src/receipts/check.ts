@@ -5,11 +5,11 @@ import { q } from '@actual-app/core/shared/query';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { Gmail, gmailTiming, helperFetch, NeedsSignIn, receiptQuery, usingHelper } from './gmail';
-import { matchReceipts } from './match';
+import { filterOpenReceipts, matchReceipts } from './match';
 import type { MatchTx } from './match';
 import { parseReceiptEmail } from './parse';
 import type { Receipt } from './parse';
-import { loadLinks, loadState, saveLink, saveState } from './store';
+import { loadLinks, loadState, PARSER_VERSION, saveLink, saveState } from './store';
 
 export type CheckResult = { read: number; found: number; linked: number };
 
@@ -111,7 +111,11 @@ async function run(interactive: boolean): Promise<CheckResult> {
     throw e;
   }
   const seen = new Set(state.seen);
-  const fresh = ids.filter(id => !seen.has(id)).reverse();
+  // A changed parser reads the saved emails again: it may now skip some (they
+  // aren't charges) or total others differently. Links are kept in the budget,
+  // so they stay. Paper receipts have no email to read.
+  const reread = new Set(state.parserVersion === PARSER_VERSION ? [] : state.receipts.filter(r => r.source !== 'scan').map(r => r.messageId));
+  const fresh = [...new Set([...ids.filter(id => !seen.has(id)).reverse(), ...reread])];
   const found: Receipt[] = [];
   const read: string[] = [];
   let failure: unknown = null;
@@ -148,8 +152,10 @@ async function run(interactive: boolean): Promise<CheckResult> {
   state = saveState({
     ...now,
     seen: [...now.seen, ...read.filter(id => !now.seen.includes(id))],
-    receipts: [...now.receipts.filter(r => !found.some(f => f.messageId === r.messageId)), ...found],
+    // What was read again replaces what was saved, or goes if it isn't a receipt now.
+    receipts: [...now.receipts.filter(r => !read.includes(r.messageId) && !found.some(f => f.messageId === r.messageId)), ...found],
     lastChecked: failure ? now.lastChecked : startedAt,
+    parserVersion: failure ? now.parserVersion : PARSER_VERSION,
     // Kept so a failed automatic check shows on the Receipts screen.
     lastError: failure ? describeFailure(failure) : null,
   });
@@ -159,7 +165,7 @@ async function run(interactive: boolean): Promise<CheckResult> {
   }
 
   const linked = await linkReceipts(state.receipts);
-  return { read: read.length, found: found.length, linked };
+  return { read: read.filter(id => !reread.has(id)).length, found: found.filter(f => !reread.has(f.messageId)).length, linked };
 }
 
 export async function transactionsAround(receipts: Receipt[]): Promise<MatchTx[]> {
@@ -178,8 +184,7 @@ export async function transactionsAround(receipts: Receipt[]): Promise<MatchTx[]
 /** Links the receipts that aren't linked yet; returns how many were linked. */
 export async function linkReceipts(receipts: Receipt[]) {
   const { links, dismissed } = await loadLinks();
-  const linkedMessages = new Set([...links.values()].map(l => l.messageId).concat([...dismissed]));
-  const open = receipts.filter(r => !linkedMessages.has(r.messageId));
+  const open = filterOpenReceipts(receipts, links.values(), dismissed, new Set());
   if (open.length === 0) return 0;
   const txs = await transactionsAround(open);
   const pairs = matchReceipts(open, txs, new Set(links.keys()));

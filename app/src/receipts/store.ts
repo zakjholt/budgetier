@@ -78,19 +78,26 @@ export type DeviceState = {
   hidden: string[];
   /** Why the last check stopped, if it did. Cleared by the next full check. */
   lastError?: { message: string; at: number } | null;
+  /** Which reading of the emails made `receipts`; a check re-reads them when the parser has changed. */
+  parserVersion?: number;
 };
 
 const KEY = 'budgetier.receipts';
 const KEEP_DAYS = 120;
+/** Raise it when parse.ts changes what it makes of an email. */
+export const PARSER_VERSION = 2;
 
 export function emptyState(): DeviceState {
-  return { connected: false, email: null, lastChecked: null, seen: [], receipts: [], hidden: [] };
+  return { connected: false, email: null, lastChecked: null, seen: [], receipts: [], hidden: [], parserVersion: PARSER_VERSION };
 }
 
 export function loadState(): DeviceState {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...emptyState(), ...(JSON.parse(raw) as Partial<DeviceState>) } : emptyState();
+    if (!raw) return emptyState();
+    // What was saved by an older version has no parser version: it needs re-reading.
+    const saved = JSON.parse(raw) as Partial<DeviceState>;
+    return { ...emptyState(), ...saved, parserVersion: saved.parserVersion };
   } catch {
     return emptyState();
   }

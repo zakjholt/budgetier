@@ -2,7 +2,7 @@
 // transaction: not linked, not dismissed and not hidden.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { candidatesFor } from './match';
+import { candidatesFor, filterOpenReceipts } from './match';
 import type { Receipt } from './parse';
 import { transactionsAround } from './check';
 import { loadLinks, loadState, subscribe } from './store';
@@ -35,9 +35,7 @@ export function useOpenReceipts(): Receipt[] | null {
   }, [state]);
   return useMemo(() => {
     if (!loaded) return null;
-    const linked = new Set([...loaded.links.values()].map(l => l.messageId));
-    const hidden = new Set(state.hidden);
-    return state.receipts.filter(r => !linked.has(r.messageId) && !loaded.dismissed.has(r.messageId) && !hidden.has(r.messageId));
+    return filterOpenReceipts(state.receipts, loaded.links.values(), loaded.dismissed, new Set(state.hidden));
   }, [loaded, state]);
 }
 

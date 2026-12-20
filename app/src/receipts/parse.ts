@@ -65,11 +65,18 @@ const ORDER_TOTALS = [
 ];
 const REFUND_TOTALS = ['Refund total', 'Total refund', 'Refund amount', 'Amount refunded', 'Refunded', 'Refund subtotal', 'Refund'];
 
-const SKIP_SUBJECT = /\b(?:shipped|shipping|on (?:its|the) way|out for delivery|delivered|arriving|tracking|review|rate your|survey|password|sign[- ]in|verify|newsletter|sale|deals?|coupon|cart|wish ?list|subscribe)\b|% off/i;
+const SKIP_SUBJECT = /\b(?:shipped|shipping|on (?:its|the) way|out for delivery|delivered|arriving|tracking|review|rate your|survey|password|sign[- ]in|verify|newsletter|sale|deals?|coupon|cart|wish ?list|subscribe|return request|drop[- ]?off confirmed|awaiting confirmation|how did it go|you authorized a payment)\b|% off/i;
 const ORDER_SUBJECT = /\b(?:order|ordered|receipt|purchase|invoice|payment|paid|confirm(?:ed|ation)|booking|reservation|trip|ride|rental|subscription|renewal|thanks for (?:your|shopping))\b/i;
 // Receipts whose subject says none of that still say so in the body.
 const RECEIPT_BODY = /\b(?:receipt|order (?:number|no\.?|#|id)|amount charged|total charged|charged to|paid with|payment method|thanks for (?:riding|your order|your purchase|shopping))\b/i;
 const REFUND_SUBJECT = /\brefund/i;
+// A refund paid back as store credit never posts to a bank or card.
+const STORE_CREDIT_REFUND = [
+  /\b(?:to|credited to)\s+your\s+amazon(?:\s+account)?\s+balance\b/i,
+  /\brefund method\b[^\n]{0,40}\b(?:amazon(?:\s+account)?\s+balance|gift card balance|store credit)\b/i,
+];
+// "Charged" in a sentence about the future, like "will be automatically charged".
+const FUTURE_CHARGE = /\b(?:will be(?: automatically)?|would be|to be|be automatically)\s*$/i;
 
 export function senderParts(from: string) {
   const address = (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
@@ -120,15 +127,18 @@ function escape(s: string) {
 export function amountAfter(text: string, labels: string[]) {
   for (const label of labels) {
     // The label, then the amount on the same line or the next one
-    // (receipts are often two-column tables).
-    const re = new RegExp(`(?:^|[\\s|])${escape(label)}\\b[^\\n$\\d]{0,30}(?:\\n[^\\n$\\d]{0,10})?${MONEY}`, 'gim');
+    // (receipts are often two-column tables). A bracket in between means the
+    // amount belongs to a side note, like "(currently $19.99/month)".
+    const re = new RegExp(`(?:^|[\\s|])${escape(label)}\\b[^\\n$\\d(]{0,30}(?:\\n[^\\n$\\d(]{0,10})?${MONEY}`, 'gim');
     let found: number | null = null;
     for (const m of text.matchAll(re)) {
+      if (label === 'Charged' && FUTURE_CHARGE.test(text.slice(Math.max(0, m.index - 30), m.index))) continue;
       found = toCents(m[1]);
       // For a bare "Total" the last one on a receipt is the final amount.
       if (label !== 'Total') break;
     }
-    if (found != null && found > 0) return found;
+    // A labelled $0.00 is the answer (a free trial), not a reason to try a looser label.
+    if (found != null) return found;
   }
   return null;
 }
@@ -161,18 +171,31 @@ export function labelFromSubject(subject: string): { label: string | null; count
   return { label: null, count: null };
 }
 
+// PayPal sends the receipt for what you bought elsewhere; the store's name is
+// in the subject ("Wayfair US: $38.15 USD") or in the body.
+function paypalMerchant(subject: string, text: string) {
+  const found =
+    subject.match(/^(.+?):\s*(?:USD|US\$)?\s*\$[\d,]+\.\d{2}\b/)?.[1] ??
+    text.match(/\bYou paid\s+(?:USD|US\$)?\s*\$[\d,]+\.\d{2}(?:\s+USD)?\s+to\s+([^\n.]{2,60})/i)?.[1] ??
+    text.match(/\bPayment to\s*\n\s*([^\n]{2,60})/i)?.[1];
+  return found?.replace(/\s*(?:\.{3}|…)\s*$/, '').trim() || 'PayPal';
+}
+
 export function parseReceiptEmail(email: ReceiptEmail): Receipt | null {
   const subject = email.subject.trim();
   const refund = REFUND_SUBJECT.test(subject);
   if (!refund && (SKIP_SUBJECT.test(subject) || !(ORDER_SUBJECT.test(subject) || RECEIPT_BODY.test(email.text)))) return null;
+  const { domain, address } = senderParts(email.from);
+  // Amazon's return emails quote what a return will refund; they aren't charges.
+  if (!refund && (/^return@amazon\./.test(address) || /total estimated refund/i.test(email.text))) return null;
+  if (refund && STORE_CREDIT_REFUND.some(re => re.test(email.text))) return null;
   const total = amountAfter(email.text, refund ? REFUND_TOTALS : ORDER_TOTALS);
-  if (total == null) return null;
-  const { domain } = senderParts(email.from);
+  if (total == null || total <= 0) return null;
   const { label, count } = labelFromSubject(subject);
   return {
     messageId: email.id,
     kind: refund ? 'refund' : 'order',
-    merchant: merchantName(email.from),
+    merchant: domain === 'paypal.com' ? paypalMerchant(subject, email.text) : merchantName(email.from),
     domain,
     orderId: orderNumber(subject, email.text),
     date: localDay(email.date),
