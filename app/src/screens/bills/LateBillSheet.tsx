@@ -4,32 +4,23 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
-import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { usePayees } from '@actual-app/web/src/hooks/usePayees';
-import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
-import { useDispatch } from '@actual-app/web/src/redux';
 
 import { useShowError } from '../../ui/errors';
-import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, Money } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
+import { useBillActions } from './useBillActions';
+
 import { likelyPayments, type Candidate, type Match } from './bills';
 import type { Bill } from './useBills';
-
-/** Links a charge to a bill as the payment due on `due`, then moves the bill on past that date. */
-export async function linkPayment(billId: string, transactionId: string, due: string) {
-  await send('transactions-batch-update', { updated: [{ id: transactionId, schedule: billId }] } as never);
-  const { data } = (await aqlQuery(q('schedules').filter({ id: billId }).select(['next_date']))) as { data: Array<{ next_date: string | null }> };
-  if (data[0]?.next_date && data[0].next_date <= due) await send('schedule/skip-next-date', { id: billId });
-}
 
 export function useLikelyPayments(bill: Bill | null) {
   const [matches, setMatches] = useState<Match[] | null>(null);
@@ -40,7 +31,7 @@ export function useLikelyPayments(bill: Bill | null) {
     void (
       aqlQuery(
         q('transactions')
-          .filter({ schedule: null, transfer_id: null, date: { $gte: from }, amount: { $lt: 0 } })
+          .filter({ schedule: null, transfer_id: null, date: { $gte: from }, amount: bill.outgoing ? { $lt: 0 } : { $gt: 0 } })
           .options({ splits: 'none' })
           .select(['id', 'date', 'amount', 'payee', 'account']),
       ) as Promise<{ data: Candidate[] }>
@@ -49,7 +40,7 @@ export function useLikelyPayments(bill: Bill | null) {
         if (cancelled) return;
         setMatches(
           likelyPayments(
-            { next_date: bill.schedule.next_date, amount: bill.amount, amountOp: bill.schedule._amountOp, payee: bill.schedule._payee ?? null, account: bill.schedule._account ?? null },
+            { next_date: bill.schedule.next_date, amount: bill.amount, amountOp: bill.schedule._amountOp, payee: bill.schedule._payee ?? null, account: bill.schedule._account ?? null, outgoing: bill.outgoing },
             data,
           ),
         );
@@ -65,7 +56,6 @@ export function useLikelyPayments(bill: Bill | null) {
 export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const dispatch = useDispatch();
   const showError = useShowError();
   const locale = useLocale();
   const { data: payees = [] } = usePayees();
@@ -74,17 +64,14 @@ export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
   const [busy, setBusy] = useState<string | null>(null);
   const due = bill.schedule.next_date;
   const day = (d: string) => monthUtils.format(d, 'EEE MMM d', locale);
-  const done = (message: string) => {
-    haptic('confirm');
-    dispatch(addNotification({ notification: { type: 'message', message } }));
-    onClose();
-  };
+  const actions = useBillActions();
 
-  const run = async (key: string, work: () => Promise<unknown>, message: string, failed: string) => {
+  // Each step records itself in Recent changes and toasts with Undo.
+  const run = async (key: string, work: () => Promise<unknown>, failed: string) => {
     setBusy(key);
     try {
       await work();
-      done(message);
+      onClose();
     } catch (e) {
       showError(failed, e);
     } finally {
@@ -104,7 +91,7 @@ export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
       case 'amount':
         return t('Same payee, a different amount');
       case 'name':
-        return t('Close amount, under another name');
+        return t('Close amount, from another payee');
     }
   };
 
@@ -132,7 +119,11 @@ export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
                     variant={i === 0 ? 'primary' : 'secondary'}
                     busy={busy === m.id}
                     onClick={() =>
-                      void run(m.id, () => linkPayment(bill.id, m.id, due), t('Linked it to {{name}}.', { name: bill.name }), t('Couldn’t link the payment.'))
+                      void run(
+                        m.id,
+                        () => actions.link(bill, { id: m.id, date: m.date, amount: m.amount, payeeName: payees.find(p => p.id === m.payee)?.name ?? null }),
+                        t('Couldn’t link the payment.'),
+                      )
                     }
                   >
                     {t('Link')}
@@ -155,7 +146,7 @@ export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
             disabled={!!busy}
             data-testid="skip-bill"
             onClick={() =>
-              void run('skip', () => send('schedule/skip-next-date', { id: bill.id }), t('Skipped this {{name}}.', { name: bill.name }), t('Couldn’t skip the bill.'))
+              void run('skip', () => actions.skip(bill), t('Couldn’t skip the bill.'))
             }
           >
             <Icon name="redo" size={18} />
@@ -164,19 +155,14 @@ export function LateBillSheet({ bill, onClose }: { bill: Bill; onClose: () => vo
               <span className="s-hint">{t('Nothing to pay this time. The bill moves to its next date.')}</span>
             </span>
           </button>
-          {bill.schedule._account && (
+          {bill.schedule._account && !bill.accountClosed && (
             <button
               type="button"
               className="s-action"
               disabled={!!busy}
               data-testid="post-bill"
               onClick={() =>
-                void run(
-                  'post',
-                  () => send('schedule/post-transaction', { id: bill.id, today: true }),
-                  t('Added the {{name}} payment.', { name: bill.name }),
-                  t('Couldn’t add the payment.'),
-                )
+                void run('post', () => actions.post(bill), t('Couldn’t add the payment.'))
               }
             >
               <Icon name="plus" size={18} />

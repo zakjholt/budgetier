@@ -183,7 +183,7 @@ export function BillsScreen() {
       {(Object.keys(groups) as GroupKey[]).map(key => {
         const list = groups[key];
         if (!list.length) return null;
-        const total = list.reduce((sum, b) => sum + (b.outgoing ? b.amount : 0), 0);
+        const total = list.reduce((sum, b) => sum + (b.outgoing && b.status !== 'paid' ? b.amount : 0), 0);
         return (
           <Section key={key} title={titles[key]} right={<Money value={total} tone="dim" />}>
             {list.map(b => (

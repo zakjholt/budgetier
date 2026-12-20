@@ -152,17 +152,18 @@ export type Match = Candidate & { reason: 'exact' | 'late' | 'name' | 'amount'; 
 /**
  * Charges that could be a late bill's payment: not linked to any bill, from
  * 10 days before the date on, with the payee the same or the amount close
- * (a close amount under another payee only within 5 days of the date).
+ * (another payee only in the bill's account and within 5 days of the date).
  */
 export function likelyPayments(
-  bill: { next_date: string; amount: number; amountOp?: string | null; payee: string | null; account: string | null },
+  bill: { next_date: string; amount: number; amountOp?: string | null; payee: string | null; account: string | null; outgoing?: boolean },
   charges: readonly Candidate[],
 ): Match[] {
   const { low, high } = amountRange(bill.amount, bill.amountOp);
   const slack = Math.max(approxThreshold(bill.amount), 100);
   const out: Match[] = [];
   for (const c of charges) {
-    if (c.amount >= 0) continue;
+    // A bill you pay matches money out; a bill paid to you (a paycheck) matches money in.
+    if ((bill.outgoing ?? true) ? c.amount >= 0 : c.amount <= 0) continue;
     if (monthUtils.differenceInCalendarDays(c.date, bill.next_date) < -10) continue;
     const amount = Math.abs(c.amount);
     const samePayee = !!bill.payee && c.payee === bill.payee;
@@ -170,8 +171,8 @@ export function likelyPayments(
     const closeAmount = exactAmount || Math.abs(amount - bill.amount) <= slack;
     if (!samePayee && !closeAmount) continue;
     const days = Math.abs(monthUtils.differenceInCalendarDays(c.date, bill.next_date));
-    // Another payee with a close amount counts only near the date.
-    if (!samePayee && !exactAmount && days > 5) continue;
+    // Another payee counts only in the bill's account, near the date, with the amount the bill links at or close to it.
+    if (!samePayee && (c.account !== bill.account || days > 5)) continue;
     const score = (samePayee ? 4 : 0) + (exactAmount ? 3 : closeAmount ? 1 : 0) + (c.account === bill.account ? 1 : 0) - days / 10;
     const reason: Match['reason'] = samePayee && exactAmount ? (days > DATE_SLACK_DAYS ? 'late' : 'exact') : samePayee ? 'amount' : 'name';
     out.push({ ...c, reason, score });

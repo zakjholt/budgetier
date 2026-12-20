@@ -155,4 +155,86 @@ test('All schedules is gone: Actual’s schedules list opens Bills, with ended b
   expect(ended.textContent).toMatch(/Signal Water/);
   await user.click(ended);
   await within(bills).findByTestId(`bill-${bill.id}`, {}, T);
+  // A one-off bill that was paid is over too, so it's under Ended and not Late.
+  const internet = await billFor('Signal Internet');
+  await within(bills).findByTestId(`bill-${internet.id}`, {}, T);
+  expect(within(bills).getAllByTestId(`bill-${internet.id}`)).toHaveLength(1);
+}, 240000);
+
+test('skipping a bill can be undone from its toast, and shows in Recent changes', async () => {
+  const account = await idOf('accounts', 'Bank of America');
+  const payee = (await send('payee-create', { name: 'Signal Phone' })) as string;
+  const start = monthUtils.addDays(monthUtils.currentDay(), 4);
+  await send('schedule/create', {
+    schedule: { name: null, posts_transaction: false },
+    conditions: [
+      { op: 'is', field: 'payee', value: payee },
+      { op: 'is', field: 'account', value: account },
+      { op: 'is', field: 'amount', value: -6500 },
+      { op: 'isapprox', field: 'date', value: { start, frequency: 'monthly', interval: 1, patterns: [], skipWeekend: false, weekendSolveMode: 'after', endMode: 'never' } },
+    ],
+  } as never);
+  const bill = await billFor('Signal Phone');
+  expect(bill.next_date).toBe(start);
+
+  const { user } = await openApp(`#/bills/${bill.id}`);
+  const page = await screen.findByTestId('bill-screen', {}, T);
+  await user.click(within(page).getByTestId('bill-skip'));
+  await waitFor(async () => expect((await billFor('Signal Phone')).next_date! > start).toBe(true), T);
+  const toast = (await screen.findByText(/Skipped this Signal Phone/, {}, T)).closest('.s-toast') as HTMLElement;
+  await user.click(within(toast).getByRole('button', { name: 'Undo' }));
+  await waitFor(async () => expect((await billFor('Signal Phone')).next_date).toBe(start), T);
+
+  await openApp('#/changes');
+  const list = await screen.findAllByTestId('change-entry', {}, T);
+  expect(list[0].textContent).toMatch(/Undid: Skipped Signal Phone/);
+  expect(list[1].textContent).toMatch(/Skipped Signal Phone/);
+  expect(list[1].textContent).toMatch(/Undone/);
+}, 240000);
+
+test('a payment added for a late bill can be undone from Recent changes', async () => {
+  const account = await idOf('accounts', 'Bank of America');
+  const payee = (await send('payee-create', { name: 'Signal Gas' })) as string;
+  const due = monthUtils.subDays(monthUtils.currentDay(), 2);
+  await send('schedule/create', {
+    schedule: { name: null, posts_transaction: false },
+    conditions: [
+      { op: 'is', field: 'payee', value: payee },
+      { op: 'is', field: 'account', value: account },
+      { op: 'is', field: 'amount', value: -4200 },
+      { op: 'is', field: 'date', value: due },
+    ],
+  } as never);
+  const bill = await billFor('Signal Gas');
+  const payments = async () =>
+    ((await aqlQuery(q('transactions').filter({ schedule: bill.id }).select(['id', 'amount']))) as { data: Array<{ id: string; amount: number }> }).data;
+
+  const { user } = await openApp('#/bills');
+  await user.click(await screen.findByTestId(`bill-${bill.id}`, {}, T));
+  const sheet = await screen.findByTestId('late-bill', {}, T);
+  await user.click(within(sheet).getByTestId('post-bill'));
+  await waitFor(async () => expect((await payments()).map(p => p.amount)).toEqual([-4200]), T);
+
+  await openApp('#/changes');
+  const entry = (await screen.findAllByTestId('change-entry', {}, T))[0];
+  expect(entry.textContent).toMatch(/Added the Signal Gas payment/);
+  await user.click(entry);
+  const detail = await screen.findByTestId('change-detail', {}, T);
+  await user.click(within(detail).getByTestId('undo-entry'));
+  const undo = await screen.findByTestId('preview-sheet', {}, T);
+  await user.click(within(undo).getByTestId('preview-confirm'));
+  await waitFor(async () => expect(await payments()).toEqual([]), T);
+  await waitFor(async () => expect((await billFor('Signal Gas')).next_date).toBe(due), T);
+}, 240000);
+
+test('rules made by bills show in Rules, labelled, and open their bill', async () => {
+  const bill = await billFor('Signal Phone');
+  const { user } = await openApp('#/rules');
+  const page = await screen.findByTestId('rules-screen', {}, T);
+  const row = await within(page).findByTestId(`bill-rule-${bill.id}`, {}, T);
+  expect(page.textContent).toMatch(/From bills/);
+  expect(row.textContent).toMatch(/From Signal Phone in Bank of America/);
+  expect(row.textContent).toMatch(/Links to the Signal Phone bill/);
+  await user.click(row);
+  await screen.findByTestId('bill-screen', {}, T);
 }, 240000);

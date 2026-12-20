@@ -5,7 +5,7 @@ import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import type { Cell } from './model';
 
-export type ChangeSource = 'month-tools' | 'next-step' | 'cover' | 'group-menu' | 'category-menu' | 'transactions' | 'assistant' | 'undo' | 'reports';
+export type ChangeSource = 'month-tools' | 'next-step' | 'cover' | 'group-menu' | 'category-menu' | 'transactions' | 'assistant' | 'undo' | 'reports' | 'bills';
 
 export type TxRow = {
   id: string;
@@ -17,14 +17,19 @@ export type TxRow = {
   after: Partial<TransactionEntity>;
 };
 
+export type BillLine = { key: string; label: string; before: string; after: string };
+
 export type JournalEntry = {
   id: string;
   at: number;
   label: string;
   source: ChangeSource;
   month?: string;
-  kind: 'budget' | 'transactions';
+  kind: 'budget' | 'transactions' | 'bill';
+  /** The engine's cells, for budget and bill entries; undo writes them back. */
   cells?: Cell[];
+  /** What a bill change did, in words (its cells are a bill's date and its payments). */
+  bill?: { lines: BillLine[] };
   tx?: {
     kind: 'edit' | 'duplicate' | 'delete';
     field?: string;

@@ -34,6 +34,8 @@ export type Bill = {
   category: string | null;
   categoryName: string | null;
   categoryFromRule: boolean;
+  /** Its account is closed, so nothing new links to it. */
+  accountClosed: boolean;
   every: Every | 'other';
   group: GroupKey | 'ended';
   ready: Readiness | undefined;
@@ -112,7 +114,9 @@ export function useBills() {
           categoryName: categories.find(c => c.id === category)?.name ?? null,
           categoryFromRule: !!ruleCategory,
           every: everyOf(s._date),
-          group: (s.completed || status === 'completed' || !s.next_date
+          accountClosed: !!account?.closed,
+          // A one-off that's been paid, or a bill on a closed account, is over.
+          group: (s.completed || status === 'completed' || !s.next_date || (status === 'paid' && everyOf(s._date) === 'once') || account?.closed
             ? 'ended'
             : groupFor(s.next_date, today)) as Bill['group'],
         };
@@ -140,8 +144,10 @@ export function useBills() {
 export function useLateBills() {
   const query = useMemo(() => allBillsQuery(), []);
   const { schedules, statuses, isLoading } = useSchedules({ query });
-  return useMemo(
-    () => (isLoading ? [] : schedules.filter(s => !s.completed && statuses.get(s.id) === 'missed')),
-    [isLoading, schedules, statuses],
-  );
+  const { data: accounts = [] } = useAccounts();
+  return useMemo(() => {
+    if (isLoading) return [];
+    const closed = new Set(accounts.filter(a => a.closed).map(a => a.id));
+    return schedules.filter(s => !s.completed && statuses.get(s.id) === 'missed' && !(s._account && closed.has(s._account)));
+  }, [isLoading, schedules, statuses, accounts]);
 }

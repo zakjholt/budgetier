@@ -59,7 +59,8 @@ test('a late bill’s likely payments: same payee first, then a close amount', (
   const bill = { next_date: '2026-12-15', amount: 14000, amountOp: 'is', payee: 'fast', account: 'checking' };
   const charges = [
     { id: 'late', date: '2026-12-18', amount: -14000, payee: 'fast', account: 'checking' },
-    { id: 'other-name', date: '2026-12-16', amount: -13950, payee: 'fastnet', account: 'visa' },
+    { id: 'other-name', date: '2026-12-16', amount: -13950, payee: 'fastnet', account: 'checking' },
+    { id: 'other-card', date: '2026-12-16', amount: -14000, payee: 'shop', account: 'visa' },
     { id: 'old', date: '2026-11-15', amount: -14000, payee: 'fast', account: 'checking' },
     { id: 'unrelated', date: '2026-12-17', amount: -4500, payee: 'gym', account: 'checking' },
     { id: 'income', date: '2026-12-17', amount: 14000, payee: 'fast', account: 'checking' },
@@ -68,4 +69,22 @@ test('a late bill’s likely payments: same payee first, then a close amount', (
   expect(matches.map(m => m.id)).toEqual(['late', 'other-name']);
   expect(matches[0].reason).toBe('late');
   expect(matches[1].reason).toBe('name');
+});
+
+test('a bill you pay never matches money in, and a paycheck bill only matches money in', () => {
+  const charges = [
+    { id: 'out', date: '2026-12-15', amount: -117624, payee: 'work', account: 'checking' },
+    { id: 'in', date: '2026-12-15', amount: 117624, payee: 'work', account: 'checking' },
+  ];
+  const base = { next_date: '2026-12-15', amount: 117624, amountOp: 'is', payee: 'work', account: 'checking' };
+  expect(likelyPayments({ ...base, outgoing: true }, charges).map(m => m.id)).toEqual(['out']);
+  expect(likelyPayments({ ...base, outgoing: false }, charges).map(m => m.id)).toEqual(['in']);
+});
+
+test('a new bill goal goes before the trailing top-ups, like the goals editor', async () => {
+  const { billGoalPlace } = await import('../src/screens/bills/billGoal');
+  const def = (...ts: Array<{ priority: number; type: string; monthly?: number | null }>) => JSON.stringify(ts.map(x => ({ directive: 'template', ...x })));
+  expect(billGoalPlace([])).toEqual({ priority: 1, bump: null });
+  expect(billGoalPlace([{ id: 'a', goal_def: def({ priority: 1, type: 'simple', monthly: 100 }) }, { id: 'b', goal_def: def({ priority: 2, type: 'simple', monthly: 50 }) }])).toEqual({ priority: 3, bump: null });
+  expect(billGoalPlace([{ id: 'a', goal_def: def({ priority: 1, type: 'simple', monthly: 100 }) }, { id: 'b', goal_def: def({ priority: 2, type: 'limit' }) }, { id: 'c', goal_def: def({ priority: 3, type: 'refill' }) }])).toEqual({ priority: 2, bump: 2 });
 });

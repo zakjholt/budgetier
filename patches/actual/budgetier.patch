@@ -108,10 +108,10 @@ index 3c478ab6f..0073d9c6f 100644
                },
 diff --git a/packages/loot-core/src/server/budgetier/app.ts b/packages/loot-core/src/server/budgetier/app.ts
 new file mode 100644
-index 000000000..3a55396a3
+index 000000000..426d6b7df
 --- /dev/null
 +++ b/packages/loot-core/src/server/budgetier/app.ts
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,370 @@
 +// Budgetier: preview the exact changes a budget action would make, then
 +// apply exactly those (or some of them) as one undo step.
 +//
@@ -158,7 +158,15 @@ index 000000000..3a55396a3
 +
 +// Actions that read their own writes as they go, so a captured preview
 +// would be wrong, or that run one after another (a cover split across categories). These run for real and report exactly what changed.
-+const RECORDED = new Set(['budget/cleanup-goal-template', 'categories-sort', 'budget/cover-overspending']);
++const RECORDED = new Set([
++  'budget/cleanup-goal-template',
++  'categories-sort',
++  'budget/cover-overspending',
++  // Bills: skip a date, post a payment, link a charge.
++  'schedule/skip-next-date',
++  'schedule/post-transaction',
++  'transactions-batch-update',
++]);
 +
 +const TEMPLATE_ACTIONS = new Set([
 +  'budget/apply-goal-template',
@@ -174,6 +182,10 @@ index 000000000..3a55396a3
 +  zero_budget_months: new Set(['buffered']),
 +  categories: new Set(['sort_order', 'goal_def', 'cleanup_def']),
 +  category_groups: new Set(['sort_order']),
++  // Bills: a bill's next date, and which bill a charge paid (or a payment
++  // posted for it, which undo deletes).
++  schedules_next_date: new Set(['local_next_date', 'local_next_date_ts']),
++  transactions: new Set(['schedule', 'tombstone']),
 +};
 +const BUDGET_TABLES = new Set(['zero_budgets', 'reflect_budgets']);
 +const IDENTITY = new Set(['month', 'category']);
@@ -182,6 +194,8 @@ index 000000000..3a55396a3
 +  amount: 0,
 +  carryover: 0,
 +  buffered: 0,
++  // A transaction that didn't exist yet reads as deleted.
++  tombstone: 1,
 +};
 +
 +export type BudgetierCell = {

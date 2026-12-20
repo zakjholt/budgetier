@@ -41,6 +41,7 @@ const ICONS: Record<JournalEntry['source'], IconName> = {
   assistant: 'ask',
   undo: 'undo',
   reports: 'reports',
+  bills: 'calendar',
 };
 
 function dayLabel(at: number, locale: string | undefined, t: TFunction) {
@@ -55,6 +56,7 @@ function dayLabel(at: number, locale: string | undefined, t: TFunction) {
 const time = (at: number, locale: string | undefined) => new Date(at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 
 export function summary(entry: JournalEntry, t: TFunction) {
+  if (entry.kind === 'bill') return t('1 bill');
   if (entry.kind === 'transactions') {
     const n = entry.tx?.rows.length ?? 0;
     return n === 1 ? t('1 transaction') : t('{{count}} transactions', { count: n });
@@ -71,7 +73,7 @@ export function RecentChangesScreen() {
   const entries = useJournal(budgetId);
   const [filter, setFilter] = useState<Filter>('all');
 
-  const shown = entries.filter(e => filter === 'all' || (filter === 'budget' ? e.kind === 'budget' : e.kind === 'transactions'));
+  const shown = entries.filter(e => filter === 'all' || (filter === 'budget' ? e.kind === 'budget' : e.kind === 'transactions' || e.kind === 'bill'));
   const days: Array<[string, JournalEntry[]]> = [];
   for (const e of shown) {
     const label = dayLabel(e.at, locale, t);

@@ -19,10 +19,11 @@ import { haptic } from '../../ui/haptics';
 import { Empty, Header, ListRow, Loading, Money, Screen, Section, cx } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 
-import { hasBillGoal, setBillGoal } from './billGoal';
+import { hasBillGoal, setBillGoal, useTurnGoalsOn } from './billGoal';
 import { amountRange, dateCondition, DATE_SLACK_DAYS } from './bills';
 import { ReadyPill } from './BillsScreen';
 import { LateBillSheet } from './LateBillSheet';
+import { useBillActions } from './useBillActions';
 import { useBills, type Bill } from './useBills';
 
 type Payment = { id: string; date: string; amount: number };
@@ -33,6 +34,7 @@ function useBillGoal(bill: Bill | undefined) {
   const category = categories.find(c => c.id === bill?.category);
   const name = bill?.schedule.name ?? null;
   const [on, setOn] = useState<boolean | null>(null);
+  const turnGoalsOn = useTurnGoalsOn();
   const refresh = useCallback(async () => {
     if (!category || !name) return setOn(false);
     setOn(await hasBillGoal(category, name));
@@ -43,7 +45,8 @@ function useBillGoal(bill: Bill | undefined) {
 
   const set = async (want: boolean) => {
     if (!bill || !category) return;
-    await setBillGoal(category, { id: bill.id, name }, bill.payeeName ?? bill.name, want);
+    await setBillGoal(category, { id: bill.id, name }, bill.payeeName ?? bill.name, want, categories);
+    if (want) turnGoalsOn();
     await refresh();
   };
   return { on, set };
@@ -59,6 +62,7 @@ export function BillScreen() {
   const { bills, isLoading, balances } = useBills();
   const bill = bills.find(b => b.id === id);
   const goal = useBillGoal(bill);
+  const actions = useBillActions();
   const [payments, setPayments] = useState<Payment[] | null>(null);
   const [late, setLate] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -112,12 +116,14 @@ export function BillScreen() {
   const dateOp = dateCondition(s._conditions)?.op;
   const balance = bill.category ? (balances[bill.category] ?? 0) : 0;
 
-  const act = async (work: () => Promise<unknown>, message: string, failed: string, after?: () => void) => {
+  const act = async (work: () => Promise<unknown>, message: string | null, failed: string, after?: () => void) => {
     setBusy(true);
     try {
       await work();
-      haptic('confirm');
-      dispatch(addNotification({ notification: { type: 'message', message } }));
+      if (message) {
+        haptic('confirm');
+        dispatch(addNotification({ notification: { type: 'message', message } }));
+      }
       after?.();
     } catch (e) {
       showError(failed, e);
@@ -249,7 +255,7 @@ export function BillScreen() {
             icon="redo"
             title={t('Skip the next one')}
             subtitle={t('Moves it on from {{day}}', { day: day(s.next_date) })}
-            onClick={() => void act(() => send('schedule/skip-next-date', { id: bill.id }), t('Skipped this {{name}}.', { name: bill.name }), t('Couldn’t skip the bill.'))}
+            onClick={() => void act(() => actions.skip(bill), null, t('Couldn’t skip the bill.'))}
             testId="bill-skip"
           />
         )}

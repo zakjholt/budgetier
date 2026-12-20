@@ -1,5 +1,6 @@
 // Rules as plain sentences, sorted by what they do. Tapping one opens
-// Actual's rule editor.
+// Actual's rule editor. Rules that bills make are listed too, labelled as
+// from a bill; tapping one opens that bill, which is where its rule is changed.
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -12,7 +13,8 @@ import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { usePayees } from '@actual-app/web/src/hooks/usePayees';
 
-import { Empty, Header, IconButton, ListRow, Loading, Screen, Section, Segmented } from '../../ui/kit';
+import { Empty, Header, IconButton, ListRow, Loading, Money, Screen, Section, Segmented } from '../../ui/kit';
+import { useBills } from '../bills/useBills';
 import { describeRule, isScheduleRule, ruleKind, type Names, type RuleKind } from './describe';
 
 export function RulesScreen() {
@@ -24,11 +26,12 @@ export function RulesScreen() {
   const { data: payees = [] } = usePayees();
   const { data: accounts = [] } = useAccounts();
   const { data: { list: categories = [] } = { list: [] } } = useCategories();
+  const { bills } = useBills();
 
   useEffect(() => {
     let live = true;
     void (send('rules-get') as Promise<RuleEntity[]>).then(list => {
-      if (live) setRules(list.filter(r => !isScheduleRule(r)));
+      if (live) setRules(list);
     });
     return () => {
       live = false;
@@ -55,8 +58,11 @@ export function RulesScreen() {
   );
   if (!rules) return <Screen header={header}><Loading /></Screen>;
 
+  const billRules = bills
+    .filter(b => b.group !== 'ended' && rules.some(r => r.id === b.schedule.rule))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const shown = rules
-    .filter(r => ruleKind(r) === kind)
+    .filter(r => !isScheduleRule(r) && ruleKind(r) === kind)
     .map(r => ({ rule: r, text: describeRule(r, names, t) }))
     .sort((a, b) => a.text.localeCompare(b.text));
 
@@ -82,6 +88,28 @@ export function RulesScreen() {
         <Section>
           {shown.map(({ rule, text }) => (
             <ListRow key={rule.id} title={text} onClick={() => navigate(`/rules/${rule.id}`)} chevron testId={`rule-${rule.id}`} />
+          ))}
+        </Section>
+      )}
+      {billRules.length > 0 && (
+        <Section title={t('From bills')}>
+          {billRules.map(b => (
+            <ListRow
+              key={b.id}
+              icon="calendar"
+              title={[b.payeeName ? t('From {{payee}}', { payee: b.payeeName }) : t('A charge'), b.accountName ? t('in {{account}}', { account: b.accountName }) : null]
+                .filter(Boolean)
+                .join(' ')}
+              subtitle={
+                b.categoryFromRule && b.categoryName
+                  ? t('Links to the {{name}} bill and goes to {{category}}', { name: b.name, category: b.categoryName })
+                  : t('Links to the {{name}} bill', { name: b.name })
+              }
+              right={<Money value={b.amount} tone="dim" />}
+              onClick={() => navigate(`/bills/${b.id}`)}
+              chevron
+              testId={`bill-rule-${b.id}`}
+            />
           ))}
         </Section>
       )}

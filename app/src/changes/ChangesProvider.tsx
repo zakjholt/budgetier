@@ -25,7 +25,7 @@ import { useShowError } from '../ui/errors';
 import { Money } from '../ui/kit';
 
 import { engineCall, RECORDED, type AppBudgetAction } from './actions';
-import { addEntry, findEntry, markUndone, type ChangeSource, type JournalEntry, type TxRow } from './journal';
+import { addEntry, findEntry, markUndone, type BillLine, type ChangeSource, type JournalEntry, type TxRow } from './journal';
 import { buildPreview, cellsFor, reverse, type CategoryInfo, type Cell, type Preview, type PreviewRow } from './model';
 import { PreviewSheet, type PreviewSheetProps, type SheetRow } from './PreviewSheet';
 
@@ -56,6 +56,9 @@ type ChangesApi = {
    *  mergeCells) as one entry in Recent changes, with a toast that undoes
    *  all of them at once. */
   recordBudget: (cells: Cell[], options: RecordOptions) => JournalEntry | null;
+  /** Records a bill step (skip, link, post) already made, from the cells
+   *  budgetier/run returned, with a toast that undoes it. */
+  recordBill: (cells: Cell[], options: { label: string; done: string; lines: BillLine[] }) => JournalEntry | null;
   /** Adds an entry to Recent changes, with no toast. */
   recordChange: (entry: Omit<JournalEntry, 'id' | 'at'>) => JournalEntry | null;
   /** Undoes an entry straight away when nothing in it changed since and it
@@ -204,7 +207,15 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
       const applied = (await send('budgetier/apply' as never, { cells: engineCells(reverse(cells)) } as never)) as Cell[];
       await queryClient.invalidateQueries();
       markUndone(budgetId, entry.id);
-      addEntry(budgetId, { label: entry.label, source: 'undo', month: entry.month, kind: 'budget', cells: applied, undoOf: entry.id });
+      addEntry(budgetId, {
+        label: entry.label,
+        source: 'undo',
+        month: entry.month,
+        kind: entry.kind === 'bill' ? 'bill' : 'budget',
+        cells: applied,
+        bill: entry.bill ? { lines: entry.bill.lines.map(l => ({ ...l, before: l.after, after: l.before })) } : undefined,
+        undoOf: entry.id,
+      });
     },
     [budgetId, queryClient],
   );
@@ -480,19 +491,47 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     return () => setTransactionBatchConfirm(null);
   }, [budgetId, close, show, t, txRowView, txRows]);
 
+  const billRows = useCallback(
+    (entry: JournalEntry, undo = false): SheetRow[] =>
+      (entry.bill?.lines ?? []).map(l => ({ key: l.key, label: l.label, beforeText: undo ? l.after : l.before, afterText: undo ? l.before : l.after })),
+    [],
+  );
+
   const describeEntry = useCallback(
     (entry: JournalEntry) => {
+      if (entry.kind === 'bill') return { rows: billRows(entry) };
       if (entry.kind === 'budget') {
         const preview = buildPreview(entry.cells ?? [], names.current.categories);
         return { rows: rowsFor(preview), order: preview.order };
       }
       return { rows: (entry.tx?.rows ?? []).map(r => txRowView(r, entry.tx?.field, entry.tx?.kind ?? 'edit')) };
     },
-    [rowsFor, txRowView],
+    [billRows, rowsFor, txRowView],
   );
 
   const openUndo = useCallback(
     async (entry: JournalEntry) => {
+      if (entry.kind === 'bill') {
+        const cells = entry.cells ?? [];
+        const now = (await send('budgetier/read-cells' as never, { cells } as never)) as unknown[];
+        const changed = cells.some((c, i) => String(now[i] ?? '') !== String(c.after ?? ''));
+        show({
+          title: t('Undo {{label}}?', { label: entry.label }),
+          subtitle: changed
+            ? t('The bill or its payment changed again since. Undo puts this step back anyway.')
+            : t('Puts the bill back to what it was before. Nothing changes until you tap Undo.'),
+          rows: billRows(entry, true),
+          tickable: false,
+          actionLabel: () => t('Undo it'),
+          onCancel: close,
+          onConfirm: async () => {
+            await revertBudget(entry, cells);
+            close();
+            toast(t('Undid {{label}}.', { label: entry.label }));
+          },
+        });
+        return;
+      }
       if (entry.kind === 'budget') {
         const cells = entry.cells ?? [];
         const live = cells.filter(c => !c.identity);
@@ -557,7 +596,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
         },
       });
     },
-    [close, revertBudget, revertTransactions, rowsFor, show, t, toast, txRowView],
+    [billRows, close, revertBudget, revertTransactions, rowsFor, show, t, toast, txRowView],
   );
 
   // Undo straight away, unless it was undone already (from Recent changes,
@@ -567,7 +606,7 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     async (entry: JournalEntry): Promise<'undone' | 'sheet' | 'already'> => {
       const current = budgetId ? findEntry(budgetId, entry.id) : undefined;
       if (!current || current.undoneAt) return 'already';
-      if (current.kind === 'budget') {
+      if (current.kind === 'budget' || current.kind === 'bill') {
         const cells = current.cells ?? [];
         const live = cells.filter(c => !c.identity);
         const now = (await send('budgetier/read-cells' as never, { cells: live } as never)) as unknown[];
@@ -623,9 +662,19 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [budgetId, toast],
   );
 
+  const recordBill = useCallback(
+    (cells: Cell[], options: { label: string; done: string; lines: BillLine[] }) => {
+      if (!budgetId || cells.length === 0) return null;
+      const entry = addEntry(budgetId, { label: options.label, source: 'bills', kind: 'bill', cells, bill: { lines: options.lines } });
+      toast(options.done, entry, () => undoRef.current(entry));
+      return entry;
+    },
+    [budgetId, toast],
+  );
+
   const api = useMemo(
-    () => ({ runBudgetAction, recordBudget, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
-    [budgetId, describeEntry, openUndo, recordBudget, recordChange, runBudgetAction, txInfo, undoEntry],
+    () => ({ runBudgetAction, recordBudget, recordBill, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
+    [budgetId, describeEntry, openUndo, recordBill, recordBudget, recordChange, runBudgetAction, txInfo, undoEntry],
   );
 
   return (

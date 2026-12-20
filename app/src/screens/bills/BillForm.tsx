@@ -26,7 +26,7 @@ import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
 import { Button, Field, Header, Input, Loading, Screen, Segmented, Select, cx } from '../../ui/kit';
 
-import { setBillGoal } from './billGoal';
+import { setBillGoal, useTurnGoalsOn } from './billGoal';
 import { approxThreshold, dateCondition, dateValue, everyOf, withCategoryAction, type Every } from './bills';
 import { useBills } from './useBills';
 
@@ -45,7 +45,8 @@ function useSuggestions(enabled: boolean, billedPayees: ReadonlySet<string>) {
       const found = ((await send('schedule/discover')) ?? []) as Found[];
       const out: Suggestion[] = [];
       for (const f of found) {
-        if (!f.payee || billedPayees.has(f.payee)) continue;
+        // New bills are ones you pay, so a deposit that repeats (a paycheck) isn't offered.
+        if (!f.payee || billedPayees.has(f.payee) || f.amount >= 0) continue;
         const every = everyOf(f.date);
         if (every === 'other' || every === 'once') continue;
         const dates = ((await send('schedule/get-upcoming-dates', { config: f.date, count: 1 })) ?? []) as string[];
@@ -95,6 +96,7 @@ export function BillForm() {
   const { data: accounts = [] } = useAccounts();
   const { data: { list: categories, grouped } = { list: [], grouped: [] } } = useCategories();
 
+  const turnGoalsOn = useTurnGoalsOn();
   const [loaded, setLoaded] = useState(false);
   const [name, setName] = useState('');
   const [payeeName, setPayeeName] = useState('');
@@ -102,7 +104,7 @@ export function BillForm() {
   const [approx, setApprox] = useState<'exact' | 'about'>('exact');
   const [every, setEvery] = useState<Every | 'other'>('monthly');
   const [date, setDate] = useState(monthUtils.currentDay());
-  const [account, setAccount] = useState('');
+  const [accountPick, setAccount] = useState<string | null>(null);
   const [category, setCategory] = useState('');
   const [setAside, setSetAside] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -128,6 +130,9 @@ export function BillForm() {
 
   const payeeOptions = useMemo(() => payees.filter(p => !p.transfer_acct).map(p => p.name).sort((a, b) => a.localeCompare(b)), [payees]);
   const openAccounts = accounts.filter(a => !a.closed);
+  // A new bill starts on the first budget account, since a bill with no account never links.
+  const account = accountPick ?? (id ? '' : (openAccounts.find(a => !a.offbudget)?.id ?? ''));
+  const newPayee = !!payeeName.trim() && !payees.some(p => p.name.toLowerCase() === payeeName.trim().toLowerCase());
   const amount = parseAmountInput(amountText);
   const cents = amount == null ? null : Math.round(amount * 100);
   const spread = every === 'quarterly' || every === 'yearly' || every === 'once';
@@ -191,7 +196,10 @@ export function BillForm() {
       await setBillCategory(billId, category || null);
 
       const cat = categories.find(c => c.id === category);
-      if (!editing && aside && cat && spread) await setBillGoal(cat, { id: billId, name: name.trim() || null }, payeeName.trim(), true);
+      if (!editing && aside && cat && spread) {
+        await setBillGoal(cat, { id: billId, name: name.trim() || null }, payeeName.trim(), true, categories);
+        turnGoalsOn();
+      }
 
       haptic('confirm');
       dispatch(addNotification({ notification: { type: 'message', message: editing ? t('Saved the bill.') : t('Added the bill.') } }));
@@ -250,7 +258,7 @@ export function BillForm() {
           void save();
         }}
       >
-        <Field label={t('Who it’s paid to')}>
+        <Field label={t('Who it’s paid to')} hint={newPayee ? t('A new payee called {{name}}.', { name: payeeName.trim() }) : undefined}>
           <Input value={payeeName} onChange={e => setPayeeName(e.target.value)} list="bill-payees" autoComplete="off" data-testid="bill-payee" />
           <datalist id="bill-payees">
             {payeeOptions.map(n => (
