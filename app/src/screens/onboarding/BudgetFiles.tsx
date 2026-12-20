@@ -1,6 +1,6 @@
 // The budget file list (desktop Actual's BudgetFileSelection): open, download,
 // create, import, delete and duplicate budgets.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { File } from '@actual-app/core/types/file';
@@ -17,7 +17,7 @@ import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
 
 import { Icon } from '../../ui/icons';
-import { Button, Empty, IconButton, Label } from '../../ui/kit';
+import { Button, Empty, IconButton, Label, Loading } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 
 import { Brand, ServerSetup } from './ServerSetup';
@@ -43,7 +43,16 @@ function fileIcon(file: File) {
   return file.state === 'local' || file.state === 'detached' ? 'device' : 'cloud';
 }
 
-export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
+export function BudgetFiles({
+  onDemo,
+  firstRun = false,
+  onFirstRunDone,
+}: {
+  onDemo: () => void;
+  /** Someone has just started: make their first budget if there is none. */
+  firstRun?: boolean;
+  onFirstRunDone?: () => void;
+}) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const files = useSelector(state => state.budgetfiles.allFiles) ?? [];
@@ -84,11 +93,43 @@ export function BudgetFiles({ onDemo }: { onDemo: () => void }) {
     return () => clearTimeout(timer);
   }, [missingRemote, retries, dispatch]);
 
-  if (changingServer) {
-    return <ServerSetup onCancel={() => setChangingServer(false)} onDone={() => setChangingServer(false)} />;
-  }
-
   const visible = files.filter(f => !('deleted' in f && (f as { deleted?: boolean }).deleted));
+
+  // A first run makes the budget for you, but only once the list is known
+  // to be empty: with a server, after the server's own list has come back,
+  // so a budget that is already there never gets a second one beside it.
+  const listKnown = !serverURL || remoteFiles != null;
+  const autoCreated = useRef(false);
+  const [autoMaking, setAutoMaking] = useState(false);
+  useEffect(() => {
+    if (!firstRun || autoCreated.current) return;
+    if (!listKnown) {
+      // The server's list never came back: show the list and leave it to them.
+      if (retries >= 4) {
+        autoCreated.current = true;
+        onFirstRunDone?.();
+      }
+      return;
+    }
+    autoCreated.current = true;
+    onFirstRunDone?.();
+    if (visible.length > 0) return;
+    void (async () => {
+      setAutoMaking(true);
+      try {
+        await dispatch(createBudget({}));
+      } finally {
+        setAutoMaking(false);
+      }
+    })();
+  }, [firstRun, listKnown, retries, visible.length, dispatch, onFirstRunDone]);
+
+  if (changingServer) {
+    return <ServerSetup alternatives onCancel={() => setChangingServer(false)} onDone={() => setChangingServer(false)} />;
+  }
+  if ((firstRun && !autoCreated.current) || autoMaking) {
+    return <Loading text={t('Making your budget…')} />;
+  }
 
   async function onOpen(file: File) {
     const key = 'id' in file && file.id ? file.id : (file as { cloudFileId: string }).cloudFileId;

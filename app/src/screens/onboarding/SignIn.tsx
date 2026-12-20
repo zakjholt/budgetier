@@ -5,7 +5,6 @@ import type { TFunction } from 'i18next';
 import { send } from '@actual-app/core/platform/client/connection';
 import * as Platform from '@actual-app/core/shared/platform';
 
-import { createBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
 import {
   useAvailableLoginMethods,
   useLoginMethod,
@@ -129,7 +128,16 @@ export function Login({ onChangeServer }: { onChangeServer: () => void }) {
   );
 }
 
-export function Bootstrap({ onChangeServer, onDone }: { onChangeServer: () => void; onDone: () => void }) {
+export function Bootstrap({
+  onChangeServer,
+  onDone,
+  onBootstrapped,
+}: {
+  onChangeServer: () => void;
+  onDone: () => void;
+  /** A new server has no budgets yet, so the list makes the first one. */
+  onBootstrapped?: () => void;
+}) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
   const refreshLoginMethods = useRefreshLoginMethods();
@@ -149,6 +157,7 @@ export function Bootstrap({ onChangeServer, onDone }: { onChangeServer: () => vo
       setError(error);
       return;
     }
+    onBootstrapped?.();
     await refreshLoginMethods();
     const signIn = await send('subscribe-sign-in', { password, loginMethod: 'password' });
     setBusy(false);
@@ -174,9 +183,6 @@ export function Bootstrap({ onChangeServer, onDone }: { onChangeServer: () => vo
         {t('Set password')}
       </Button>
       <div className="s-spacer" />
-      <Button variant="ghost" block onClick={() => void dispatch(createBudget({ demoMode: true }))}>
-        {t('Try the demo budget')}
-      </Button>
       <Button variant="ghost" block onClick={onChangeServer}>
         {t('Use a different server')}
       </Button>

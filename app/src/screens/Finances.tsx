@@ -55,6 +55,7 @@ import { BudgetScreen } from './budget/BudgetScreen';
 import { EdgeSwipeBack } from '../ui/EdgeSwipeBack';
 
 import { CoverScreen } from './budget/CoverScreen';
+import { AssignScreen } from './budget/AssignScreen';
 import { MoreScreen } from './more/MoreScreen';
 import { useNeedsYou } from './more/needsYou';
 import { ReportCategoriesScreen } from './reports/ReportCategoriesScreen';
@@ -212,6 +213,7 @@ export function Finances() {
             <Route path="/" element={<Navigate to="/budget" replace />} />
             <Route path="/budget" element={<Guard><BudgetScreen /></Guard>} />
             <Route path="/budget/cover" element={<Guard><CoverScreen /></Guard>} />
+            <Route path="/budget/assign" element={<Guard><AssignScreen /></Guard>} />
             <Route path="/accounts" element={<Guard><AccountsScreen /></Guard>} />
             <Route path="/accounts/:id" element={<Guard><AccountScreen /></Guard>} />
             <Route path="/categories/:id" element={<Guard><AccountScreen /></Guard>} />

@@ -68,20 +68,15 @@ test('create a local account with a starting balance', async () => {
   }, T);
 
   await user.click(screen.getByRole('button', { name: 'Add account or group' }));
-  await user.click(await screen.findByRole('button', { name: 'Add account' }, T));
-  await user.click(await screen.findByRole('button', { name: /create a local account/i }, T));
-  const name = await waitFor(() => {
-    const el = document.querySelector<HTMLInputElement>('input[name="name"]');
-    if (!el) throw new Error('no name field');
-    return el;
-  }, T);
+  await user.click(within(await screen.findByTestId('add-account-menu', {}, T)).getByRole('button', { name: 'Add an account' }));
+  const sheet = await screen.findByTestId('add-account-sheet', {}, T);
+  const name = within(sheet).getByTestId('add-account-name');
+  await user.clear(name);
   await user.type(name, NAME);
-  const balance = document.querySelector<HTMLInputElement>('input[name="balance"]')!;
-  await user.clear(balance);
-  await user.type(balance, '500');
-  await user.click(screen.getByRole('button', { name: 'Create' }));
+  await user.type(within(sheet).getByTestId('add-account-balance'), '500');
+  await user.click(within(sheet).getByTestId('add-account-submit'));
 
-  // Actual opens the new account's register.
+  // The new account's register opens.
   await waitFor(() => expect(screen.getByTestId('account-title').textContent).toContain(NAME), T);
   await waitFor(() => expect(screen.getByTestId('register-balance').textContent).toMatch(/500\.00/), T);
 

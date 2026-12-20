@@ -52,6 +52,7 @@ import { addCategoryRule, justCategorized, payeeHasCategoryRule, type Learned } 
 import { RepeatSheet } from './RepeatSheet';
 import { QueueStrip, QuietActions, SplitLines } from './EditorSections';
 import { AmountField, FieldRow } from './Fields';
+import { useAddAccountSheet } from '../accounts/AddAccountSheet';
 import { isTemporary, useTransactionEdits } from './useTransactionEdits';
 
 type Kind = 'expense' | 'income' | 'transfer';
@@ -61,10 +62,12 @@ export function TransactionScreen() {
   const { t } = useTranslation();
   const { transactionId = 'new' } = useParams();
   const navigate = useNavigate();
-  const dispatch = useDispatch();
   const { data: accounts = [], isPending: accountsPending } = useAccounts();
   const { data: { list: categories = [] } = { list: [] }, isPending: categoriesPending } = useCategories();
   const { data: payees = [] } = usePayees();
+
+  // A new account added here goes straight back to this transaction.
+  const addAccount = useAddAccountSheet(() => undefined);
 
   if (accountsPending || categoriesPending) return null;
 
@@ -73,10 +76,11 @@ export function TransactionScreen() {
       <Screen header={<Header back title={t('New transaction')} />}>
         <Empty icon="accounts" title={t('Add an account first')}>
           {t('Transactions belong to an account.')}
-          <Button variant="primary" onClick={() => dispatch(pushModal({ modal: { name: 'add-account', options: {} } }))}>
+          <Button variant="primary" onClick={addAccount.open}>
             {t('Add account')}
           </Button>
         </Empty>
+        {addAccount.sheet}
       </Screen>
     );
   }

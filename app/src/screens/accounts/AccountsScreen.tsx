@@ -13,14 +13,17 @@ import { useAccountGroups } from '@actual-app/web/src/hooks/useAccountGroups';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
-import { pushModal, replaceModal } from '@actual-app/web/src/modals/modalsSlice';
+import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 
 import { AskButton } from '../../assistant/AskSheet';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, Header, IconButton, Label, Money, Screen, cx, toneFor } from '../../ui/kit';
+import { ActionSheet } from '../../ui/Sheet';
 import { useSyncNow } from '../../ui/useSyncNow';
+
+import { useAddAccountSheet } from './AddAccountSheet';
 
 function useBalance(binding: unknown) {
   return (useSheetValue(binding as never) as number | null) ?? 0;
@@ -128,6 +131,24 @@ export function AccountsScreen() {
   const offBudget = accounts.filter(a => a.offbudget && !a.closed);
   const closed = accounts.filter(a => a.closed);
   const hasLinked = accounts.some(a => a.bank != null);
+  const addAccount = useAddAccountSheet();
+  const [addMenu, setAddMenu] = useState(false);
+  const extras = (
+    <>
+      {addAccount.sheet}
+      {addMenu && (
+        <ActionSheet
+          title={t('Add')}
+          onClose={() => setAddMenu(false)}
+          testId="add-account-menu"
+          actions={[
+            { key: 'account', label: t('Add an account'), icon: 'accounts', onSelect: () => { setAddMenu(false); addAccount.open(); } },
+            { key: 'group', label: t('Add an account group'), icon: 'plus', onSelect: () => { setAddMenu(false); dispatch(pushModal({ modal: { name: 'new-account-group' } })); } },
+          ]}
+        />
+      )}
+    </>
+  );
 
   const header = (
     <Header
@@ -141,7 +162,7 @@ export function AccountsScreen() {
         <>
           <AskButton screen={{ kind: 'general' }} />
           <IconButton icon="grip" label={t('Reorder accounts')} onClick={() => navigate('/reorder/accounts')} data-testid="nav-reorder-accounts" />
-          <IconButton icon="plus" label={t('Add account or group')} onClick={() => dispatch(pushModal({ modal: { name: 'add-account-menu' } }))} />
+          <IconButton icon="plus" label={t('Add account or group')} onClick={() => setAddMenu(true)} />
         </>
       }
     />
@@ -152,10 +173,11 @@ export function AccountsScreen() {
       <Screen onRefresh={syncNow} header={header} testId="accounts-screen">
         <Empty icon="accounts" title={t('No accounts yet')}>
           <span>{t('Add a checking, savings or credit card account to start tracking transactions.')}</span>
-          <Button variant="primary" icon="plus" onClick={() => dispatch(replaceModal({ modal: { name: 'add-account', options: {} } }))}>
+          <Button variant="primary" icon="plus" onClick={addAccount.open} data-testid="accounts-add-first">
             {t('Add an account')}
           </Button>
         </Empty>
+        {extras}
       </Screen>
     );
   }
@@ -188,6 +210,7 @@ export function AccountsScreen() {
           {showClosed && closed.map(account => <AccountRow key={account.id} account={account} />)}
         </>
       )}
+      {extras}
     </Screen>
   );
 }

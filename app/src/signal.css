@@ -106,6 +106,39 @@
 .s-onboard h2 { margin: 0; font-size: 26px; font-weight: 600; line-height: 1.2; }
 .s-onboard p { margin: 0; color: var(--text-2); line-height: 1.5; font-size: 15px; }
 .s-stack { display: flex; flex-direction: column; gap: 12px; }
+/* First run: the three ways to start, and what a server is. */
+.s-door { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 16px; border-radius: calc(12px * var(--round)); background: var(--panel);
+  border: 1px solid var(--card-line); box-shadow: var(--card-shadow); color: var(--text); text-align: left; font: inherit; }
+.s-door:disabled { opacity: .6; }
+.s-door[aria-busy] { opacity: 1; }
+.s-door-icon { display: flex; width: 40px; height: 40px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: calc(10px * var(--round));
+  background: var(--accent-bg); color: var(--link); }
+.s-door-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.s-door-title { font-size: 16px; font-weight: 600; }
+.s-door-sub { font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.s-door-go { align-self: center; color: var(--dim); display: flex; }
+.s-explain { border-radius: calc(12px * var(--round)); background: var(--panel); border: 1px solid var(--card-line); box-shadow: var(--card-shadow); }
+.s-explain-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 0 14px; background: none; border: 0; color: var(--text);
+  font: inherit; font-size: 15px; font-weight: 500; text-align: left; }
+.s-explain-head > span { flex: 1; }
+.s-explain-head > svg:first-child { color: var(--wire); }
+.s-explain-head > svg:last-child { color: var(--dim); transition: transform .15s; }
+.s-explain-head > svg.s-flip { transform: rotate(180deg); }
+.s-explain-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.s-onboard .s-explain-body p { font-size: 13px; }
+.s-explain-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--link); font-size: 13px; text-decoration: none; }
+.s-onboard-back { align-self: flex-start; margin: -8px 0 -8px -6px; }
+/* Budgetier's add-account sheet. */
+.s-addacct { display: flex; flex-direction: column; gap: 16px; padding: 4px 16px calc(20px + var(--safe-bottom)); }
+.s-addacct-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.s-addacct-kinds .s-chip { height: 36px; font-size: 14px; }
+.s-input-money { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.s-addacct-more { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0; background: none; color: var(--text);
+  border: 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); font: inherit; font-size: 15px; text-align: left; }
+.s-addacct-more > span { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.s-addacct-more > svg { color: var(--dim); transition: transform .15s; }
+.s-addacct-more > svg.s-flip { transform: rotate(180deg); }
+
 .s-row { display: flex; gap: 10px; align-items: center; }
 .s-spacer { flex: 1; }
 .s-filecard { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border-radius: calc(12px * var(--round)); background: var(--panel);
@@ -620,6 +653,27 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-next-text { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); }
 .s-next-actions { display: flex; flex-direction: column; gap: 4px; }
 .s-next-actions .s-btn-ghost { height: 36px; }
+/* Get started: the three steps of a new budget. */
+.s-start-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.s-start-steps li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-2); }
+.s-start-mark { width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rule-strong); flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; }
+.s-start-now { color: var(--text); font-weight: 500; }
+.s-start-now .s-start-mark { border: 2px solid var(--volt); }
+.s-start-done { color: var(--dim); text-decoration: line-through; }
+.s-start-done .s-start-mark { border: 0; background: var(--volt); color: var(--night); }
+.s-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Give it a job. */
+.s-assign-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--rule); }
+.s-assign-left { display: flex; flex-direction: column; gap: 4px; }
+.s-assign-amount { font-size: 22px; }
+.s-assign-head .s-hint { text-align: right; max-width: 50%; }
+.s-assign-hint { margin: 0; padding: 12px 16px 4px; font-size: 13px; line-height: 1.45; }
+.s-assign-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 16px; border-bottom: 1px solid var(--rule); }
+.s-assign-name { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-assign-input { width: 132px; flex-shrink: 0; }
+.s-assign-input .s-input { height: 40px; text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.s-assign-rest { padding: 16px; }
 /* How To budget adds up. */
 .s-math { display: flex; flex-direction: column; padding: 0 16px 20px; }
 .s-math-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--text-2); }

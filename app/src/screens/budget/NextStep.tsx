@@ -9,10 +9,12 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
 import * as monthUtils from '@actual-app/core/shared/months';
+import { q } from '@actual-app/core/shared/query';
 
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 import { useOverspentCategories } from '@actual-app/web/src/hooks/useOverspentCategories';
+import { useQuery } from '@actual-app/web/src/hooks/useQuery';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useTransactions } from '@actual-app/web/src/hooks/useTransactions';
 import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
@@ -26,11 +28,27 @@ import { ActionSheet, Sheet, type SheetAction } from '../../ui/Sheet';
 import { CategoryPicker } from '../transaction/CategoryPicker';
 
 import type { CoverState } from './CoverScreen';
+import { GetStartedCard, useGetStarted } from './GetStarted';
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 
 type Menus = ReturnType<typeof useBudgetMenus>;
 
 export type StepKind = 'overbudgeted' | 'fill' | 'categorize' | 'cover' | 'leftover' | 'done';
+
+// Whether anything was budgeted or spent before this month. Until the answer
+// is in, assume there was, so an older budget never loses its tools.
+function useHasHistory(month: string, budgetType: BudgetType) {
+  const first = monthUtils.firstDayOfMonth(month);
+  const monthNumber = Number(month.replace('-', ''));
+  const table = budgetType === 'envelope' ? 'zero_budgets' : 'reflect_budgets';
+  const earlierTx = useQuery<{ id: string }>(() => q('transactions').filter({ date: { $lt: first } }).select(['id']).limit(1), [first]);
+  const earlierBudget = useQuery<{ id: string }>(
+    () => q(table).filter({ month: { $lt: monthNumber }, amount: { $ne: 0 } }).select(['id']).limit(1),
+    [table, monthNumber],
+  );
+  if (earlierTx.isLoading || earlierBudget.isLoading || earlierTx.error || earlierBudget.error) return true;
+  return (earlierTx.data?.length ?? 0) > 0 || (earlierBudget.data?.length ?? 0) > 0;
+}
 
 // Which step the month is on. Exported for tests.
 export function pickStep({
@@ -114,6 +132,9 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   const money = (cents: number) => format(cents, 'financial');
   const hasGoals = menus.goalsEnabled && menus.categories.some(c => !!c.goal_def);
 
+  const start = useGetStarted({ budgetType, toBudget, budgeted });
+  const hasHistory = useHasHistory(month, budgetType);
+
   const step = pickStep({
     budgetType,
     toBudget,
@@ -154,7 +175,21 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
         );
 
   let card: ReactNode;
-  if (step === 'overbudgeted') {
+  if (start.loading) {
+    // Wait to know whether Get started shows, so the card doesn't flicker.
+    card = null;
+  } else if (start.step) {
+    card = (
+      <GetStartedCard
+        step={start.step}
+        month={month}
+        toBudget={toBudget}
+        budgetDone={start.budgetDone}
+        setPhase={start.setPhase}
+        onTools={openTools}
+      />
+    );
+  } else if (step === 'overbudgeted') {
     card = (
       <Card
         kind={step}
@@ -183,14 +218,21 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
               <Button variant="primary" block onClick={() => fill('apply-goal-template', t('Filled {{month}} from your goals.', { month: name }))} data-testid="next-fill">
                 {t('Fill from goals')}
               </Button>
+            ) : !hasHistory ? (
+              // A budget's first month has no last month to copy.
+              <Button variant="primary" block onClick={() => navigate('/budget/assign', { state: { month } })} data-testid="next-give-job">
+                {t('Give it a job')}
+              </Button>
             ) : (
               <Button variant="primary" block onClick={() => fill('copy-last', t("Copied last month's budget into {{month}}.", { month: name }))} data-testid="next-fill">
                 {t("Copy last month's budget")}
               </Button>
             )}
-            <Button variant="ghost" block onClick={openTools}>
-              {t('Other ways to fill it')}
-            </Button>
+            {(hasGoals || hasHistory) && (
+              <Button variant="ghost" block onClick={openTools}>
+                {t('Other ways to fill it')}
+              </Button>
+            )}
           </>
         }
       >
@@ -313,7 +355,7 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   return (
     <>
       {card}
-      {tools && <MonthTools month={month} budgetType={budgetType} menus={menus} hasGoals={hasGoals} onClose={() => setTools(false)} />}
+      {tools && <MonthTools month={month} budgetType={budgetType} menus={menus} hasGoals={hasGoals} hasHistory={hasHistory} onClose={() => setTools(false)} />}
       {assign && (
         <CategoryPicker
           groups={menus.groups}
@@ -345,12 +387,15 @@ function MonthTools({
   budgetType,
   menus,
   hasGoals,
+  hasHistory,
   onClose,
 }: {
   month: string;
   budgetType: BudgetType;
   menus: Menus;
   hasGoals: boolean;
+  /** Anything budgeted or spent before this month: copy and averages need it. */
+  hasHistory: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -383,11 +428,14 @@ function MonthTools({
       onSelect: run('overwrite-goal-template', t('Refilled {{month}} from your goals.', { month: name }), t('Refill everything from goals')),
     });
   }
-  actions.push(
+  // Copy and the averages need an earlier month to work from.
+  if (hasHistory) actions.push(
     { key: 'copy', label: t("Copy last month's budget"), icon: 'copy', onSelect: run('copy-last', t("Copied last month's budget into {{month}}.", { month: name }), t("Copy last month's budget")) },
     { key: 'avg3', label: t('Use the 3 month average'), icon: 'calendar', onSelect: run('set-3-avg', t('Set {{month}} to the 3 month average.', { month: name }), t('Use the 3 month average')) },
     { key: 'avg6', label: t('Use the 6 month average'), icon: 'calendar', onSelect: run('set-6-avg', t('Set {{month}} to the 6 month average.', { month: name }), t('Use the 6 month average')) },
     { key: 'avg12', label: t('Use the 12 month average'), icon: 'calendar', onSelect: run('set-12-avg', t('Set {{month}} to the 12 month average.', { month: name }), t('Use the 12 month average')) },
+  );
+  actions.push(
     { key: 'zero', label: t('Set every budget to zero'), icon: 'undo', danger: true, onSelect: run('set-zero', t('Set every budget in {{month}} to zero.', { month: name }), t('Set every budget to zero'), true) },
   );
   if (budgetType === 'envelope' && held !== 0) {

@@ -19,6 +19,7 @@ import { Loading } from '../../ui/kit';
 import { BudgetFiles } from './BudgetFiles';
 import { Bootstrap, Login } from './SignIn';
 import { ServerSetup } from './ServerSetup';
+import { Welcome } from './Welcome';
 
 function OpenIdCallback() {
   const dispatch = useDispatch();
@@ -44,13 +45,14 @@ function OpenIdCallback() {
   return <Loading text="Signing in…" />;
 }
 
-// Decides between server setup, first-time password and sign-in, like
-// desktop Actual's useBootstrapped, but without a same-origin server: a
-// phone app always asks for the server address.
-function SignedOut() {
+// Decides between the welcome screen, server setup, first-time password and
+// sign-in, like desktop Actual's useBootstrapped, but without a same-origin
+// server: a phone app always asks for the server address.
+function SignedOut({ onFirstRun }: { onFirstRun: () => void }) {
   const serverURL = useServerURL();
   const [state, setState] = useState<
     | { step: 'checking' }
+    | { step: 'welcome' }
     | { step: 'server' }
     | { step: 'bootstrap' }
     | { step: 'login' }
@@ -60,7 +62,7 @@ function SignedOut() {
   const check = useCallback(async () => {
     const url = await send('get-server-url');
     if (!url) {
-      setState({ step: 'server' });
+      setState({ step: 'welcome' });
       return;
     }
     const result = await send('subscribe-needs-bootstrap', { url });
@@ -77,10 +79,16 @@ function SignedOut() {
     void check();
   }, [check, serverURL]);
 
+  if (state.step === 'welcome' && !changingServer) {
+    return <Welcome onServer={() => setChangingServer(true)} onLocalStarted={onFirstRun} />;
+  }
   if (changingServer || state.step === 'server') {
     return (
       <ServerSetup
-        onCancel={changingServer ? () => setChangingServer(false) : undefined}
+        onCancel={() => {
+          setChangingServer(false);
+          setState({ step: 'welcome' });
+        }}
         onDone={() => {
           setChangingServer(false);
           void check();
@@ -90,7 +98,7 @@ function SignedOut() {
   }
   if (state.step === 'checking') return <Loading />;
   if (state.step === 'bootstrap') {
-    return <Bootstrap onChangeServer={() => setChangingServer(true)} onDone={check} />;
+    return <Bootstrap onChangeServer={() => setChangingServer(true)} onDone={check} onBootstrapped={onFirstRun} />;
   }
   return <Login onChangeServer={() => setChangingServer(true)} />;
 }
@@ -103,6 +111,9 @@ export function Onboarding() {
   const initialized = useSelector(state => state.app.managerHasInitialized);
   const loadingText = useSelector(state => state.app.loadingText);
   const [creatingDemo, setCreatingDemo] = useState(false);
+  // Set when someone has just started on this phone or set up a new server:
+  // the budget list then makes their first budget and opens it.
+  const [firstRun, setFirstRun] = useState(false);
 
   useEffect(() => {
     async function run() {
@@ -130,6 +141,8 @@ export function Onboarding() {
         element={
           userData && files ? (
             <BudgetFiles
+              firstRun={firstRun}
+              onFirstRunDone={() => setFirstRun(false)}
               onDemo={async () => {
                 setCreatingDemo(true);
                 await dispatch(createBudget({ demoMode: true }));
@@ -139,7 +152,7 @@ export function Onboarding() {
           ) : userData && !files ? (
             <Loading />
           ) : (
-            <SignedOut />
+            <SignedOut onFirstRun={() => setFirstRun(true)} />
           )
         }
       />

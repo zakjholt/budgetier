@@ -13,6 +13,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 - [~] Sign in with OpenID: offered when the server has it; used on an Android phone against a real server, not covered by an automated test (needs an OpenID provider)
 - [x] List budgets on the server and on the device; open, download (`onboarding.test`, `sync.test`)
 - [x] Create an empty budget or a demo budget (`onboarding.test`, `app.flow.test`)
+- [x] First run: welcome screen with this phone, a server or the demo as equal choices; the first budget is made for you; Get started on the budget adds the first account, gives the money a job and asks for a first spend (`firstRun.test`, `firstRun.newServer.test` with a fresh server)
 - [x] Close, duplicate and delete a budget from the file list (`onboarding.test`)
 - [x] End-to-end encryption: turn on in settings; desktop Actual then needs the password, and opens it with the password (`encryption.test`)
 - [~] Open an encrypted budget on a new phone: Actual's password screen; not tested from Signal
@@ -38,7 +39,7 @@ Lines marked "Actual's page" are Actual's own phone screens, shown inside Signal
 
 ## Accounts and transactions
 - [x] Accounts list: on budget, off budget, closed, net worth (`app.flow.test`, `accounts.test`)
-- [x] Add a local account with a starting balance (`accounts.test`, `sync.test`)
+- [x] Add a local account with a starting balance, in Budgetier's own sheet (`accounts.test`, `sync.test`, `firstRun.test`)
 - [~] Rename, notes, close (moving the balance), reopen, delete an account: Actual's sheets; close and reopen tested (`accounts.test`), the rest not tested
 - [x] Register: running balance, cleared and reconciled, upcoming scheduled transactions, all / on budget / off budget (`features.test`, `accounts.test`, `automation.test`)
 - [x] Add, edit, duplicate, delete a transaction (`app.flow.test`, `files.test`, `accounts.test`)

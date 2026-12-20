@@ -82,7 +82,9 @@ export function AmountField({
   compact,
   testId,
   autoFocus,
+  label = 'Amount',
 }: {
+  label?: string;
   value: number;
   sign: number;
   onChange: (amount: number) => void;
@@ -113,7 +115,7 @@ export function AmountField({
       className={cx(compact ? 's-input' : 's-amount-input', `t-${tone}`)}
       inputMode="decimal"
       placeholder="0.00"
-      aria-label="Amount"
+      aria-label={label}
       value={text}
       disabled={disabled}
       autoFocus={autoFocus}

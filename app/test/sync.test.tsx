@@ -58,14 +58,13 @@ test('Signal changes reach desktop Actual with the same numbers', async () => {
   // An account with a starting balance of 1,000.
   await go('#/accounts');
   await user.click(await screen.findByRole('button', { name: 'Add account or group' }, T));
-  await user.click(await screen.findByRole('button', { name: 'Add account' }, T));
-  await user.click(await screen.findByRole('button', { name: /create a local account/i }, T));
-  const name = await waitFor(() => document.querySelector<HTMLInputElement>('input[name="name"]') ?? Promise.reject(new Error('no field')), T);
+  await user.click(within(await screen.findByTestId('add-account-menu', {}, T)).getByRole('button', { name: 'Add an account' }));
+  const sheet = await screen.findByTestId('add-account-sheet', {}, T);
+  const name = within(sheet).getByTestId('add-account-name');
+  await user.clear(name);
   await user.type(name, 'Peer Checking');
-  const balance = document.querySelector<HTMLInputElement>('input[name="balance"]')!;
-  await user.clear(balance);
-  await user.type(balance, '1000');
-  await user.click(screen.getByRole('button', { name: 'Create' }));
+  await user.type(within(sheet).getByTestId('add-account-balance'), '1000');
+  await user.click(within(sheet).getByTestId('add-account-submit'));
   await waitFor(() => expect(screen.getByTestId('account-title').textContent).toContain('Peer Checking'), T);
   const { data } = (await aqlQuery(q('accounts').filter({ name: 'Peer Checking' }).select('id'))) as { data: Array<{ id: string }> };
   const accountId = data[0].id;
