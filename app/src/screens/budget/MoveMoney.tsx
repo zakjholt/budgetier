@@ -167,7 +167,7 @@ export function MoveMoney({
             { value: 'in', label: t('Into {{name}}', { name: category.name }) },
           ]}
         />
-        <label className="s-amount-edit-field">
+        <div className="s-amount-edit-field">
           <span className="s-row" style={{ justifyContent: 'space-between' }}>
             <Label>{t('Amount')}</Label>
             <span className="t-dim s-move-has">
@@ -176,6 +176,7 @@ export function MoveMoney({
           </span>
           <input
             className={cx('s-input', 's-amount-edit-input', amount == null && 's-input-bad')}
+            aria-label={t('Amount to move')}
             inputMode="decimal"
             placeholder="0.00"
             value={text}
@@ -186,7 +187,7 @@ export function MoveMoney({
             }}
             onFocus={e => e.target.select()}
           />
-        </label>
+        </div>
       </div>
 
       <div className="s-move-label">
