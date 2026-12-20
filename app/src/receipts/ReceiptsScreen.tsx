@@ -4,13 +4,14 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 
+import { AskButton } from '../assistant/AskSheet';
 import { Banner, Button, Empty, Header, ListRow, Money, Screen, Section } from '../ui/kit';
 import { ActionSheet, Sheet } from '../ui/Sheet';
 
 import { checkReceipts, connectGmail, disconnectGmail, onCheckProgress, transactionsAround } from './check';
 import type { CheckProgress, CheckResult } from './check';
 import { clearGmailLog, gmailAvailable, gmailLogEntries, helperFetch, subscribeGmailAvailable, subscribeGmailLog, usingHelper } from './gmail';
-import { candidatesFor } from './match';
+import { candidatesFor, filterOpenReceipts } from './match';
 import type { MatchTx } from './match';
 import { gmailLink } from './parse';
 import type { Receipt } from './parse';
@@ -90,11 +91,12 @@ export function ReceiptsScreen() {
     }
   };
 
-  const linked = new Set(links.map(([, l]) => l.messageId));
-  const hidden = new Set(state.hidden);
-  const open = state.receipts
-    .filter(r => !linked.has(r.messageId) && !dismissed.has(r.messageId) && !hidden.has(r.messageId))
-    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const open = filterOpenReceipts(
+    state.receipts,
+    links.map(([, l]) => l),
+    dismissed,
+    new Set(state.hidden),
+  ).sort((a, b) => (a.date < b.date ? 1 : -1));
 
   const pick = async (receipt: Receipt) => {
     const txs = await transactionsAround([receipt]);
@@ -108,7 +110,7 @@ export function ReceiptsScreen() {
       .join(' · ');
 
   return (
-    <Screen testId="receipts-screen" header={<Header back title={t('Receipts')} />}>
+    <Screen testId="receipts-screen" header={<Header back title={t('Receipts')} right={<AskButton screen={{ kind: 'receipts' }} />} />}>
       {scanned === 'linked' && (
         <Banner icon="check">
           <span data-testid="scan-outcome">{t('Saved and matched to its charge.')}</span>

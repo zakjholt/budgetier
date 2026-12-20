@@ -10,9 +10,12 @@ import { q } from '@actual-app/core/shared/query';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { filterOpenReceipts } from '../receipts/match';
+import { loadLinks, loadState } from '../receipts/store';
+
 import { monthValues, type BudgetType, type ScreenContext } from './tools';
 
-export type SkillId = 'categorize' | 'cover-overspending' | 'spending-questions' | 'month-end';
+export type SkillId = 'categorize' | 'cover-overspending' | 'spending-questions' | 'month-end' | 'match-receipts';
 
 export type Skill = {
   id: SkillId;
@@ -23,7 +26,7 @@ export type Skill = {
   /** Screens whose Ask sheet offers the skill as a chip. */
   screens: Array<ScreenContext['kind']>;
   /** The chip's icon. */
-  icon: 'tag' | 'transfer' | 'reports' | 'calendar';
+  icon: 'tag' | 'transfer' | 'reports' | 'calendar' | 'receipt';
   /** The procedure, for the model. */
   steps: string;
 };
@@ -94,6 +97,22 @@ export const SKILLS: Skill[] = [
       '6. End by saying the suggestions are ready to review, with a count.',
     ].join('\n'),
   },
+  {
+    id: 'match-receipts',
+    icon: 'receipt',
+    name: 'Match unmatched receipts',
+    when: 'Matching receipts that didn’t match automatically, or hiding emails that aren’t real charges.',
+    screens: ['receipts', 'general'],
+    steps: [
+      '1. Call list_unmatched_receipts to see the waiting receipts and the unlinked transactions near each.',
+      '2. If there are none, say so in one sentence and stop.',
+      '3. For each receipt, look at its merchant, domain, date, amount, subject, same_amount_linked and candidate_transactions. Call read_receipt_email when the subject isn’t enough to tell whether it’s a real charge (a free trial, a store-credit refund, a payment authorization, or a payment processor hiding the store). Use find_transactions if you need to look through a wider range of dates.',
+      '4. Suggest linking with propose_link_receipt when the evidence is clear: an unlinked charge of the exact amount under another bank name (a parent company, a payment processor or a shortened name), a set of charges that add up to the receipt’s total (a split shipment or charge), or installments of a quarter of the total on PayPal Pay in 4. Put every matching transaction id in transaction_ids.',
+      '5. Suggest hiding with propose_hide_receipt when the email will never have a transaction of its own: a duplicate email for a purchase that is already linked, a refund to store credit or a gift balance, a $0 trial, a payment authorization, or a follow-up or review notice.',
+      '6. If a receipt looks real but no matching transaction has posted yet (a very recent purchase, or a card that isn’t in this budget), leave it alone and list it briefly in your answer.',
+      '7. Answer with how many you suggested linking, how many hiding, and how many you left waiting and why, and say the suggestions are ready to review.',
+    ].join('\n'),
+  },
 ];
 
 export function skillById(id: string): Skill | undefined {
@@ -120,8 +139,9 @@ async function count(query: ReturnType<typeof q>) {
 
 /**
  * Looks at the open budget for jobs a skill can do: uncategorized
- * transactions, overspent categories, and the turn of the month. Runs only
- * local queries; nothing is sent anywhere.
+ * transactions, overspent categories, the turn of the month and receipts
+ * waiting for a transaction. Runs only local queries; nothing is sent
+ * anywhere.
  */
 export async function skillHints(screen: ScreenContext, budgetType: BudgetType, today = monthUtils.currentDay()): Promise<SkillHints> {
   const hints: SkillHints = {};
@@ -148,6 +168,18 @@ export async function skillHints(screen: ScreenContext, budgetType: BudgetType, 
     const endOfThis = viewing === thisMonth && day > last - 3;
     const startOfNext = viewing === monthUtils.subMonths(thisMonth, 1) && day <= 3;
     if (endOfThis || startOfNext) hints['month-end'] = {};
+  }
+  if (screen.kind === 'receipts' || screen.kind === 'general') {
+    try {
+      const state = loadState();
+      if (state.receipts.length) {
+        const { links, dismissed } = await loadLinks();
+        const open = filterOpenReceipts(state.receipts, links.values(), dismissed, new Set(state.hidden));
+        if (open.length > 0) hints['match-receipts'] = { count: open.length };
+      }
+    } catch {
+      // No receipts to look at (storage or notes unavailable): no hint.
+    }
   }
   return hints;
 }

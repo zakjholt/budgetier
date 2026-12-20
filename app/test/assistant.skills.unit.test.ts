@@ -4,8 +4,8 @@ import { systemPrompt } from '../src/assistant/agent';
 import { SKILLS, skillById, skillIndex, skillsFor } from '../src/assistant/skills';
 import { TOOLS } from '../src/assistant/tools';
 
-test('the four skills, listed for the model', () => {
-  expect(SKILLS.map(s => s.id)).toEqual(['categorize', 'cover-overspending', 'spending-questions', 'month-end']);
+test('the five skills, listed for the model', () => {
+  expect(SKILLS.map(s => s.id)).toEqual(['categorize', 'cover-overspending', 'spending-questions', 'month-end', 'match-receipts']);
   const index = skillIndex();
   for (const s of SKILLS) expect(index).toContain(`- ${s.id}: `);
   const prompt = systemPrompt('The budget.', '2026-12-16');
@@ -19,11 +19,13 @@ test('skills name only tools that exist, and change nothing themselves', () => {
   for (const s of SKILLS) {
     const mentioned = s.steps.match(/\b[a-z]+_[a-z_]+\b/g) ?? [];
     const argNames = new Set(['payee_id', 'payee_ids', 'account_id', 'to_budget']);
-    for (const name of mentioned.filter(n => !argNames.has(n) && /^(find|get|list|payee|propose|spending|upcoming|use)_/.test(n))) {
+    for (const name of mentioned.filter(n => !argNames.has(n) && /^(find|get|list|payee|propose|read|spending|upcoming|use)_/.test(n))) {
       expect(names.has(name), `${s.id} names ${name}`).toBe(true);
     }
   }
   expect(skillById('spending-questions')!.steps).not.toMatch(/propose_/);
+  // The receipt skill reads emails and suggests; it has no way to apply anything.
+  expect(skillById('match-receipts')!.steps).toMatch(/read_receipt_email/);
 });
 
 test('chips show on the screens they fit', () => {
@@ -31,4 +33,6 @@ test('chips show on the screens they fit', () => {
   expect(skillsFor({ kind: 'account', accountId: 'a' }).map(s => s.id)).toEqual(['categorize', 'spending-questions']);
   expect(skillsFor({ kind: 'category', categoryId: 'c', month: '2026-12' }).map(s => s.id)).toEqual(['cover-overspending', 'spending-questions']);
   expect(skillsFor({ kind: 'transaction', transactionId: 't' })).toEqual([]);
+  expect(skillsFor({ kind: 'receipts' }).map(s => s.id)).toEqual(['match-receipts']);
+  expect(skillsFor({ kind: 'general' }).map(s => s.id)).toEqual(['categorize', 'spending-questions', 'month-end', 'match-receipts']);
 });

@@ -21,7 +21,7 @@ import type { JournalEntry } from '../changes/journal';
 import { useShowError } from '../ui/errors';
 
 import { runTurn, type ChatMessage } from './agent';
-import { applyProposals, type Applied } from './apply';
+import { applyProposals, undoReceipts, type Applied } from './apply';
 import { codeFromReturn, finishSignIn, NATIVE_CALLBACK, takeReturnedUrl } from './openrouter';
 import { getSettings } from './settings';
 import type { BudgetType, Proposal, ScreenContext, ToolContext } from './tools';
@@ -200,6 +200,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             const outcomes = [];
             for (const entry of entries) outcomes.push(await changes.undoEntry(entry));
             for (const id of applied.rules) await send('rule-delete', id);
+            await undoReceipts(applied);
             // Something changed since: the Undo sheet is up for it.
             if (outcomes.includes('sheet')) return;
             setItems(list => [...list, { id: nextId.current++, role: 'assistant', text: t('Undid those changes.') }]);
