@@ -108,6 +108,8 @@ export function bankBalance(balance: BankAccount['balance'], service: BankServic
  * it keeps it; the account the person started from takes the one bank account
  * left over; otherwise a close name, then an equal balance, wins. Each budget
  * account is used once. Anything else becomes a new account on the budget.
+ * A link started from one account is about that account, so the bank's other
+ * accounts start as Don't link (the person can still pick them).
  */
 export function proposeMatches(
   local: Array<Pick<AccountEntity, 'id' | 'name' | 'account_id' | 'account_sync_source' | 'closed'> & { balance?: number | null }>,
@@ -141,6 +143,10 @@ export function proposeMatches(
   }
   for (const b of bank) {
     if (out.has(b.account_id)) continue;
+    if (chosenId) {
+      out.set(b.account_id, { bank: b, target: { kind: 'skip' }, why: 'none' });
+      continue;
+    }
     const candidates = free();
     const byName = candidates.map(l => ({ l, s: nameScore(b.name, l.name) })).filter(x => x.s >= 0.5).sort((x, y) => y.s - x.s);
     if (byName.length > 0 && (byName.length === 1 || byName[0].s > byName[1].s)) {

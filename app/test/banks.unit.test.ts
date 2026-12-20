@@ -63,6 +63,23 @@ describe('matching bank accounts to budget accounts', () => {
     expect(m[0]).toMatchObject({ why: 'chosen', target: { kind: 'existing', id: 'h' } });
   });
 
+  test('a link started from one account leaves the bank’s other accounts as Don’t link', () => {
+    const budget = [local('a', 'Capital One Checking'), local('c', 'Rainy day', { balance: 120000 }), local('l', 'Ally', { account_id: 'x-ally', account_sync_source: 'simpleFin' })];
+    const bank = [
+      { account_id: 'x-cap', name: 'Capital One 360 Checking', balance: 495.6 },
+      { account_id: 'x-buckets', name: 'Buckets', balance: '1200.00' },
+      { account_id: 'x-quick', name: 'Quicksilver', balance: -612.4 },
+      { account_id: 'x-ally', name: 'Ally', balance: 10 },
+    ];
+    const m = proposeMatches(budget, bank, 'simpleFin', 'a');
+    expect(m.map(x => [x.bank.account_id, x.why, x.target])).toEqual([
+      ['x-cap', 'chosen', { kind: 'existing', id: 'a' }],
+      ['x-buckets', 'none', { kind: 'skip' }],
+      ['x-quick', 'none', { kind: 'skip' }],
+      ['x-ally', 'linked', { kind: 'existing', id: 'l' }],
+    ]);
+  });
+
   test('two equally good names match neither', () => {
     const m = proposeMatches([local('a', 'Visa'), local('b', 'Visa')], [{ account_id: 'x', name: 'Visa' }], 'simpleFin');
     expect(m[0].target).toEqual({ kind: 'new', offBudget: false });
