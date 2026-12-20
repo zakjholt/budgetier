@@ -26,6 +26,8 @@ const daysAgo = (n: number) => Date.now() - n * 86400000;
 const run = Math.floor(Math.random() * 900) + 100;
 const cents = (dollars: number) => dollars * 100 + (run % 100);
 const fmt = (c: number) => (c / 100).toFixed(2);
+/** How the app shows an amount: with a comma for thousands. */
+const shown = (c: number) => fmt(c).replace(/\B(?=(\d{3})+\.)/g, ',');
 
 /** What the phone reads off a receipt: one line per row, top to bottom. */
 let reading: string[] = [];
@@ -120,7 +122,8 @@ test('scan a restaurant receipt; it waits, then links itself when the charge wit
   expect((await screen.findByTestId('scan-outcome', {}, T)).textContent).toMatch(/matched to its charge when the charge posts/);
   const mine = () => screen.queryAllByTestId('scan-waiting').filter(r => r.textContent?.includes(`Diner ${run}`));
   await waitFor(() => expect(mine()).toHaveLength(1), T);
-  expect(mine()[0].textContent).toMatch(new RegExp(`Waiting for the charge.*${fmt(total).replace('.', '\\.')}`));
+  // Totals of 1,000 or more show with a comma (run 977 and up).
+  expect(mine()[0].textContent).toMatch(new RegExp(`Waiting for the charge.*${shown(total).replace(/[.,]/g, '\\$&')}`));
   const saved = (await loadScans()).find(x => x.merchant === `Diner ${run}`)!;
   expect(saved).toMatchObject({ total, tipAdded: true, photo: true, date: localDay(daysAgo(2)) });
   expect(await getPhoto(saved.id)).not.toBeNull();
