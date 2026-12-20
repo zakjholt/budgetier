@@ -59,10 +59,12 @@ test('set a goal from the sheet, then fill the month up to the limit', async () 
   await user.click(within(await within(sheet).findByTestId('goal-card-empty', {}, T)).getByTestId('goal-card-set'));
 
   // Straight to what the money is for, then the amount, with the fit shown before saving.
-  await screen.findByText(`What's ${a.name}'s money for?`, {}, T);
+  await screen.findByText("What's this money for?", {}, T);
   await user.click(screen.getByRole('button', { name: /A bill or expense every month/ }));
   await user.type(screen.getByRole('textbox', { name: 'Amount' }), '200');
   await waitFor(() => expect(screen.getByTestId('goal-fit-text').textContent).toMatch(/It fits/), T);
+  // And it says what To budget can do today, not only against the limit.
+  await waitFor(() => expect(screen.getByTestId('goal-fit-now').textContent).toMatch(/enough to budget it/), T);
   // A new goal takes a number, not Top.
   expect(screen.getByTestId('goal-line').textContent).toBe('#template-1 200');
   await user.click(screen.getByRole('button', { name: 'Add goal' }));
@@ -97,4 +99,49 @@ test('set a goal from the sheet, then fill the month up to the limit', async () 
   window.location.hash = '#/budget';
   await waitFor(() => expect(num(within(row(a.name)).getByTestId('budgeted'))).toBe(200), T);
   await waitFor(() => expect(num(within(row(b.name)).getByTestId('budgeted'))).toBe(100), T);
+}, 240000);
+
+test('a goal that needs more than To budget offers to take the rest from another category first', async () => {
+  const { user } = app;
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  const month = currentMonth();
+
+  window.location.hash = '#/budget';
+  await waitFor(() => expect(document.querySelectorAll('[data-testid^="category-"]').length).toBeGreaterThan(4), T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false, hidden: false }).select(['id', 'name']));
+  const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
+  const cat = cats[3];
+  const read = async () => {
+    const values = (await send('envelope-budget-month', { month })) as Array<{ name: string; value: number }>;
+    return (name: string) => Number(values.find(v => v.name.endsWith(`!${name}`))?.value ?? 0);
+  };
+
+  // A goal 50.00 more than To budget has, with no limit in the way.
+  await act(async () => {
+    await app.signal.store.dispatch(
+      saveSyncedPrefs({ prefs: { 'budgetier.goalLimit': JSON.stringify({ method: 'median6', room: 10, fixed: 100000000 }) } as never }) as never,
+    );
+    await send('budget/budget-amount', { month, category: cat.id, amount: 0 });
+  });
+  let v = await read();
+  const toBudget = Math.max(0, v('to-budget'));
+  await act(async () => {
+    await send('notes-save', { id: cat.id, note: `#template-9 ${(toBudget + 5000) / 100}` });
+    await send('budget/store-note-templates' as never);
+  });
+
+  await user.click(row(cat.name));
+  const sheet = await screen.findByTestId('category-sheet', {}, T);
+  // Taking the rest from another category comes first, keeping the month over budget second.
+  const take = await within(sheet).findByTestId('sheet-goal-take', {}, T);
+  expect(take.textContent).toMatch(/with\s*\$?50\.00\s*from/);
+  expect(within(sheet).getByTestId('sheet-goal-keep-over').textContent).toMatch(/over budget/);
+  expect(within(sheet).getByTestId('sheet-goal-over').textContent).toMatch(/50\.00\s*over budget/);
+  await user.click(take);
+
+  await waitFor(() => expect(num(within(row(cat.name)).getByTestId('budgeted'))).toBe((toBudget + 5000) / 100), T);
+  v = await read();
+  // The month isn't left over budget.
+  expect(v('to-budget')).toBeGreaterThanOrEqual(0);
 }, 240000);

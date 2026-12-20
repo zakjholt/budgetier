@@ -22,6 +22,8 @@ import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 import { haptic } from '../ui/haptics';
 import { GoalLinesError, automationsAsNote, noteAsAutomations, removeAutomationLine } from './automationGoals';
 import { fillOrder, type GoalRow } from './goalLimit';
+import { monthValues } from '../assistant/tools';
+import { availableIn } from './fill';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 import { latestGoalsNote, writeGoalsNote } from './goalStore';
 import { Icon, type IconName } from '../ui/icons';
@@ -371,7 +373,7 @@ export function GoalsScreen() {
 
       {mode.step === 'pick' && (
         <div className="s-step-in s-goals-pad">
-          <h2 className="s-goals-q">{t("What's {{name}}'s money for?", { name: category.name })}</h2>
+          <h2 className="s-goals-q">{t("What's this money for?")}</h2>
           <div className="s-goals-kinds">
             {KINDS.map(k => {
               const text = kindText(k.kind);
@@ -414,7 +416,7 @@ export function GoalsScreen() {
           error={error}
           onChangeKind={() => setMode({ step: 'pick', editing: mode.editing })}
           onSave={form => save(form, mode.editing, form.kind === 'custom' ? null : priorityFor(form.kind as Exclude<GoalKind, 'custom'>).bump)}
-          fit={{ month, categoryId: category.id, rows: plan.rows, order: plan.order, limit: limitInfo.limit, loading: plan.loading }}
+          fit={{ month, budgetType, categoryId: category.id, rows: plan.rows, order: plan.order, limit: limitInfo.limit, loading: plan.loading }}
           onDelete={mode.editing ? () => remove(mode.editing!) : undefined}
         />
       )}
@@ -828,6 +830,7 @@ function GoalEditor({
 
 type FitInfo = {
   month: string;
+  budgetType: 'envelope' | 'tracking';
   categoryId: string;
   rows: GoalRow[];
   order: (categoryId: string) => number;
@@ -869,6 +872,17 @@ function fillsAfter(fit: FitInfo, priority: number, t: TFunction) {
 function GoalFit({ fit, form, editing }: { fit: FitInfo; form: GoalForm; editing?: NoteGoal }) {
   const { t } = useTranslation();
   const [amount, setAmount] = useState<number | null>(null);
+  // What's budgeted in the category and left to budget right now, so the fit says what today's money can do too.
+  const [now, setNow] = useState<{ budgeted: number; available: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    monthValues(fit.budgetType, fit.month)
+      .then(v => live && setNow({ budgeted: v.get(`budget-${fit.categoryId}`) ?? 0, available: availableIn(v, fit.budgetType) }))
+      .catch(() => live && setNow(null));
+    return () => {
+      live = false;
+    };
+  }, [fit.budgetType, fit.month, fit.categoryId]);
   const line = formatGoalLine(form);
   useEffect(() => {
     let live = true;
@@ -921,7 +935,7 @@ function GoalFit({ fit, form, editing }: { fit: FitInfo; form: GoalForm; editing
           <span className={total > limit ? 't-flare' : 't-dim2'} data-testid="goal-fit-text">
             {total <= limit ? (
               <>
-                {t('It fits. A normal month fills all your goals, with')} <Money value={limit - total} /> {t('to spare under your limit.')}
+                {t('It fits your monthly limit, with')} <Money value={limit - total} /> {t('to spare.')}
               </>
             ) : (
               <>
@@ -930,6 +944,20 @@ function GoalFit({ fit, form, editing }: { fit: FitInfo; form: GoalForm; editing
             )}
           </span>
         </>
+      )}
+      {now && fit.budgetType === 'envelope' && amount > now.budgeted && (
+        <span className={amount - now.budgeted > now.available ? 't-flare' : 't-dim2'} data-testid="goal-fit-now">
+          {amount - now.budgeted > now.available ? (
+            <>
+              {t('To budget has')} <Money value={Math.max(0, now.available)} />{' '}
+              {t('now, so this month it can only get that much unless you move money from another category.')}
+            </>
+          ) : (
+            <>
+              {t('To budget has')} <Money value={now.available} /> {t('now, enough to budget it this month.')}
+            </>
+          )}
+        </span>
       )}
     </div>
   );

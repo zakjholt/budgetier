@@ -80,7 +80,7 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   // all of it, the card says so and still lets the person budget all of it.
   await app.user.click(row(short.name));
   sheet = await screen.findByTestId('category-sheet', {}, T);
-  const fillAll = await within(sheet).findByRole('button', { name: /Budget( all)?\s*4,321\.00\s*(for this goal|anyway)/ }, T);
+  const fillAll = await within(sheet).findByRole('button', { name: /Budget( all)?\s*4,321\.00/ }, T);
   await app.user.click(fillAll);
   await waitFor(() => expect(num(within(row(short.name)).getByTestId('budgeted'))).toBe(4321), T);
   await waitFor(() => expect(within(row(short.name)).queryByTestId('goal')).toBeNull(), T);

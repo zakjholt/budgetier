@@ -1,7 +1,9 @@
 // Settings › Early features: Actual's experiments that Budgetier uses, in
 // plain words. Each is saved in the budget (Actual's `flags.*`), so turning
 // one on changes it for everyone. Experiments Budgetier doesn't read, and the
-// app lock switch (App lock has its own row), are left out.
+// app lock switch (App lock has its own row), are left out. Goals isn't one:
+// every category sheet offers a goal, and the first one saved turns Actual's
+// goal setting on for the budget.
 import { useTranslation } from 'react-i18next';
 
 import type { FeatureFlag } from '@actual-app/core/types/prefs';
@@ -14,7 +16,6 @@ import { Header, ListRow, Screen, Section } from '../../ui/kit';
 import { OnOff } from './SettingsScreen';
 
 export const EARLY_FEATURES: Array<{ flag: FeatureFlag; title: string; subtitle: string }> = [
-  { flag: 'goalTemplatesEnabled', title: 'Goals', subtitle: 'Set goals on categories and fill the month from them' },
   { flag: 'formulaMode', title: 'Formula mode', subtitle: 'Formula cards on dashboards, and formulas in rules' },
   { flag: 'currency', title: 'Currency', subtitle: 'Pick a currency in Number and date format' },
   { flag: 'sankeyReport', title: 'Sankey report', subtitle: 'A dashboard card showing where money flows' },
@@ -32,7 +33,6 @@ function FeatureRow({ flag, title, subtitle }: (typeof EARLY_FEATURES)[number]) 
 /** How many of the early features are on, for the row in Settings. */
 export function useEarlyFeaturesOn() {
   const flags = [
-    useFeatureFlag('goalTemplatesEnabled'),
     useFeatureFlag('formulaMode'),
     useFeatureFlag('currency'),
     useFeatureFlag('sankeyReport'),

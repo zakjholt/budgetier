@@ -1,7 +1,7 @@
 // Every category's goals on one screen, in the order Actual fills them, under
 // a monthly limit for goals. A line marks where a normal month's money runs
 // out, so goals that overcommit the budget show before the month does.
-import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button as AriaButton, GridList, GridListItem, type ItemDropTarget } from 'react-aria-components';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -28,6 +28,7 @@ import { goalsFromAutomations, latestGoalsNote, writeGoalsNote } from './goalSto
 import { AmountInput, useSentence } from './GoalsScreen';
 import { setGoalPriorities } from './movePriority';
 import { noteWithAmount, quickGoal, type QuickForm } from './quickAmount';
+import { monthValues } from '../assistant/tools';
 import { useGoalFill } from './useGoalFill';
 import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 
@@ -61,6 +62,19 @@ export function GoalPlanScreen() {
   const [quick, setQuick] = useState<{ row: WaterRow; goal: NoteGoal & { form: QuickForm } } | null>(null);
   const [showNone, setShowNone] = useState(false);
   const goalFill = useGoalFill(budgetType);
+  // What's budgeted now, so the fill button offers what it can do: fill the
+  // empty goal categories, or once none is empty, refill them all.
+  const [budgetedNow, setBudgetedNow] = useState<Map<string, number> | null>(null);
+  const goalIds = [...new Set([...plan.rows.map(r => r.categoryId), ...plan.remainders.map(r => r.categoryId)])].join(',');
+  useEffect(() => {
+    let live = true;
+    monthValues(budgetType, month)
+      .then(v => live && setBudgetedNow(v))
+      .catch(() => live && setBudgetedNow(null));
+    return () => {
+      live = false;
+    };
+  }, [budgetType, month, goalIds, goalFill.fill]);
 
   const header = <Header back backLabel={t('Back')} title={t('Goals')} />;
   if (plan.error !== undefined && plan.rows.length === 0 && plan.others.length === 0) {
@@ -175,6 +189,8 @@ export function GoalPlanScreen() {
   };
 
   const changeLimit = () => navigate(`/goals/limit?month=${month}`);
+  // No goal category is empty, so a fill would change nothing: offer the refill instead.
+  const refill = budgetedNow != null && goalIds !== '' && goalIds.split(',').every(id => (budgetedNow.get(`budget-${id}`) ?? 0) !== 0);
 
   return (
     <Screen header={header} testId="goal-plan" className="s-plan">
@@ -207,7 +223,7 @@ export function GoalPlanScreen() {
                   {t('{{amount}} left under the limit', { amount: money(limit - line.total) })}
                 </span>
               )}
-              <span className="t-dim2">{t('Goals add up to {{amount}}', { amount: whole(line.total) })}</span>
+              <span className="t-dim2">{t('Goals add up to {{amount}}', { amount: money(line.total) })}</span>
             </div>
           </>
         )}
@@ -287,14 +303,29 @@ export function GoalPlanScreen() {
       <p className="s-hint s-plan-foot">{t('Tap an amount to change it. Press and hold a goal to drag it to a new place in the order.')}</p>
       {(line.rows.length > 0 || leftover.length > 0) && (
         <div className="s-plan-fill">
-          <Button variant="primary" block onClick={() => void goalFill.fill(month, 'empty', 'goals')} data-testid="goal-plan-fill">
-            {t('Fill {{month}} from goals', { month: monthUtils.format(month, 'MMMM', locale) })}
-          </Button>
-          <span className="s-hint">
-            {limit != null
-              ? t('Fills categories with nothing budgeted yet, in this order, up to your {{limit}} limit.', { limit: money(limit) })
-              : t('Fills categories with nothing budgeted yet, in this order.')}
-          </span>
+          {refill ? (
+            <>
+              <Button variant="primary" block onClick={() => void goalFill.fill(month, 'all', 'goals')} data-testid="goal-plan-refill">
+                {t('Refill {{month}} from goals', { month: monthUtils.format(month, 'MMMM', locale) })}
+              </Button>
+              <span className="s-hint">
+                {limit != null
+                  ? t('Every goal category has an amount already. This replaces them, in this order, up to your {{limit}} limit.', { limit: money(limit) })
+                  : t('Every goal category has an amount already. This replaces them, in this order.')}
+              </span>
+            </>
+          ) : (
+            <>
+              <Button variant="primary" block onClick={() => void goalFill.fill(month, 'empty', 'goals')} data-testid="goal-plan-fill">
+                {t('Fill {{month}} from goals', { month: monthUtils.format(month, 'MMMM', locale) })}
+              </Button>
+              <span className="s-hint">
+                {limit != null
+                  ? t('Fills categories with nothing budgeted yet, in this order, up to your {{limit}} limit.', { limit: money(limit) })
+                  : t('Fills categories with nothing budgeted yet, in this order.')}
+              </span>
+            </>
+          )}
         </div>
       )}
       {quick && (

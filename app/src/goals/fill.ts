@@ -50,6 +50,11 @@ export type FillResult = {
 
 const floorWhole = (n: number) => Math.floor(n / 100) * 100;
 
+/** The money a fill can take from: To budget, or the tracking budget's saved total, as Actual's fill uses. */
+export function availableIn(values: Map<string, number>, budgetType: 'envelope' | 'tracking') {
+  return budgetType === 'tracking' ? (values.get('total-saved') ?? 0) : (values.get('to-budget') ?? 0);
+}
+
 export function planFill({ rows, order, limit, available, budgeted, mode, remainders = [], whole = false, only }: FillInput): FillResult {
   const goalCats = new Set([...rows.map(r => r.categoryId), ...remainders.map(r => r.categoryId)]);
   const targets = new Set([...goalCats].filter(id => (!only || only.has(id)) && (mode === 'all' || budgeted(id) === 0)));

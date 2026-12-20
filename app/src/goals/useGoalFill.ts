@@ -18,7 +18,9 @@ import { useChanges, type Outcome } from '../changes/ChangesProvider';
 import type { ChangeSource } from '../changes/journal';
 import type { Cell } from '../changes/model';
 
-import { placement, planFill, type FillMode } from './fill';
+import { availableIn, placement, planFill, type FillMode } from './fill';
+
+export { availableIn };
 import { useSentence } from './GoalsScreen';
 import { buildPlan, goalCategories, projectGoals, useGoalLimit, useGoalPlan } from './useGoalPlan';
 
@@ -26,10 +28,6 @@ type BudgetType = 'envelope' | 'tracking';
 
 const noSentence = () => '';
 
-/** The money a fill can take from: To budget, or the tracking budget's saved total, as Actual's fill uses. */
-export function availableIn(values: Map<string, number>, budgetType: BudgetType) {
-  return budgetType === 'tracking' ? (values.get('total-saved') ?? 0) : (values.get('to-budget') ?? 0);
-}
 
 function useWhole() {
   const [hideFraction] = useSyncedPref('hideFraction');
@@ -156,14 +154,16 @@ export function useGoalPlacement(categoryId: string, month: string, budgetType: 
 
   return useMemo(() => {
     if (plan.loading || !values || limitInfo.income == null) return null;
-    if (!plan.rows.some(r => r.categoryId === categoryId)) return null;
+    const available = availableIn(values, budgetType);
+    // Its goal isn't one the plan fills by amount (left over, or one Actual can't read): nothing to place.
+    if (!plan.rows.some(r => r.categoryId === categoryId)) return { none: true as const, available };
     const p = placement(
       {
         rows: plan.rows,
         remainders: plan.remainders,
         order: plan.order,
         limit: limitInfo.limit,
-        available: availableIn(values, budgetType),
+        available,
         budgeted: id => (id === categoryId ? budgeted : (values.get(`budget-${id}`) ?? 0)),
         whole,
       },
@@ -175,6 +175,6 @@ export function useGoalPlacement(categoryId: string, month: string, budgetType: 
       .map(r => r.detail)
       .filter(Boolean)
       .join(' · ');
-    return { ...p, limit: limitInfo.limit, before: p.before.map(id => names.get(id) ?? ''), detail };
+    return { ...p, none: false as const, available, limit: limitInfo.limit, before: p.before.map(id => names.get(id) ?? ''), detail };
   }, [plan, values, limitInfo.income, limitInfo.limit, categoryId, budgeted, budgetType, whole]);
 }
