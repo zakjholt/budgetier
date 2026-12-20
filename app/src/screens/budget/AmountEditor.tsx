@@ -1,9 +1,10 @@
 // Changes a category's budgeted amount right in its sheet. The amount is
 // typed with normal decimals, a few likely amounts are one tap away, and on
 // an envelope budget the editor says what the change does to To budget. When
-// To budget can't cover a raise, it offers to take the rest from the category
-// with the most to spare, so the month doesn't end up over-budgeted by
-// surprise. Every change lands in Recent changes with one Undo.
+// To budget can't cover a raise, Done takes the rest from the category with
+// the most to spare, so the month doesn't end up over-budgeted by surprise;
+// keeping it over-budgeted is the second choice. Every change lands in Recent
+// changes with one Undo.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -106,17 +107,28 @@ export function AmountEditor({
   // The category with the most to spare, for a raise To budget can't cover.
   const { data: { list: all, grouped: groups } = { list: [], grouped: [] } } = useCategories();
   const categories = useMemo(() => (envelope ? all.filter(c => !c.is_income) : []), [all, envelope]);
-  const { balances } = useBalances(month, categories);
+  const { balances, ready } = useBalances(month, categories);
   const billsDue = useBillsDue(month);
   const groupName = (id: string) => groups.find(g => g.id === id)?.name ?? '';
   const setAside = useMemo(() => setAsideCategories(categories, groupName, billsDue ?? new Set()), [categories, groups, billsDue]); // eslint-disable-line react-hooks/exhaustive-deps
   const visible = categories.filter(c => !c.hidden && !groups.find(g => g.id === c.group)?.hidden);
 
   const { more, short } = envelope && next != null ? raiseShortfall(budgeted, next, toBudget) : { more: 0, short: 0 };
+  // Until balances and bills due are read, the giver isn't known yet.
+  const choosing = short > 0 && (!ready || billsDue == null);
   const giver =
-    short > 0
+    short > 0 && !choosing
       ? rankSources(category, visible, balances, setAside, t('To budget')).find(s => s.id !== TO_BUDGET && !setAside.has(s.id) && s.left >= short)
       : undefined;
+
+  // Enter saves like Done, once the category to take from is known.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    if (!entered || choosing || busy) return;
+    setEntered(false);
+    void save(giver);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entered, choosing]);
 
   async function save(from?: { id: string; name: string }) {
     if (next == null) return;
@@ -154,7 +166,7 @@ export function AmountEditor({
   const otherMonth = month !== monthUtils.currentMonth();
   const chips: Array<{ key: string; label: string; value: number | null | undefined }> = [
     { key: 'last', label: t('Last month'), value: quick.last },
-    { key: 'usual', label: t('Usual'), value: quick.usual },
+    { key: 'usual', label: t('3 month average'), value: quick.usual },
     ...(goalAmount != null ? [{ key: 'goal', label: t('Goal'), value: goalAmount }] : []),
   ];
 
@@ -179,7 +191,7 @@ export function AmountEditor({
             keepInView();
           }}
           onKeyUp={e => {
-            if (e.key === 'Enter') void save();
+            if (e.key === 'Enter') setEntered(true);
           }}
         />
       </label>
@@ -215,15 +227,17 @@ export function AmountEditor({
         <div className="s-catsheet-card s-catsheet-card-flare" data-testid="amount-short">
           <span>
             {toBudget > 0
-              ? t('To budget has {{has}}, so {{short}} of this would leave the month over-budgeted.', { has: money(toBudget), short: money(short) })
-              : t('To budget has nothing left, so this would leave the month over-budgeted by {{short}}.', { short: money(short) })}
+              ? t('To budget has {{has}}, so the other {{short}} needs to come from somewhere.', { has: money(toBudget), short: money(short) })
+              : t('To budget has nothing left, so {{short}} needs to come from somewhere.', { short: money(short) })}{' '}
+            {giver
+              ? t('Done takes it from {{name}}, which has {{left}}.', { name: giver.name, left: money(giver.left) })
+              : !choosing && t('No category has that much to spare, so Done leaves the month over-budgeted.')}
           </span>
           {giver && (
-            <Button block variant="secondary" busy={busy} onClick={() => void save(giver)}>
-              {t('Take the {{short}} from {{name}}', { short: money(short), name: giver.name })}
+            <Button block variant="ghost" disabled={busy} onClick={() => void save()} data-testid="amount-keep-over">
+              {t('Keep it over-budgeted instead')}
             </Button>
           )}
-          <span className="t-dim">{t('Done keeps it over-budgeted, which Actual allows.')}</span>
         </div>
       )}
 
@@ -231,8 +245,8 @@ export function AmountEditor({
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           {t('Cancel')}
         </Button>
-        <Button variant="primary" busy={busy} disabled={next == null} onClick={() => void save()} data-testid="amount-done">
-          {t('Done')}
+        <Button variant="primary" busy={busy} disabled={next == null || choosing} onClick={() => void save(giver)} data-testid="amount-done">
+          {giver ? t('Done, {{short}} from {{name}}', { short: money(short), name: giver.name }) : t('Done')}
         </Button>
       </div>
     </div>

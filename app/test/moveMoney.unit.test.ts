@@ -2,7 +2,8 @@
 // and goes to, the amount it starts with, and what a raise does to To budget.
 import { parseAmount, raiseShortfall } from '../src/screens/budget/AmountEditor';
 import { rankSources, rankTargets, TO_BUDGET } from '../src/screens/budget/coverSources';
-import { amountForPick, moveAction, startAmount } from '../src/screens/budget/MoveMoney';
+import { coverDone } from '../src/screens/budget/CoverScreen';
+import { amountForPick, moveAction, startAmount, withToBudget } from '../src/screens/budget/MoveMoney';
 
 const cats = [
   { id: 'rest', name: 'Restaurants', group: 'everyday' },
@@ -18,6 +19,15 @@ describe('rankTargets', () => {
   test('puts what went over first, most over first, then To budget, then the same group', () => {
     const order = rankTargets(cats[0], cats, balances, 'To budget').map(s => s.id);
     expect(order).toEqual(['gifts', 'gas', TO_BUDGET, 'groc', 'xmas', 'save']);
+  });
+
+  test('keeps To budget among the suggestions even when more categories went over', () => {
+    const many = [...cats, { id: 'a', name: 'A', group: 'x' }, { id: 'b', name: 'B', group: 'x' }, { id: 'c', name: 'C', group: 'x' }];
+    const over = { ...balances, a: -100, b: -200, c: -300 };
+    const shown = withToBudget(rankTargets(cats[0], many, over, 'To budget'), 4).map(s => s.id);
+    expect(shown).toHaveLength(4);
+    expect(shown).toContain(TO_BUDGET);
+    expect(shown.slice(0, 3)).toEqual(['gifts', 'gas', 'c']);
   });
 
   test('never offers the category itself', () => {
@@ -38,8 +48,8 @@ describe('rankSources', () => {
 });
 
 describe('the amount a move starts with', () => {
-  test('moving out starts at what is left, moving in at what is over', () => {
-    expect(startAmount('out', 48834)).toBe(48834);
+  test('moving out starts empty, so it never reads as emptying the category; moving in starts at what is over', () => {
+    expect(startAmount('out', 48834)).toBe(0);
     expect(startAmount('out', -500)).toBe(0);
     expect(startAmount('in', -6867)).toBe(6867);
     expect(startAmount('in', 100)).toBe(0);
@@ -49,7 +59,8 @@ describe('the amount a move starts with', () => {
     expect(amountForPick('out', 48834, { id: 'gifts', name: 'Gifts', group: '', left: -6867 })).toBe(6867);
     // Unless this category has less than that.
     expect(amountForPick('out', 5000, { id: 'gifts', name: 'Gifts', group: '', left: -6867 })).toBe(5000);
-    expect(amountForPick('out', 48834, { id: 'groc', name: 'Groceries', group: '', left: 25782 })).toBe(48834);
+    // Anywhere else, the person says how much.
+    expect(amountForPick('out', 48834, { id: 'groc', name: 'Groceries', group: '', left: 25782 })).toBe(0);
   });
 
   test('moving in takes no more than the source has', () => {
@@ -92,5 +103,19 @@ describe('the amount editor', () => {
     // Already over-budgeted: all of the raise is short.
     expect(raiseShortfall(60000, 61000, -500)).toEqual({ more: 1000, short: 1000 });
     expect(raiseShortfall(60000, 45000, 0)).toEqual({ more: -15000, short: 0 });
+  });
+});
+
+describe('the cover toast', () => {
+  const t = ((key: string, o: Record<string, unknown> = {}) => key.replace(/{{(\w+)}}/g, (_, n: string) => String(o[n]))) as never;
+  const money = (n: number) => (n / 100).toFixed(2);
+
+  test('a full cover says it is covered', () => {
+    expect(coverDone(t, ['Clothing'], [], money)).toBe('Covered Clothing.');
+  });
+
+  test('a partial cover says what is still over, so it never reads as done', () => {
+    expect(coverDone(t, ['Clothing'], [{ name: 'Clothing', left: 4242 }], money)).toBe('Covered part of Clothing. It’s still over by 42.42.');
+    expect(coverDone(t, ['Clothing', 'Gifts'], [{ name: 'Gifts', left: 500 }], money)).toBe('Covered 2 categories. Gifts is still over by 5.00.');
   });
 });

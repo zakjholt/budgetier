@@ -433,7 +433,7 @@ test('one tap in the sheet covers overspending from the best source', async () =
   await screen.findByText(/^Covered /, {}, T);
 }, 240000);
 
-test('raising a budget past To budget offers to take the rest from a category', async () => {
+test('raising a budget past To budget takes the rest from a category by default', async () => {
   await go('#/budget');
   await screen.findByTestId('category-Coffee', {}, T);
   await noDialogs();
@@ -442,8 +442,10 @@ test('raising a budget past To budget offers to take the rest from a category', 
   const target = budgetedBefore + Math.max(0, toBudgetBefore) + 10;
 
   await budgetInSheet('Coffee', target.toFixed(2));
-  const short = await screen.findByTestId('amount-short', {}, T);
-  await app.user.click(await within(short).findByRole('button', { name: /^Take the 10\.00 from / }, T));
+  await screen.findByTestId('amount-short', {}, T);
+  // Done takes the rest from the suggested category; keeping it over-budgeted is the other choice.
+  await screen.findByTestId('amount-keep-over', {}, T);
+  await app.user.click(await screen.findByRole('button', { name: /^Done, 10\.00 from / }, T));
 
   await waitFor(() => expect(num(cell('Coffee', 'budgeted'))).toBeCloseTo(target, 2), T);
   // To budget ends at zero, or where it was if it was already below.

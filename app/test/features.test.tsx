@@ -45,14 +45,17 @@ test('budget: change a category budget and see the totals move', async () => {
   const toBudget = await screen.findByTestId('to-budget');
   const before = amountText(toBudget);
 
+  // Lower it, so To budget gets the difference back.
+  const budgeted = amountText(within(food).getByTestId('budgeted'));
+  const lower = (budgeted - 12.34).toFixed(2);
   await user.click(food);
   await user.click(within(await screen.findByTestId('category-sheet', {}, T)).getByRole('button', { name: 'Change budgeted amount' }));
   const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
   act(() => input.focus());
-  fireEvent.change(input, { target: { value: '987.65' } });
+  fireEvent.change(input, { target: { value: lower } });
   fireEvent.keyUp(input, { key: 'Enter' });
-  await waitFor(() => expect(within(screen.getByTestId('category-Food')).getByTestId('budgeted').textContent).toMatch(/987\.65/), T);
-  await waitFor(() => expect(amountText(screen.getByTestId('to-budget'))).not.toBe(before), T);
+  await waitFor(() => expect(amountText(within(screen.getByTestId('category-Food')).getByTestId('budgeted'))).toBeCloseTo(Number(lower), 2), T);
+  await waitFor(() => expect(amountText(screen.getByTestId('to-budget'))).toBeCloseTo(before + 12.34, 2), T);
 }, 240000);
 
 test('budget: move between months', async () => {

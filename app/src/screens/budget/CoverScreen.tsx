@@ -4,6 +4,7 @@
 // most left. A search finds any other category that still has money. Tap
 // several sources to split the cover; they give in the order they were
 // tapped, each as much as it can, until the overspending is covered.
+import type { TFunction } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
@@ -27,6 +28,26 @@ import { rankSources, setAsideCategories, useBalances, useBillsDue, type Source 
 const SUGGESTED = 3;
 
 export type CoverState = { month: string; ids: string[] };
+
+/**
+ * The toast once covering is done. A category that was only partly covered
+ * says so, with what's still over, so it never reads as done while it's red.
+ */
+export function coverDone(
+  t: TFunction,
+  covered: string[],
+  short: Array<{ name: string; left: number }>,
+  money: (n: number) => string,
+): string {
+  if (covered.length === 1 && short.length === 1) {
+    return t('Covered part of {{name}}. It’s still over by {{left}}.', { name: short[0].name, left: money(short[0].left) });
+  }
+  const all = covered.length === 1 ? t('Covered {{name}}.', { name: covered[0] }) : t('Covered {{count}} categories.', { count: covered.length });
+  if (short.length === 0) return all;
+  return short.length === 1
+    ? `${all} ${t('{{name}} is still over by {{left}}.', { name: short[0].name, left: money(short[0].left) })}`
+    : `${all} ${t('{{count}} of them are still over.', { count: short.length })}`;
+}
 
 /** Split `need` across the picked sources in tap order. */
 export function allocate(need: number, picked: string[], left: Record<string, number>) {
@@ -64,6 +85,8 @@ export function CoverScreen() {
   // screen closes, however it closes.
   const moves = useRef<Cell[][]>([]);
   const names = useRef<string[]>([]);
+  // Categories this screen only partly covered, with what's still over.
+  const short = useRef<Array<{ name: string; left: number }>>([]);
   const recorded = useRef(false);
   const record = useRef(() => {});
   record.current = () => {
@@ -74,7 +97,7 @@ export function CoverScreen() {
     const covered = names.current;
     recordBudget(cells, {
       label: covered.length === 1 ? t('Cover {{name}}', { name: covered[0] }) : t('Cover {{count}} categories', { count: covered.length }),
-      done: covered.length === 1 ? t('Covered {{name}}.', { name: covered[0] }) : t('Covered {{count}} categories.', { count: covered.length }),
+      done: coverDone(t, covered, short.current, n => format(n, 'financial')),
       source: 'cover',
       month,
     });
@@ -166,6 +189,7 @@ export function CoverScreen() {
     } finally {
       setBusy(false);
     }
+    if (moved && covered < need) short.current = [...short.current, { name: current.name, left: need - covered }];
     haptic('confirm');
     reset();
     if (later.length === 0) finish();

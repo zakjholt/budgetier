@@ -3,7 +3,7 @@
 // categories that went over; into it, with the same sources Cover suggests
 // (savings, savings goals and bills due stay out of the suggestions but can
 // be searched). The picked row shows what both sides end at before you move.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { integerToAmount } from '@actual-app/core/shared/util';
@@ -33,23 +33,33 @@ export function moveAction(month: string, dir: MoveDirection, self: string, othe
   return { month, type: 'transfer-category', args: { amount, from, to, currencyCode } };
 }
 
-/** The amount to start with: what's left when moving out, what's over when moving in. */
+/** The amount to start with: nothing when moving out (so it never reads as
+ *  emptying the category before anything is picked), what's over when moving in. */
 export function startAmount(dir: MoveDirection, balance: number) {
-  return dir === 'out' ? Math.max(0, balance) : Math.max(0, -balance);
+  return dir === 'out' ? 0 : Math.max(0, -balance);
 }
 
 /**
  * The amount once a row is picked, unless the person typed their own: moving
  * out to a category that went over, just what it needs (if this one has it);
- * moving in from a source, no more than the source has.
+ * to anything else, nothing, so the person says how much; moving in from a
+ * source, no more than the source has.
  */
 export function amountForPick(dir: MoveDirection, balance: number, pick: Source) {
   if (dir === 'out') {
     const has = Math.max(0, balance);
-    return pick.left < 0 ? (has > 0 ? Math.min(-pick.left, has) : -pick.left) : has;
+    return pick.left < 0 ? (has > 0 ? Math.min(-pick.left, has) : -pick.left) : 0;
   }
   const need = Math.max(0, -balance);
   return need > 0 ? Math.min(need, pick.left) : 0;
+}
+
+/** The first `n` choices, with To budget always among them. */
+export function withToBudget(options: Source[], n: number): Source[] {
+  const first = options.slice(0, n);
+  if (first.some(s => s.id === TO_BUDGET)) return first;
+  const toBudget = options.find(s => s.id === TO_BUDGET);
+  return toBudget ? [...first.slice(0, n - 1), toBudget] : first;
 }
 
 export function MoveMoney({
@@ -93,7 +103,11 @@ export function MoveMoney({
     dir === 'out'
       ? rankTargets(category, visible, balances, t('To budget'))
       : rankSources(category, visible, balances, setAside, t('To budget'));
-  const suggested = options.filter(s => dir === 'out' || !setAside.has(s.id)).slice(0, SUGGESTED);
+  // Moving out, To budget is always one of the choices, as the row promises.
+  const suggested =
+    dir === 'out'
+      ? withToBudget(options, SUGGESTED)
+      : options.filter(s => !setAside.has(s.id)).slice(0, SUGGESTED);
   const others = options.filter(s => !suggested.includes(s));
   const q = query.trim().toLowerCase();
   const found = others.filter(s => !q || s.name.toLowerCase().includes(q) || groupName(s.group).toLowerCase().includes(q));
@@ -117,10 +131,15 @@ export function MoveMoney({
     setAmount(startAmount(next, self));
   }
 
+  const amountRef = useRef<HTMLInputElement>(null);
   function choose(s: Source) {
     haptic('tick');
     setPicked(s.id);
-    if (!typed) setAmount(amountForPick(dir, self, s));
+    if (typed) return;
+    const a = amountForPick(dir, self, s);
+    setAmount(a);
+    // Nothing to fill in: ask for the amount.
+    if (!a) amountRef.current?.focus();
   }
 
   const subtitle = (s: Source) => {
@@ -181,6 +200,7 @@ export function MoveMoney({
             placeholder="0.00"
             value={text}
             data-testid="move-amount"
+            ref={amountRef}
             onChange={e => {
               setTyped(true);
               setText(e.target.value);
@@ -250,10 +270,12 @@ export function MoveMoney({
           <Money value={selfAfter} tone={toneFor(selfAfter)} testId="move-self-after" />
         </div>
         <Button variant="primary" block busy={busy} disabled={!pick || !valid} onClick={() => void move()} data-testid="move-confirm">
-          {!pick || !valid
+          {!pick
             ? dir === 'out'
               ? t('Pick where it goes')
               : t('Pick where it comes from')
+            : !valid
+              ? t('Type how much to move')
             : dir === 'out'
               ? t('Move {{amount}} to {{name}}', { amount: money(amount), name: pick.name })
               : t('Move {{amount}} from {{name}}', { amount: money(amount), name: pick.name })}
