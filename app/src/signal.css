@@ -990,3 +990,6 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-handoff p { margin: 0; color: var(--text-2); line-height: 1.45; }
 .s-handoff .s-btn { text-align: center; text-decoration: none; }
 .s-handoff-code { display: block; padding: 12px; border: 1px solid var(--rule); border-radius: calc(8px * var(--round)); font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; user-select: all; }
+
+/* Cover: set how much to take from each picked source. */
+.s-cover-set { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 13px; margin-right: 12px; }

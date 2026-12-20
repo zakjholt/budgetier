@@ -11,6 +11,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
+import { amountToInteger, currencyToAmount, integerToAmount } from '@actual-app/core/shared/util';
 
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
@@ -20,7 +21,7 @@ import { mergeCells, type Cell } from '../../changes/model';
 import { useShowError } from '../../ui/errors';
 import { haptic } from '../../ui/haptics';
 import { Icon } from '../../ui/icons';
-import { Button, IconButton, Input, Money, cx } from '../../ui/kit';
+import { Button, Field, IconButton, Input, Money, cx } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
 import { rankSources, setAsideCategories, useBalances, useBillsDue, type Source } from './coverSources';
@@ -49,12 +50,15 @@ export function coverDone(
     : `${all} ${t('{{count}} of them are still over.', { count: short.length })}`;
 }
 
-/** Split `need` across the picked sources in tap order. */
-export function allocate(need: number, picked: string[], left: Record<string, number>) {
+/**
+ * Split `need` across the picked sources in tap order. Each gives as much as
+ * it can, or at most the amount typed for it.
+ */
+export function allocate(need: number, picked: string[], left: Record<string, number>, typed: Record<string, number> = {}) {
   const takes: Record<string, number> = {};
   let rest = need;
   for (const id of picked) {
-    const take = Math.max(0, Math.min(left[id] ?? 0, rest));
+    const take = Math.max(0, Math.min(left[id] ?? 0, rest, typed[id] ?? Infinity));
     takes[id] = take;
     rest -= take;
   }
@@ -80,6 +84,9 @@ export function CoverScreen() {
   const [picked, setPicked] = useState<string[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
+  // Amounts typed for sources, to take less than all a source can give.
+  const [typed, setTyped] = useState<Record<string, number>>({});
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   // Every move made here, recorded as one change with one Undo when the
   // screen closes, however it closes.
@@ -134,11 +141,12 @@ export function CoverScreen() {
   const emptyCount = visible.filter(c => c.id !== currentId && (balances[c.id] ?? 0) <= 0).length;
 
   const left = Object.fromEntries(ranked.map(s => [s.id, s.left]));
-  const { takes, covered } = allocate(need, picked, left);
+  const { takes, covered } = allocate(need, picked, left, typed);
 
   function reset() {
     setPicked([]);
     setExtra([]);
+    setTyped({});
   }
 
   // Start each category with the best source already picked, so covering is
@@ -159,6 +167,7 @@ export function CoverScreen() {
   function toggle(id: string) {
     haptic('tick');
     setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+    setTyped(({ [id]: _dropped, ...rest }) => rest);
   }
 
   async function cover() {
@@ -281,6 +290,11 @@ export function CoverScreen() {
                 <span className="t-dim" style={{ flex: 1 }}>
                   {t('Covered')}
                 </span>
+                {picked.length > 0 && (
+                  <button type="button" className="s-cover-set" onClick={() => setEditing(true)} data-testid="cover-amounts">
+                    {t('Set amounts')}
+                  </button>
+                )}
                 <span className={cx('s-mono', covered >= need ? 't-volt' : 't-dim')} data-testid="covered">
                   {t('{{covered}} of {{need}}', { covered: format(covered, 'financial'), need: format(need, 'financial') })}
                 </span>
@@ -301,6 +315,19 @@ export function CoverScreen() {
           {later.length ? t('Skip for now') : t('Leave it for now')}
         </Button>
       </div>
+
+      {editing && current && (
+        <CoverAmounts
+          need={need}
+          sources={picked.map(id => ranked.find(s => s.id === id)).filter((s): s is Source => !!s)}
+          takes={takes}
+          onSave={amounts => {
+            setTyped(amounts);
+            setEditing(false);
+          }}
+          onClose={() => setEditing(false)}
+        />
+      )}
 
       {searching && current && (
         <SourceSearch
@@ -377,6 +404,82 @@ function SourceSearch({
       {emptyCount > 0 && (
         <div className="s-cover-hidden t-dim">{t('{{count}} categories with nothing left are hidden.', { count: emptyCount })}</div>
       )}
+    </Sheet>
+  );
+}
+
+/**
+ * How much to take from each picked source. A typed amount is the most that
+ * source gives; an empty one gives what it can, as before.
+ */
+function CoverAmounts({
+  need,
+  sources,
+  takes,
+  onSave,
+  onClose,
+}: {
+  need: number;
+  sources: Source[];
+  takes: Record<string, number>;
+  onSave: (amounts: Record<string, number>) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const [text, setText] = useState<Record<string, string>>(() =>
+    Object.fromEntries(sources.map(s => [s.id, String(integerToAmount(takes[s.id] ?? 0))])),
+  );
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const save = () => {
+    const amounts: Record<string, number> = {};
+    for (const s of sources) {
+      const raw = (text[s.id] ?? '').trim();
+      if (!raw) continue;
+      const parsed = currencyToAmount(raw);
+      if (parsed == null || Number.isNaN(parsed) || parsed < 0) return setProblem(t('Type an amount for {{name}}, like 20.00.', { name: s.name }));
+      const cents = amountToInteger(parsed);
+      if (cents > s.left) return setProblem(t('{{name}} has {{left}} left.', { name: s.name, left: format(s.left, 'financial') }));
+      amounts[s.id] = cents;
+    }
+    onSave(amounts);
+  };
+
+  return (
+    <Sheet title={t('How much from each')} onClose={onClose} testId="cover-amounts-sheet">
+      <form
+        className="s-form"
+        onSubmit={e => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <p className="s-hint">{t('The overspending is {{need}}. Leave one empty to take what it can.', { need: format(need, 'financial') })}</p>
+        {sources.map(s => (
+          <Field key={s.id} label={s.name} hint={t('{{left}} left', { left: format(s.left, 'financial') })}>
+            <Input
+              inputMode="decimal"
+              className="s-input-money"
+              value={text[s.id] ?? ''}
+              onChange={e => {
+                setText(v => ({ ...v, [s.id]: e.target.value }));
+                setProblem(null);
+              }}
+              aria-label={t('Take from {{name}}', { name: s.name })}
+              data-testid={`cover-amount-${s.name}`}
+            />
+          </Field>
+        ))}
+        {problem && (
+          <span className="s-error" role="alert">
+            {problem}
+          </span>
+        )}
+        <Button type="submit" variant="primary" block data-testid="cover-amounts-save">
+          {t('Use these amounts')}
+        </Button>
+      </form>
     </Sheet>
   );
 }

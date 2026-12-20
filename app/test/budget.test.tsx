@@ -264,6 +264,40 @@ test('cover overspending from another category, then turn on rollover', async ()
   await closeSheet();
 }, 240000);
 
+test('cover can take a set amount from a source instead of all it can', async () => {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  const id = async (name: string) => ((await aqlQuery(q('categories').filter({ name }).select('id'))).data as { id: string }[])[0].id;
+  const [coffee, food] = await Promise.all([id('Coffee'), id('Food')]);
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: food, amount: 1000000 }));
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -3000 }));
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(-10), T);
+  const owed = -num(cell('Coffee', 'balance'));
+
+  await noDialogs();
+  await sheetAction('Coffee', /choose other sources|cover overspending/i);
+  const cover = await screen.findByTestId('cover-screen', {}, T);
+  await pickSource(cover, 'Food');
+  // Only Food is picked, so it would cover all of it; set 10.00 instead.
+  await app.user.click(within(cover).getByTestId('cover-amounts'));
+  const sheet = await screen.findByTestId('cover-amounts-sheet', {}, T);
+  const field = within(sheet).getByTestId('cover-amount-Food');
+  await app.user.clear(field);
+  await app.user.type(field, '10');
+  await app.user.click(within(sheet).getByTestId('cover-amounts-save'));
+  await waitFor(() => expect(screen.queryByTestId('cover-amounts-sheet')).toBeNull(), T);
+  expect(within(cover).getByTestId('take').textContent).toMatch(/10\.00/);
+  expect(within(cover).getByTestId('covered').textContent).toMatch(/^10\.00 of/);
+  await app.user.click(within(cover).getByRole('button', { name: /^Cover$/ }));
+
+  await screen.findByTestId('category-Coffee', {}, T);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(-(owed - 10), 2), T);
+  // Put Coffee back where the other tests expect it.
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: 0 }));
+}, 240000);
+
 test('cover suggests spending money, not savings, and starts with the best source picked', async () => {
   const { send } = await import('@actual-app/core/platform/client/connection');
   const { currentMonth } = await import('@actual-app/core/shared/months');
