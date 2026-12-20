@@ -1,8 +1,8 @@
 /* The card shape, used by Gumdrop, Tide and Moss (shape: 'cards' in
    themes.ts). Colours, corners, fonts and motion come from each theme's
    values; this file only holds the touches values can't express: heavier
-   type, inset cards with soft shadows or outlines, a floating tab bar and
-   pill shapes. Flat themes (Signal, Ledger, Terminal) are untouched. */
+   type, inset cards with soft shadows or outlines, a floating header and
+   tab bar, and pill shapes. Flat themes (Signal, Ledger, Terminal) are untouched. */
 
 /* Type: friendlier labels and heavier numbers. */
 [data-shape='cards'] .s-label,
@@ -25,8 +25,17 @@
 [data-shape='cards'] .s-cat-name { font-weight: 600; }
 [data-shape='cards'] .s-btn { font-weight: 700; }
 
-/* Header and tab bar: no hard lines; the tab bar floats as a pill. */
-[data-shape='cards'] .s-header { border-bottom-color: transparent; }
+/* Header and tab bar: no hard lines; both float as pills, clear of the
+   status bar and the home indicator. */
+[data-shape='cards'] .s-header {
+  height: 52px;
+  margin: calc(6px + var(--safe-top)) 12px 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: var(--card-shadow), 0 0 0 1px var(--card-line);
+}
 [data-shape='cards'] .s-tabbar {
   height: 64px;
   margin: 0 12px calc(10px + var(--safe-bottom));

@@ -49,6 +49,10 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: dark;
 }
+/* An iPhone Home Screen web app that iOS opened short of the screen's bottom
+   edge (platform/shortViewport.ts): the home indicator is already below the
+   page, so bottom bars don't leave room for it again. */
+:root[data-viewport='short'] { --safe-bottom: 0px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #root { margin: 0; height: 100%; background: var(--night); color: var(--text); font-family: var(--sans); }
 html, body { overscroll-behavior: none; }

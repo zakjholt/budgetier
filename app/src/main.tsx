@@ -23,11 +23,16 @@ import { Capacitor } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 
 import { handOffToApp } from './assistant/returnPage';
+import { watchShortViewport } from './platform/shortViewport';
 import { createSignal, Root } from './Root';
 import { startAppearance } from './theme/appearance';
 
 // Set the chosen theme's values before anything draws.
 startAppearance();
+
+// iPhone Home Screen web app: don't add the home indicator's space twice
+// when iOS opens the page short of the screen's bottom edge.
+watchShortViewport();
 
 const signal = createSignal();
 
