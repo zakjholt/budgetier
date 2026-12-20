@@ -52,10 +52,12 @@ test('goals show under the budgeted amount, and a short goal fills by template',
     await send('budget/budget-amount', { month, category: ranked.id, amount: 0 });
   });
 
-  // Goals stay hidden until the experimental feature is on.
-  expect(within(row(short.name)).queryByTestId('goal')).toBeNull();
+  // Goals show without Actual's experimental switch. A fixed limit well above
+  // these goals keeps the limit out of this test (see fill.unit.test.ts).
   await act(async () => {
-    await app.signal.store.dispatch(saveSyncedPrefs({ prefs: { 'flags.goalTemplatesEnabled': 'true' } }) as never);
+    await app.signal.store.dispatch(
+      saveSyncedPrefs({ prefs: { 'budgetier.goalLimit': JSON.stringify({ method: 'median6', room: 10, fixed: 100000000 }) } as never }) as never,
+    );
   });
 
   // The list only shows what a goal needs; nothing on it fills a goal.
@@ -67,18 +69,19 @@ test('goals show under the budgeted amount, and a short goal fills by template',
   await waitFor(() => expect(within(row(ranked.name)).getByTestId('goal').textContent).toMatch(/needs\s*50\.00/), T);
   expect(within(row(plain.name)).queryByTestId('goal')).toBeNull();
 
-  // The ranked goal's priority shows in its sheet.
+  // The ranked goal's sheet says what it asks for.
   await app.user.click(row(ranked.name));
   let sheet = await screen.findByTestId('category-sheet', {}, T);
-  expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/Priority 3/);
+  await waitFor(() => expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/50\.00/), T);
   await app.user.click(within(sheet).getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
 
-  // Filling is a deliberate step in the sheet, run by Actual's template engine.
+  // Filling is a deliberate step in the sheet. When To budget can't cover
+  // all of it, the card says so and still lets the person budget all of it.
   await app.user.click(row(short.name));
   sheet = await screen.findByTestId('category-sheet', {}, T);
-  expect(within(sheet).getByTestId('sheet-goal').textContent).toMatch(/needs\s*4,321\.00\s*more/);
-  await app.user.click(within(sheet).getByRole('button', { name: /Budget\s*4,321\.00\s*for this goal/ }));
+  const fillAll = await within(sheet).findByRole('button', { name: /Budget( all)?\s*4,321\.00\s*(for this goal|anyway)/ }, T);
+  await app.user.click(fillAll);
   await waitFor(() => expect(num(within(row(short.name)).getByTestId('budgeted'))).toBe(4321), T);
   await waitFor(() => expect(within(row(short.name)).queryByTestId('goal')).toBeNull(), T);
 
@@ -146,9 +149,9 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
     await send('budget/store-note-templates' as never);
   });
 
-  // The category menu's goals entry opens the goals screen.
+  // The sheet's goal card opens the goals screen.
   await user.click(row(cat.name));
-  await user.click(within(await screen.findByTestId('category-sheet', {}, T)).getByRole('button', { name: 'Goals' }));
+  await user.click(await within(await screen.findByTestId('category-sheet', {}, T)).findByTestId('goal-card-edit', {}, T));
   const goalsScreen = await screen.findByTestId('goals-screen', {}, T);
   const rows = await within(goalsScreen).findAllByTestId('goal-row', {}, T);
   expect(rows).toHaveLength(1);
@@ -159,7 +162,9 @@ test('guided setup adds a goal line, and the editor changes only its own line', 
   await user.click(within(goalsScreen).getByRole('button', { name: 'Add a goal' }));
   await user.click(await screen.findByRole('button', { name: /Saving up by a date/ }, T));
   await user.type(screen.getByRole('textbox', { name: 'Amount' }), '600');
-  // A goal can have any priority number: pick Number, then type it or step it.
+  // A new goal goes after the others; Change shows its number, which can be any.
+  expect(screen.getByTestId('goal-line').textContent).toMatch(/^#template-\d+ 600 by /);
+  await user.click(screen.getByTestId('goal-order-change'));
   await user.click(screen.getByRole('radio', { name: 'Number' }));
   const priority = screen.getByRole('textbox', { name: 'Priority number' });
   await user.clear(priority);

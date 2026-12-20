@@ -3,7 +3,8 @@
 // shows a sentence to fill in. Saving changes only the one line it is about.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useParams } from 'react-router';
+import type { TFunction } from 'i18next';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
@@ -13,13 +14,18 @@ import type { CategoryEntity } from '@actual-app/core/types/models';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useNotes } from '@actual-app/web/src/hooks/useNotes';
+import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
+import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
+import { useDispatch } from '@actual-app/web/src/redux';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { haptic } from '../ui/haptics';
-import { GoalLinesError, automationsAsNote, removeAutomationLine } from './automationGoals';
+import { GoalLinesError, automationsAsNote, noteAsAutomations, removeAutomationLine } from './automationGoals';
+import { fillOrder, type GoalRow } from './goalLimit';
+import { useGoalLimit, useGoalPlan } from './useGoalPlan';
 import { latestGoalsNote, writeGoalsNote } from './goalStore';
 import { Icon, type IconName } from '../ui/icons';
-import { Banner, Button, Empty, Header, Input, Label, Screen, Select, cx } from '../ui/kit';
+import { Banner, Button, Empty, Header, Input, Label, Money, Screen, Select, cx } from '../ui/kit';
 
 import {
   addGoalLine,
@@ -134,6 +140,14 @@ export function GoalsScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { id = '' } = useParams();
+  const [params] = useSearchParams();
+  const month = params.get('month') ?? monthUtils.currentMonth();
+  // Opened to add a goal (from the category sheet or the plan): start on what it's for, and go back once it's saved.
+  const fresh = params.get('new') === '1';
+  const dispatch = useDispatch();
+  const [goalsFlag, setGoalsFlag] = useSyncedPref('flags.goalTemplatesEnabled' as never) as unknown as [string | boolean | undefined, (v: string) => void];
+  const [budgetTypePref] = useSyncedPref('budgetType');
+  const budgetType = budgetTypePref === 'tracking' ? 'tracking' : 'envelope';
   const { data: { list = [] } = { list: [] } } = useCategories();
   const category = list.find(c => c.id === id);
   const fromAutomations = category?.template_settings?.source === 'ui';
@@ -152,7 +166,44 @@ export function GoalsScreen() {
   const goals = useMemo(() => noteGoals(note ?? ''), [note]);
   const sentence = useSentence();
   const kindText = useKindText();
-  const [mode, setMode] = useState<Mode>({ step: 'list' });
+  const [mode, setMode] = useState<Mode>(fresh ? { step: 'pick' } : { step: 'list' });
+  const limitInfo = useGoalLimit(budgetType);
+  const plan = useGoalPlan(month, limitInfo.normal, sentence);
+  // A category with no goals goes straight to what its money is for, once.
+  const [autoPicked, setAutoPicked] = useState(fresh);
+  useEffect(() => {
+    if (autoPicked || note == null) return;
+    setAutoPicked(true);
+    if (goals.length === 0) setMode({ step: 'pick' });
+  }, [autoPicked, note, goals.length]);
+
+  // New goals go after the other numbered goals, but before the leftover
+  // top-ups at the end, which those top-ups then follow.
+  const priorityFor = useMemo(() => {
+    const refillOnly = new Map<number, boolean>();
+    for (const c of list) {
+      if (!c.goal_def) continue;
+      try {
+        for (const tpl of JSON.parse(c.goal_def) as Array<{ priority?: number | null; type?: string; directive?: string; monthly?: number | null }>) {
+          if (tpl.directive !== 'template' || typeof tpl.priority !== 'number' || tpl.priority <= 0) continue;
+          const refill = tpl.type === 'refill' || (tpl.type === 'simple' && tpl.monthly == null) || tpl.type === 'limit';
+          refillOnly.set(tpl.priority, (refillOnly.get(tpl.priority) ?? true) && refill);
+        }
+      } catch {
+        // A goal Actual couldn't read has no priority to go by.
+      }
+    }
+    const numbers = [...refillOnly.keys()].sort((a, b) => a - b);
+    let at = numbers.length;
+    while (at > 0 && refillOnly.get(numbers[at - 1])) at--;
+    const last = numbers.length ? numbers[numbers.length - 1] : 0;
+    // The first of the trailing top-ups, or none.
+    const firstLeftover = at < numbers.length ? numbers[at] : null;
+    return (kind: Exclude<GoalKind, 'custom'>) => {
+      if (kind === 'upTo' || firstLeftover == null) return { priority: last + 1, bump: null as number | null };
+      return { priority: firstLeftover, bump: firstLeftover };
+    };
+  }, [list]);
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -182,7 +233,7 @@ export function GoalsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category?.id, goals.length > 0]);
 
-  async function write(next: string | null) {
+  async function write(next: string | null, added = false) {
     if (!category) return;
     if (next == null) {
       setError(t('These notes changed while you were editing. Open the goal again to see the latest.'));
@@ -198,6 +249,19 @@ export function GoalsScreen() {
     }
     await checkProblems(category);
     haptic('confirm');
+    const firstOn = String(goalsFlag) !== 'true';
+    if (firstOn) setGoalsFlag('true');
+    if (added) {
+      dispatch(
+        addNotification({
+          notification: { type: 'message', message: firstOn ? t('Goal saved. Goals are on for this budget now.') : t('Goal saved.') },
+        }),
+      );
+    }
+    if (added && fresh) {
+      navigate(-1);
+      return;
+    }
     setMode({ step: 'list' });
   }
 
@@ -205,10 +269,19 @@ export function GoalsScreen() {
     return latestGoalsNote(id, fromAutomations);
   }
 
-  async function save(form: GoalForm, editing?: NoteGoal) {
+  async function save(form: GoalForm, editing?: NoteGoal, bump?: number | null) {
+    // A new goal placed before the leftover top-ups moves them one number down first.
+    if (!editing && bump != null && 'priority' in form && form.priority === bump) {
+      try {
+        await bumpFrom(bump, list);
+      } catch {
+        setError(t('Couldn’t make room in the order for this goal. Pick its number below and try again.'));
+        return;
+      }
+    }
     const line = formatGoalLine(form);
     const current = await latestNote();
-    await write(editing ? replaceGoalLine(current, editing.index, editing.line, line) : addGoalLine(current, line));
+    await write(editing ? replaceGoalLine(current, editing.index, editing.line, line) : addGoalLine(current, line), !editing);
   }
 
   async function remove(editing: NoteGoal) {
@@ -216,7 +289,13 @@ export function GoalsScreen() {
     await write((fromAutomations ? removeAutomationLine : removeGoalLine)(current, editing.index, editing.line));
   }
 
-  const back = () => (mode.step === 'list' ? navigate(-1) : setMode(mode.step === 'edit' && !mode.editing ? { step: 'pick' } : { step: 'list' }));
+  const back = () => {
+    if (mode.step === 'list') return navigate(-1);
+    if (mode.step === 'edit' && !mode.editing) return setMode({ step: 'pick' });
+    // Straight to the kind picker with nothing to list: back leaves.
+    if (mode.step === 'pick' && !mode.editing && (fresh || goals.length === 0)) return navigate(-1);
+    setMode({ step: 'list' });
+  };
   const title =
     mode.step === 'pick' ? t('New goal') : mode.step === 'edit' ? (mode.editing ? t('Edit goal') : t('New goal')) : t('Goals');
 
@@ -292,7 +371,7 @@ export function GoalsScreen() {
 
       {mode.step === 'pick' && (
         <div className="s-step-in s-goals-pad">
-          <h2 className="s-goals-q">{t("What's this money for?")}</h2>
+          <h2 className="s-goals-q">{t("What's {{name}}'s money for?", { name: category.name })}</h2>
           <div className="s-goals-kinds">
             {KINDS.map(k => {
               const text = kindText(k.kind);
@@ -305,7 +384,7 @@ export function GoalsScreen() {
                     setMode({
                       step: 'edit',
                       editing: mode.editing,
-                      form: mode.editing ? carry(mode.editing.form, k.kind) : blank(k.kind, 0),
+                      form: mode.editing ? carry(mode.editing.form, k.kind) : blank(k.kind, priorityFor(k.kind).priority),
                     })
                   }
                 >
@@ -334,7 +413,8 @@ export function GoalsScreen() {
           incomeCategories={list.filter(c => c.is_income && !c.hidden).map(c => c.name)}
           error={error}
           onChangeKind={() => setMode({ step: 'pick', editing: mode.editing })}
-          onSave={form => save(form, mode.editing)}
+          onSave={form => save(form, mode.editing, form.kind === 'custom' ? null : priorityFor(form.kind as Exclude<GoalKind, 'custom'>).bump)}
+          fit={{ month, categoryId: category.id, rows: plan.rows, order: plan.order, limit: limitInfo.limit, loading: plan.loading }}
           onDelete={mode.editing ? () => remove(mode.editing!) : undefined}
         />
       )}
@@ -439,10 +519,10 @@ function PriorityPicker({ priority, used, onChange }: { priority: number; used: 
       </div>
       <span className="s-hint">
         {used.length
-          ? t('Top goals fill first, even past your goal limit, then lower numbers before higher ones. Your goals use {{list}}. Goals that share a number fill in category order.', {
+          ? t('Top goals fill first, then lower numbers before higher ones, until your monthly limit runs out. Your goals use {{list}}. Goals that share a number fill in category order.', {
               list: numberList(used),
             })
-          : t('Top goals fill first, even past your goal limit, then lower numbers before higher ones.')}
+          : t('Top goals fill first, then lower numbers before higher ones, until your monthly limit runs out.')}
       </span>
     </div>
   );
@@ -490,7 +570,9 @@ function GoalEditor({
   onChangeKind,
   onSave,
   onDelete,
+  fit,
 }: {
+  fit: FitInfo;
   form: GoalForm;
   editing?: NoteGoal;
   kindTitle: string;
@@ -506,6 +588,7 @@ function GoalEditor({
   const [amountOk, setAmountOk] = useState(!('amount' in initial) || initial.amount > 0);
   const [targetOk, setTargetOk] = useState(!('target' in initial) || initial.target > 0);
   const [busy, setBusy] = useState(false);
+  const [showOrder, setShowOrder] = useState(!!editing);
   const schedules = useSchedules();
   const set = (patch: Partial<GoalForm>) => setForm(f => ({ ...f, ...patch }) as GoalForm);
   const amount = (label: string) =>
@@ -681,14 +764,28 @@ function GoalEditor({
         {sentence}
       </div>
 
-      {hasPriority && <PriorityPicker priority={form.priority} used={usedPriorities} onChange={priority => set({ priority })} />}
+      {valid && form.kind !== 'custom' && <GoalFit fit={fit} form={form} editing={editing} />}
 
-      <div className="s-goal-line">
-        <Label>{t('Saved in the notes as')}</Label>
-        <code className="s-mono" data-testid="goal-line">
-          {line}
-        </code>
-      </div>
+      {hasPriority &&
+        (showOrder ? (
+          <PriorityPicker priority={form.priority} used={usedPriorities} onChange={priority => set({ priority })} />
+        ) : (
+          <div className="s-goal-order">
+            <span>{fillsAfter(fit, form.priority, t)}</span>
+            <button type="button" className="s-link" onClick={() => setShowOrder(true)} data-testid="goal-order-change">
+              {t('Change')}
+            </button>
+          </div>
+        ))}
+
+      <details className="s-goal-raw">
+        <summary>{t('As Actual on a computer sees it')}</summary>
+        <div className="s-goal-line">
+          <code className="s-mono" data-testid="goal-line">
+            {line}
+          </code>
+        </div>
+      </details>
 
       {error && <p className="s-error">{error}</p>}
 
@@ -724,6 +821,115 @@ function GoalEditor({
         >
           {t('Remove goal')}
         </Button>
+      )}
+    </div>
+  );
+}
+
+type FitInfo = {
+  month: string;
+  categoryId: string;
+  rows: GoalRow[];
+  order: (categoryId: string) => number;
+  limit: number | null;
+  loading: boolean;
+};
+
+/** Moves every goal numbered `from` or higher one number down, to make room before them. */
+async function bumpFrom(from: number, categories: Array<{ id: string; goal_def?: string | null }>) {
+  const { setGoalPriorities } = await import('./movePriority');
+  const changes: Array<{ categoryId: string; from: number; to: number }> = [];
+  for (const c of categories) {
+    if (!c.goal_def) continue;
+    let templates: Array<{ priority?: number | null }> = [];
+    try {
+      templates = JSON.parse(c.goal_def);
+    } catch {
+      continue;
+    }
+    const numbers = new Set(templates.map(tpl => tpl.priority).filter((p): p is number => typeof p === 'number' && p >= from));
+    for (const p of numbers) changes.push({ categoryId: c.id, from: p, to: p + 1 });
+  }
+  await setGoalPriorities(changes);
+}
+
+/** "Filled after Food and Restaurants": the goals that come before this one. */
+function fillsAfter(fit: FitInfo, priority: number, t: TFunction) {
+  const before = fillOrder(
+    fit.rows.filter(r => r.categoryId !== fit.categoryId && (r.priority < priority || (r.priority === priority && fit.order(r.categoryId) < fit.order(fit.categoryId)))),
+    fit.order,
+  );
+  const names = [...new Set(before.map(r => r.name))];
+  if (names.length === 0) return priority === 0 ? t('Filled first, at the top') : t('Filled first');
+  if (names.length <= 2) return t('Filled after {{names}}', { names: names.join(t(' and ')) });
+  return t('Filled after {{names}} and {{count}} more', { names: names.slice(0, 2).join(', '), count: names.length - 2 });
+}
+
+/** What the goal asks for this month, by Actual's engine, and whether all goals then fit under the limit. */
+function GoalFit({ fit, form, editing }: { fit: FitInfo; form: GoalForm; editing?: NoteGoal }) {
+  const { t } = useTranslation();
+  const [amount, setAmount] = useState<number | null>(null);
+  const line = formatGoalLine(form);
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const templates = await noteAsAutomations(line);
+          const r = (await send('budget/dry-run-category-template', { month: fit.month, categoryId: fit.categoryId, templates })) as { perTemplate: number[] } | null;
+          if (live) setAmount((r?.perTemplate ?? []).reduce((a, b) => a + b, 0));
+        } catch {
+          if (live) setAmount(null);
+        }
+      })();
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [line, fit.month, fit.categoryId]);
+
+  if (amount == null || fit.loading || form.kind === 'goal' || form.kind === 'remainder') return null;
+  // Everything else the goals ask for, leaving out the goal being changed.
+  const editingPriority = editing && 'priority' in editing.form ? editing.form.priority : null;
+  const others = fit.rows
+    .filter(r => !(r.categoryId === fit.categoryId && (editingPriority == null ? false : r.priority === editingPriority)))
+    .reduce((a, r) => a + r.amount, 0);
+  const total = others + amount;
+  const limit = fit.limit;
+  const scale = Math.max(total, limit ?? 0, 1);
+  const fits = Math.min(total, limit ?? total) / scale;
+  const past = Math.max(0, total - (limit ?? total)) / scale;
+  return (
+    <div className="s-goal-fit" data-testid="goal-fit">
+      <span>
+        {t('This month it asks for')} <Money value={amount} />.
+      </span>
+      {limit != null && (
+        <>
+          <div className="s-goal-fit-top">
+            <Label>{t('Your goals this month')}</Label>
+            <span>
+              <Money value={total} /> <span className="t-dim">{t('of')}</span> <Money value={limit} />
+            </span>
+          </div>
+          <div className="s-plan-meter" role="img" aria-label={t('Goals and the limit')}>
+            <div className="s-plan-meter-fill" style={{ width: `${fits * 100}%` }} />
+            {past > 0 && <div className="s-plan-meter-past" style={{ left: `${fits * 100}%`, width: `${past * 100}%` }} />}
+            {past > 0 && <div className="s-plan-meter-tick" style={{ left: `${fits * 100}%` }} />}
+          </div>
+          <span className={total > limit ? 't-flare' : 't-dim2'} data-testid="goal-fit-text">
+            {total <= limit ? (
+              <>
+                {t('It fits. A normal month fills all your goals, with')} <Money value={limit - total} /> {t('to spare under your limit.')}
+              </>
+            ) : (
+              <>
+                {t('That’s')} <Money value={total - limit} /> {t('past your limit, so the last goals in line get less.')}
+              </>
+            )}
+          </span>
+        </>
       )}
     </div>
   );

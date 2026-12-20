@@ -28,6 +28,7 @@ import type { BudgetView } from '../../views/views';
 
 import { BudgetTable } from './BudgetTable';
 import { CategorySheet } from './CategorySheet';
+import { takeReopenSheet } from './GoalCard';
 import { BudgetMenuSheet } from './BudgetMenuSheet';
 import { BudgetMath, NextStep } from './NextStep';
 import { useBudgetMenus } from './useBudgetMenus';
@@ -111,7 +112,8 @@ export function BudgetScreen() {
   const { data: bounds } = useQuery(budgetBoundsQueries.bounds());
   const [readyMonth, setReadyMonth] = useState<string | null>(null);
   const menus = useBudgetMenus({ month, budgetType });
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Coming back from a category's goals opens its sheet again, where the goal now shows.
+  const [openId, setOpenId] = useState<string | null>(() => takeReopenSheet());
   const [budgetMenu, setBudgetMenu] = useState(false);
   const [math, setMath] = useState(false);
   const openCategory = openId ? menus.categories.find(c => c.id === openId) : undefined;
@@ -173,7 +175,7 @@ export function BudgetScreen() {
           {month !== currentMonth && (
             <IconButton icon="calendar" label={t('This month')} onClick={() => setMonth(currentMonth)} />
           )}
-          {menus.goalsEnabled && (
+          {menus.categories.some(c => !!c.goal_def) && (
             <button type="button" className="s-pill" onClick={() => navigate(`/goals?month=${month}`)} data-testid="budget-goals">
               {t('Goals')}
             </button>

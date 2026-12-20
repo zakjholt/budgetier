@@ -10,12 +10,12 @@ import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
 import { Icon, type IconName } from '../../ui/icons';
-import { Button, Label, Money, cx, toneFor } from '../../ui/kit';
+import { Button, Label, Money, toneFor } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
-import { goalPercent } from './BudgetTable';
 import type { CoverState } from './CoverScreen';
-import { goalNeed, useCategoryGoal } from './useCategoryGoal';
+import { GoalCard } from './GoalCard';
+import { useCategoryGoal } from './useCategoryGoal';
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 
 type Menus = ReturnType<typeof useBudgetMenus>;
@@ -64,8 +64,6 @@ export function CategorySheet({
     fn();
   };
 
-  const need = goal && !goal.long ? goalNeed(goal, budgeted) : 0;
-
   return (
     <Sheet title={category.name} onClose={onClose} testId="category-sheet">
       <div className="s-catsheet">
@@ -93,42 +91,21 @@ export function CategorySheet({
           </div>
         )}
 
-        {goal && !isEnvelopeIncome && (
-          <div className={cx('s-catsheet-card', need > 0 && 's-catsheet-card-flare')} data-testid="sheet-goal">
-            {goal.long ? (
-              goalPercent(balance, goal.goal) >= 100 ? (
-                <span>
-                  {t('Its savings goal of')} <Money value={goal.goal} /> {t('is met.')}
-                </span>
-              ) : (
-                <span>
-                  {t('{{pct}}% of its', { pct: goalPercent(balance, goal.goal) })} <Money value={goal.goal} />{' '}
-                  {t('savings goal is saved.')}
-                </span>
-              )
-            ) : need > 0 ? (
-              <>
-                <span>
-                  {t('Its goal needs')} <Money value={need} /> {t('more this month.')}{' '}
-                  {envelope ? (
-                    <>
-                      {t('Filling takes it from To budget, which has')} <Money value={toBudget} />.
-                    </>
-                  ) : (
-                    t('Filling sets this month’s budget by its template.')
-                  )}
-                  {goal.priority != null && <> {t('Priority {{n}}.', { n: goal.priority })}</>}
-                </span>
-                <Button block variant="primary" onClick={then(() => menus.fillGoal(category))}>
-                  {t('Budget')}&nbsp;<Money value={need} />&nbsp;{t('for this goal')}
-                </Button>
-              </>
-            ) : (
-              <span>
-                {t('Its goal of')} <Money value={goal.goal} /> {t('is met this month.')}
-              </span>
-            )}
-          </div>
+        {(!category.is_income || (!isEnvelopeIncome && goal)) && (
+          <GoalCard
+            category={category}
+            month={month}
+            budgetType={budgetType}
+            goal={goal}
+            budgeted={budgeted}
+            balance={balance}
+            available={toBudget}
+            onFill={amount => {
+              onClose();
+              menus.fillGoal(category, amount);
+            }}
+            onLeave={onClose}
+          />
         )}
 
         {!category.is_income && balance < 0 && (
@@ -165,13 +142,6 @@ export function CategorySheet({
             label={t('See transactions')}
             onClick={then(() => navigate(`/categories/${category.id}?month=${month}`))}
           />
-          {menus.goalsEnabled && !isEnvelopeIncome && (
-            <Action
-              icon="tag"
-              label={t('Goals')}
-              onClick={then(() => navigate(`/categories/${category.id}/goals?month=${month}`))}
-            />
-          )}
           <Action icon="settings" label={t('Rename, hide, notes and more')} onClick={then(() => menus.openCategoryMenu(category))} />
         </div>
       </div>
