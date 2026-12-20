@@ -9,10 +9,13 @@ import {
   waitingForCode,
 } from '../src/assistant/openrouter';
 import { addSpend, getSettings, getSpend, resetAssistantSettings, updateSettings } from '../src/assistant/settings';
+import { toolByName, type Proposal, type ToolContext } from '../src/assistant/tools';
+import { emptyState, saveState } from '../src/receipts/store';
 
 afterEach(() => {
   resetConnectionForTests();
   resetAssistantSettings();
+  localStorage.removeItem('budgetier.receipts');
 });
 
 const base64Url = (bytes: ArrayBuffer) =>
@@ -84,4 +87,32 @@ test('settings and this month’s spending are kept on the device', () => {
   addSpend(0.25);
   addSpend(0.5);
   expect(getSpend().usd).toBeCloseTo(0.75);
+});
+
+test('receipt tools only work on receipts this phone has read', async () => {
+  const added: Proposal[] = [];
+  const ctx: ToolContext = { budgetType: 'envelope', sendNotes: false, proposals: [], addProposal: p => added.push(p) };
+  const hide = toolByName('propose_hide_receipt')!;
+  const link = toolByName('propose_link_receipt')!;
+  const read = toolByName('read_receipt_email')!;
+
+  // Nothing read yet: an id from the model (or an email) means nothing.
+  expect(await hide.run({ message_id: 'm-1' }, ctx)).toMatchObject({ error: expect.stringMatching(/Unknown message_id/) });
+  expect(await link.run({ message_id: 'm-1', transaction_ids: ['t-1'] }, ctx)).toMatchObject({ error: expect.stringMatching(/Unknown message_id/) });
+  expect(await read.run({ message_id: 'm-1' }, ctx)).toMatchObject({ error: expect.stringMatching(/Unknown message_id/) });
+  expect(await read.run({}, ctx)).toMatchObject({ error: expect.stringMatching(/Unknown message_id/) });
+
+  const day = new Date().toISOString().slice(0, 10);
+  const receipt = { messageId: 'm-1', kind: 'order' as const, merchant: 'Wayfair US', domain: 'paypal.com', orderId: null, date: day, total: 3815, subject: 'Wayfair US: $38.15 USD', label: null, count: null };
+  saveState({ ...emptyState(), receipts: [receipt, { ...receipt, messageId: 'scan:1', source: 'scan' as const }] });
+  expect(await link.run({ message_id: 'm-1', transaction_ids: [] }, ctx)).toMatchObject({ error: expect.stringMatching(/between 1 and 6/) });
+  expect(await link.run({ message_id: 'm-1', transaction_ids: ['1', '2', '3', '4', '5', '6', '7'] }, ctx)).toMatchObject({ error: expect.stringMatching(/between 1 and 6/) });
+  // A paper receipt has no email, and Gmail isn't set up in the tests.
+  expect(await read.run({ message_id: 'scan:1' }, ctx)).toMatchObject({ error: expect.stringMatching(/scanned/) });
+  expect(await read.run({ message_id: 'm-1' }, ctx)).toEqual({ error: 'Gmail is not available on this device.' });
+
+  expect(await hide.run({ message_id: 'm-1', reason: 'A duplicate of the Wayfair email' }, ctx)).toMatchObject({ ok: true });
+  expect(added).toEqual([
+    expect.objectContaining({ kind: 'hide-receipt', messageId: 'm-1', title: expect.stringMatching(/^Hide Wayfair US \(.*38\.15.*\)$/), detail: `${day} · Wayfair US: $38.15 USD`, reason: 'A duplicate of the Wayfair email' }),
+  ]);
 });

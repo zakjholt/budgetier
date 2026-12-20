@@ -9,6 +9,7 @@ import { q } from '@actual-app/core/shared/query';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { mergeCells, reverse, type Cell } from '../changes/model';
+import { loadState, NOTE_PREFIX, saveLink, saveState } from '../receipts/store';
 import { errorText } from '../ui/errors';
 
 import { monthValues, type BudgetType, type Proposal } from './tools';
@@ -16,7 +17,12 @@ import { monthValues, type BudgetType, type Proposal } from './tools';
 type Undo =
   | { kind: 'categories'; before: Array<{ id: string; category: string | null }> }
   | { kind: 'cells'; cells: Cell[] }
-  | { kind: 'rule'; id: string };
+  | { kind: 'rule'; id: string }
+  | { kind: 'receipt-links'; before: ReceiptNote[] }
+  | { kind: 'hide'; messageId: string };
+
+/** A transaction's receipt note as it was before a link was saved on it (null: it had none). */
+type ReceiptNote = { txId: string; previousNote: string | null };
 
 /** A transaction whose category the assistant changed, as it was before. */
 export type Categorized = {
@@ -36,6 +42,10 @@ export type Applied = {
   cells: Cell[];
   categorized: Categorized[];
   rules: string[];
+  /** Receipt links saved, with what each transaction's receipt note was before. */
+  linkedReceipts: ReceiptNote[];
+  /** Receipts that were hidden by this apply (not ones already hidden). */
+  hiddenReceipts: string[];
 };
 
 /** A failed apply. rolledBack says whether what went through was taken back. */
@@ -65,6 +75,8 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
   const steps: Cell[][] = [];
   const categorized: Categorized[] = [];
   const rules: string[] = [];
+  const linkedReceipts: ReceiptNote[] = [];
+  const hiddenReceipts: string[] = [];
   let count = 0;
   const budget = async (month: string, category: string, amount: number) => {
     const cells = await setAmount(month, category, amount);
@@ -103,6 +115,31 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
         if (!result?.id) throw new Error('The rule couldn’t be added.');
         undo.push({ kind: 'rule', id: result.id });
         rules.push(result.id);
+      } else if (p.kind === 'link-receipt') {
+        // Notes sit beside the transactions, so what was there before is kept to put back.
+        const { data } = (await aqlQuery(q('transactions').filter({ id: { $oneof: p.transactionIds } }).options({ splits: 'all' }).select(['id', 'amount']))) as {
+          data: Array<{ id: string; amount: number }>;
+        };
+        const { data: notes } = (await aqlQuery(q('notes').select(['id', 'note']))) as { data: Array<{ id: string; note: string | null }> };
+        const amounts = new Map(data.map(t => [t.id, t.amount]));
+        const before: ReceiptNote[] = [];
+        undo.push({ kind: 'receipt-links', before });
+        for (const txId of p.transactionIds) {
+          const amount = amounts.get(txId);
+          if (amount == null) throw new Error('A transaction to link a receipt to is gone.');
+          const previousNote = notes.find(n => n.id === `${NOTE_PREFIX}${txId}`)?.note ?? null;
+          before.push({ txId, previousNote });
+          linkedReceipts.push({ txId, previousNote });
+          // A receipt paid in several charges shows what each one was.
+          await saveLink(txId, p.transactionIds.length > 1 ? { ...p.receipt, charged: Math.abs(amount) } : p.receipt, true);
+        }
+      } else if (p.kind === 'hide-receipt') {
+        const state = loadState();
+        if (!state.hidden.includes(p.messageId)) {
+          saveState({ ...state, hidden: [...state.hidden, p.messageId] });
+          undo.push({ kind: 'hide', messageId: p.messageId });
+          hiddenReceipts.push(p.messageId);
+        }
       } else {
         throw new Error(`Unknown change: ${(p as { kind?: string }).kind}`);
       }
@@ -117,7 +154,34 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
     }
     throw new ApplyError(e, true);
   }
-  return { count, cells: mergeCells(steps), categorized, rules };
+  if (linkedReceipts.length) refreshReceipts();
+  return { count, cells: mergeCells(steps), categorized, rules, linkedReceipts, hiddenReceipts };
+}
+
+/** Puts back the receipt notes that links replaced; a transaction that had none gets an empty note. */
+async function restoreReceiptNotes(before: ReceiptNote[]) {
+  for (const { txId, previousNote } of [...before].reverse()) {
+    await send('notes-save', { id: `${NOTE_PREFIX}${txId}`, note: previousNote ?? '' });
+  }
+}
+
+/** Shows the hidden receipts again. Saving tells the Receipts screens to look again. */
+function unhideReceipts(messageIds: string[]) {
+  const state = loadState();
+  saveState({ ...state, hidden: state.hidden.filter(id => !messageIds.includes(id)) });
+}
+
+// Receipt links are in the budget, not on this phone: saving the phone's own
+// state tells the Receipts screens and badges to look again.
+function refreshReceipts() {
+  saveState(loadState());
+}
+
+/** Takes back the receipt links and hidden receipts of an apply, for its Undo. */
+export async function undoReceipts(applied: Pick<Applied, 'linkedReceipts' | 'hiddenReceipts'>) {
+  await restoreReceiptNotes(applied.linkedReceipts);
+  if (applied.hiddenReceipts.length) unhideReceipts(applied.hiddenReceipts);
+  if (applied.linkedReceipts.length) refreshReceipts();
 }
 
 // Takes back what an apply that failed partway had already done, newest first.
@@ -127,6 +191,11 @@ async function rollback(undo: Undo[]) {
       await send('transactions-batch-update', { updated: step.before.map(t => ({ id: t.id, category: t.category })) } as never);
     } else if (step.kind === 'cells') {
       if (step.cells.length) await send('budgetier/apply' as never, { cells: engineCells(reverse(step.cells)) } as never);
+    } else if (step.kind === 'receipt-links') {
+      await restoreReceiptNotes(step.before);
+      refreshReceipts();
+    } else if (step.kind === 'hide') {
+      unhideReceipts([step.messageId]);
     } else {
       await send('rule-delete', step.id);
     }

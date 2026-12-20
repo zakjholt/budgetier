@@ -1,11 +1,12 @@
 // Receipt emails from several stores, read and matched to transactions,
 // without the UI. The emails are written in the shapes these stores use;
 // Amazon's follow its July 2026 format, which names a category, not items.
-import { matchReceipts, nameScore } from '../src/receipts/match';
+import { filterOpenReceipts, matchReceipts, nameScore } from '../src/receipts/match';
 import type { MatchTx } from '../src/receipts/match';
 import { gmailProblem } from '../src/receipts/gmail';
-import { htmlToText, orderLink, parseReceiptEmail } from '../src/receipts/parse';
-import type { ReceiptEmail } from '../src/receipts/parse';
+import { amountAfter, htmlToText, orderLink, parseReceiptEmail } from '../src/receipts/parse';
+import type { Receipt, ReceiptEmail } from '../src/receipts/parse';
+import { emptyState, loadState, PARSER_VERSION } from '../src/receipts/store';
 
 const at = (day: string) => Date.parse(`${day}T15:00:00`);
 
@@ -160,4 +161,217 @@ test('Gmail errors say what to fix', () => {
     gmailProblem(403, { error: { message: "Metadata scope does not support 'q' parameter", status: 'PERMISSION_DENIED' } }).message,
   ).toMatch(/gmail.metadata/);
   expect(gmailProblem(500, { error: { message: 'Backend Error' } }).message).toBe('Gmail answered 500: Backend Error');
+});
+
+const email = (from: string, subject: string, text: string, day = '2026-12-10', id = `m-${subject}`): ReceiptEmail => ({ id, subject, from, date: at(day), text });
+
+test('Amazon return emails and store-credit refunds are not receipts', () => {
+  const returns = 'Amazon.com <return@amazon.com>';
+  expect(parseReceiptEmail(email(returns, 'Return request received', 'Order # 112-3456789-0123456\nTotal estimated refund: $12.99'))).toBeNull();
+  expect(parseReceiptEmail(email(returns, 'Drop-off confirmed for your return', 'Total estimated refund: $12.99'))).toBeNull();
+  // Whatever the subject says, a return email never reads as an order.
+  expect(parseReceiptEmail(email(returns, 'Your Amazon.com order', 'Order # 112-3456789-0123456\nTotal estimated refund: $12.99\nTotal $12.99'))).toBeNull();
+
+  const refund = (method: string) =>
+    email('Amazon.com <return@amazon.com>', 'Your refund for order 112-3456789-0123456', `Refund total: $19.99\n${method}`);
+  expect(parseReceiptEmail(refund('Your refund was credited to your Amazon Balance.'))).toBeNull();
+  expect(parseReceiptEmail(refund('Refund method: Amazon Account Balance'))).toBeNull();
+  expect(parseReceiptEmail(refund('Refund method: Gift card balance'))).toBeNull();
+  // Money back to a card does post, so it is kept.
+  expect(parseReceiptEmail(refund('Refund method: Visa ending in 1234'))).toMatchObject({ kind: 'refund', total: 1999 });
+});
+
+test('order follow-ups from AliExpress and PayPal authorizations are skipped', () => {
+  const ali = 'AliExpress <transaction@notice.aliexpress.com>';
+  expect(parseReceiptEmail(email(ali, 'Order 8123456789 is awaiting confirmation', 'Order ID: 8123456789\nOrder total: $23.10'))).toBeNull();
+  expect(parseReceiptEmail(email(ali, 'How did it go? Order 8123456789', 'Order ID: 8123456789\nOrder total: $23.10'))).toBeNull();
+  const paypal = 'PayPal <service@paypal.com>';
+  expect(parseReceiptEmail(email(paypal, 'You authorized a payment to Wayfair US', 'You authorized a payment of $38.15 USD\nPaid with Visa'))).toBeNull();
+});
+
+test('PayPal receipts name the store they paid', () => {
+  const paypal = 'PayPal <service@paypal.com>';
+  const body = (to: string) => `Hello Zak,\nYou paid $38.15 USD to ${to}\nTransaction ID 1AB23456C7890123D\nPaid with Visa\nTotal $38.15 USD`;
+  expect(parseReceiptEmail(email(paypal, 'Wayfair US: $38.15 USD', body('Wayfair US')))).toMatchObject({ merchant: 'Wayfair US', domain: 'paypal.com', total: 3815 });
+  expect(parseReceiptEmail(email(paypal, 'Foam Factory Inc.: $301.87 USD', 'Paid with Visa\nTotal $301.87 USD'))?.merchant).toBe('Foam Factory Inc.');
+  // No store in the subject: it is in the body, with any trailing ellipsis dropped.
+  expect(parseReceiptEmail(email(paypal, 'Receipt for your payment', body('Chewy Inc…')))?.merchant).toBe('Chewy Inc');
+  expect(parseReceiptEmail(email(paypal, 'Receipt for your payment', 'Payment to\nFoam Factory Inc.\nPaid with Visa\nTotal $301.87 USD'))?.merchant).toBe('Foam Factory Inc.');
+  expect(parseReceiptEmail(email(paypal, 'Your receipt', 'Paid with Visa\nTotal $10.00 USD'))?.merchant).toBe('PayPal');
+});
+
+test('a free trial is not a receipt, and prose about a future charge is not a total', () => {
+  const play = 'Google Play <googleplay-noreply@google.com>';
+  const trial = [
+    'Thanks for your order.',
+    'You will be automatically charged the subscription cost (currently $19.99/month) at the end of your trial unless canceled.',
+    'Order number: GPA.1234-5678-9012-34567',
+    'Total: $0.00',
+  ].join('\n');
+  expect(parseReceiptEmail(email(play, 'Your Google Play Order Receipt', trial))).toBeNull();
+
+  expect(amountAfter('You will be automatically charged $19.99 after the trial', ['Charged'])).toBeNull();
+  expect(amountAfter('Your card would be charged $19.99 on renewal', ['Charged'])).toBeNull();
+  expect(amountAfter('Charged $5.00 to Visa', ['Charged'])).toBe(500);
+  // A labelled $0.00 is the answer, so a looser label further down isn't used.
+  expect(amountAfter('Order total: $0.00\nTotal $19.99', ['Order total', 'Total'])).toBe(0);
+  // A bracket between the label and an amount means a side note.
+  expect(amountAfter('Total (was $20.00 before the coupon)', ['Total'])).toBeNull();
+});
+
+test('a bank name cut short still looks like the store', () => {
+  const club = { merchant: 'Stay Home Club', domain: 'stayhomeclub.com' };
+  expect(nameScore(club, 'Stayhomeclu St Xxxxxx')).toBe(1);
+  expect(nameScore(club, 'Stripe Xxxxxx')).toBe(0);
+  // Only long words count: a short start says little.
+  // 'Stayh' is under 6 chars, so it only gets word-prefix credit (1/3), below the 0.5 cutoff.
+  expect(nameScore(club, 'Stayh St Xxxxxx')).toBeLessThan(0.5);
+});
+
+let counter = 0;
+const receipt = (over: Partial<Receipt>): Receipt => ({
+  messageId: `r${counter++}`,
+  kind: 'order',
+  merchant: 'Wayfair',
+  domain: 'wayfair.com',
+  orderId: null,
+  date: '2026-12-01',
+  total: 3815,
+  subject: 'Your order',
+  label: null,
+  count: null,
+  ...over,
+});
+const ids = (list: Receipt[]) => list.map(r => r.messageId);
+
+test('waiting receipts leave out duplicates of one purchase', () => {
+  const none = new Set<string>();
+  // The same order emailed twice: the order email stays, not the invoice.
+  const invoice = receipt({ messageId: 'invoice', domain: 'target.com', orderId: 'A1', subject: 'Invoice for order A1' });
+  const confirm = receipt({ messageId: 'confirm', domain: 'target.com', orderId: 'A1', date: '2026-12-02' });
+  const other = receipt({ messageId: 'other', domain: 'target.com', orderId: 'A2' });
+  expect(ids(filterOpenReceipts([invoice, confirm, other], [], none, none))).toEqual(['confirm', 'other']);
+  // Same label and subject: the earliest wins.
+  const early = receipt({ messageId: 'early', domain: 'target.com', orderId: 'B1', date: '2026-12-01' });
+  const late = receipt({ messageId: 'late', domain: 'target.com', orderId: 'B1', date: '2026-12-04' });
+  expect(ids(filterOpenReceipts([late, early], [], none, none))).toEqual(['early']);
+  // An order that is linked already doesn't come back under another email.
+  const linkedOrder = receipt({ messageId: 'linked', domain: 'target.com', orderId: 'A2' });
+  expect(ids(filterOpenReceipts([other, confirm], [linkedOrder], none, none))).toEqual(['confirm']);
+  // An invoice email with an order number is dropped when the store's order confirmation (no order number) is open or linked.
+  const inv = receipt({ messageId: 'inv', domain: 'target.com', orderId: '001564345', subject: 'Invoice for your order', date: '2026-12-03' });
+  const conf = receipt({ messageId: 'conf', domain: 'target.com', orderId: null });
+  expect(ids(filterOpenReceipts([inv, conf], [], none, none))).toEqual(['conf']);
+  expect(ids(filterOpenReceipts([inv], [conf], none, none))).toEqual([]);
+  // Too far apart, or another store: kept.
+  const farConf = receipt({ messageId: 'farConf', domain: 'target.com', orderId: null, date: '2026-11-20' });
+  const otherStore = receipt({ messageId: 'otherStore', domain: 'wayfair.com', orderId: null });
+  expect(ids(filterOpenReceipts([inv, farConf, otherStore], [], none, none))).toEqual(['inv', 'farConf', 'otherStore']);
+  // A refund of an order is its own receipt.
+  const refund = receipt({ messageId: 'refund', kind: 'refund', domain: 'target.com', orderId: 'A1', total: 1000 });
+  expect(ids(filterOpenReceipts([confirm, refund], [], none, none))).toEqual(['confirm', 'refund']);
+
+  // Hidden, dismissed and linked receipts are not waiting.
+  const a = receipt({ messageId: 'a', domain: 'x.com' });
+  const b = receipt({ messageId: 'b', domain: 'y.com' });
+  const c = receipt({ messageId: 'c', domain: 'z.com' });
+  const d = receipt({ messageId: 'd', domain: 'w.com' });
+  expect(ids(filterOpenReceipts([a, b, c, d], [a], new Set(['b']), new Set(['c'])))).toEqual(['d']);
+});
+
+test('a payment service’s email for a charge that is covered is left out', () => {
+  const none = new Set<string>();
+  const wayfair = receipt({ messageId: 'wayfair', date: '2026-12-01' });
+  const paypal = receipt({ messageId: 'paypal', domain: 'paypal.com', merchant: 'Wayfair US', date: '2026-12-02' });
+  // The store's own receipt stays; the PayPal echo of it goes.
+  expect(ids(filterOpenReceipts([paypal, wayfair], [], none, none))).toEqual(['wayfair']);
+  // Or the store's receipt is linked already.
+  expect(ids(filterOpenReceipts([paypal], [wayfair], none, none))).toEqual([]);
+  // Synchrony's email for a PayPal Credit charge that is linked.
+  const credit = receipt({ messageId: 'credit', domain: 'synchrony.com', merchant: 'Synchrony', date: '2026-12-04' });
+  expect(ids(filterOpenReceipts([credit], [paypal], none, none))).toEqual([]);
+  // Another amount, another kind or another week is another purchase.
+  const far = receipt({ messageId: 'far', domain: 'paypal.com', date: '2026-12-09' });
+  const more = receipt({ messageId: 'more', domain: 'paypal.com', total: 4000, date: '2026-12-02' });
+  const back = receipt({ messageId: 'back', domain: 'paypal.com', kind: 'refund', date: '2026-12-02' });
+  expect(ids(filterOpenReceipts([far, more, back], [wayfair], none, none))).toEqual(['far', 'more', 'back']);
+
+  // Two PayPal emails for one charge: the one that names the store stays.
+  const generic = receipt({ messageId: 'generic', domain: 'paypal.com', merchant: 'PayPal', total: 30187, date: '2026-12-03' });
+  const named = receipt({ messageId: 'named', domain: 'paypal.com', merchant: 'Foam Factory Inc.', total: 30187, date: '2026-12-04' });
+  expect(ids(filterOpenReceipts([generic, named], [], none, none))).toEqual(['named']);
+  const twin = receipt({ messageId: 'twin', domain: 'paypal.com', merchant: 'Foam Factory Inc.', total: 30187, date: '2026-12-03' });
+  expect(ids(filterOpenReceipts([named, twin], [], none, none))).toEqual(['twin']);
+  // Two weeks apart they are two purchases.
+  const later = receipt({ messageId: 'later', domain: 'paypal.com', merchant: 'Foam Factory Inc.', total: 30187, date: '2026-12-20' });
+  expect(ids(filterOpenReceipts([named, later], [], none, none))).toEqual(['named', 'later']);
+});
+
+test('an order paid in two charges matches both', () => {
+  const order = receipt({ messageId: 'order', merchant: 'Chewy', domain: 'chewy.com', total: 2459 });
+  const txs: MatchTx[] = [
+    { id: 't1', date: '2026-12-02', amount: -1859, payeeName: 'Chewy', importedPayee: 'CHEWY.COM' },
+    { id: 't2', date: '2026-12-03', amount: -600, payeeName: null, importedPayee: 'CHEWY.COM 800-672-4399' },
+    { id: 't3', date: '2026-12-02', amount: -1000, payeeName: 'Chewy', importedPayee: null },
+    { id: 't4', date: '2026-12-02', amount: -600, payeeName: 'Kroger', importedPayee: null },
+  ];
+  const pairs = matchReceipts([order], txs);
+  expect(pairs.map(p => [p.tx.id, p.receipt.charged])).toEqual(
+    expect.arrayContaining([
+      ['t1', 1859],
+      ['t2', 600],
+    ]),
+  );
+  expect(pairs).toHaveLength(2);
+
+  // Another waiting receipt could be the same two charges: leave them.
+  const twin = receipt({ messageId: 'twin', merchant: 'Chewy', domain: 'chewy.com', total: 2459, date: '2026-12-02' });
+  expect(matchReceipts([order, twin], txs)).toEqual([]);
+  // Two ways to make the total: not clear enough.
+  const two = [...txs, { id: 't5', date: '2026-12-02', amount: -1459, payeeName: 'Chewy', importedPayee: null }, { id: 't6', date: '2026-12-02', amount: -1000, payeeName: 'Chewy', importedPayee: null }];
+  expect(matchReceipts([order], two)).toEqual([]);
+  // Charges too far apart aren't one order.
+  expect(matchReceipts([order], [{ ...txs[0] }, { ...txs[1], date: '2026-12-12' }])).toEqual([]);
+  // An exact single charge is matched first, as before.
+  const exact = matchReceipts([order], [...txs, { id: 't7', date: '2026-12-02', amount: -2459, payeeName: 'Chewy', importedPayee: null }]);
+  expect(exact.map(p => [p.tx.id, p.receipt.charged])).toEqual([['t7', undefined]]);
+});
+
+test('PayPal Pay in 4 installments match when only one receipt could own them', () => {
+  const order = receipt({ messageId: 'order', merchant: 'Foam Factory', domain: 'foamfactory.com', total: 6093 });
+  const installment = (id: string, date: string, amount: number, payee = 'PAYPAL PAY IN 4'): MatchTx => ({ id, date, amount, payeeName: null, importedPayee: payee });
+  const txs: MatchTx[] = [
+    installment('i1', '2026-12-02', -1523),
+    installment('i2', '2026-12-16', -1523, 'PAYPAL *PAYIN4 FOAMFACT'),
+    installment('i3', '2026-12-30', -1523),
+    installment('i4', '2027-01-13', -1524),
+    // Not a Pay in 4 charge, and not a quarter of the total.
+    { id: 'x1', date: '2026-12-02', amount: -1523, payeeName: 'Kroger', importedPayee: null },
+    installment('x2', '2026-12-02', -2000),
+  ];
+  const pairs = matchReceipts([order], txs);
+  expect(pairs.map(p => [p.tx.id, p.receipt.charged])).toEqual([
+    ['i1', 1523],
+    ['i2', 1523],
+    ['i3', 1523],
+    ['i4', 1524],
+  ]);
+
+  // Two waiting receipts of the same amount: which one the installments pay is a guess.
+  const twin = receipt({ messageId: 'twin', merchant: 'Foam Factory', domain: 'foamfactory.com', total: 6093, date: '2026-12-05' });
+  expect(matchReceipts([order, twin], txs)).toEqual([]);
+  // No installment near the order's date: not matched.
+  expect(matchReceipts([order], txs.map(t => ({ ...t, date: t.date.replace('2026-12-02', '2026-12-20') })).filter(t => t.id !== 'i2'))).toEqual([]);
+});
+
+test('receipts read by an older parser are read again', () => {
+  expect(emptyState().parserVersion).toBe(PARSER_VERSION);
+  try {
+    localStorage.setItem('budgetier.receipts', JSON.stringify({ connected: true, email: 'a@b.c', receipts: [receipt({})] }));
+    expect(loadState().parserVersion).toBeUndefined();
+    localStorage.setItem('budgetier.receipts', JSON.stringify({ connected: true, parserVersion: PARSER_VERSION }));
+    expect(loadState().parserVersion).toBe(PARSER_VERSION);
+  } finally {
+    localStorage.removeItem('budgetier.receipts');
+  }
 });

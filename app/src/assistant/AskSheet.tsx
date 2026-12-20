@@ -19,7 +19,7 @@ import type { BudgetType, ScreenContext } from './tools';
 
 /**
  * What a skill could help with on this screen (uncategorized transactions,
- * overspending, the turn of the month). Local queries only.
+ * overspending, the turn of the month, receipts waiting). Local queries only.
  */
 function useSkillHints(screen: ScreenContext, budgetType: BudgetType, enabled: boolean) {
   const [hints, setHints] = useState<SkillHints>({});
@@ -51,6 +51,8 @@ function skillChipLabel(skill: Skill, hints: SkillHints, t: TFunction) {
       return t('Explain my spending');
     case 'month-end':
       return t('Wrap up the month');
+    case 'match-receipts':
+      return count ? t('Match {{count}} unmatched receipts', { count }) : t('Match unmatched receipts');
   }
 }
 
@@ -86,6 +88,8 @@ function suggestions(screen: ScreenContext, t: (s: string) => string) {
       return [t('Anything unusual here?'), t('What are my biggest expenses?')];
     case 'transaction':
       return [t('Categorize this like similar ones'), t('Have I paid this before?')];
+    case 'receipts':
+      return [t('Why didn’t these receipts match?'), t('Hide any duplicates or non-charges')];
     default:
       return [t('How am I doing this month?'), t('What bills are coming up?')];
   }
@@ -269,7 +273,9 @@ function ContextChip({ screen }: { screen: ScreenContext }) {
           ? t('This account')
           : screen.kind === 'transaction'
             ? t('This transaction')
-            : t('Your budget');
+            : screen.kind === 'receipts'
+              ? t('Your receipts')
+              : t('Your budget');
   return (
     <span className="s-ask-context" data-testid="ask-context">
       <Icon name="eye" size={12} /> {label}
