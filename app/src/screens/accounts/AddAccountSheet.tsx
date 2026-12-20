@@ -13,8 +13,6 @@ import { useCreateAccountMutation } from '@actual-app/web/src/accounts/mutations
 import { useAccountGroups } from '@actual-app/web/src/hooks/useAccountGroups';
 import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
-import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
-import { useDispatch } from '@actual-app/web/src/redux';
 
 import { Icon } from '../../ui/icons';
 import { Button, Chip, Field, Input, Select } from '../../ui/kit';
@@ -203,17 +201,16 @@ export function AddAccountSheet({
 
 /** The add-account sheet with the app's usual wiring: a new account opens
  *  its register unless onAdded says otherwise, and with a server, Link a bank
- *  opens Actual's bank linking until Budgetier has its own. */
+ *  opens Banks › Link a bank. */
 export function useAddAccountSheet(onAdded?: (account: AddedAccount) => void): { open: () => void; sheet: ReactNode } {
   const [shown, setShown] = useState(false);
   const navigate = useNavigate();
-  const dispatch = useDispatch();
   const serverURL = useServerURL();
   const sheet = shown ? (
     <AddAccountSheet
       onClose={() => setShown(false)}
       onAdded={onAdded ?? (account => void navigate(`/accounts/${account.id}`))}
-      onLinkBank={serverURL ? () => dispatch(pushModal({ modal: { name: 'add-account', options: {} } })) : undefined}
+      onLinkBank={serverURL ? () => void navigate('/banks/link') : undefined}
     />
   ) : null;
   return { open: () => setShown(true), sheet };

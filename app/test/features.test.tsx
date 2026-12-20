@@ -284,6 +284,13 @@ test('banks: one list of accounts, and every door opens the same link screen', a
   await user.click(await screen.findByTestId('bank-link-card', {}, T));
   await waitFor(() => expect(window.location.hash).toBe(`#/banks/link?account=${id}`));
 
+  // From adding an account: with a server, the sheet offers Link a bank instead.
+  await openApp('#/accounts');
+  await user.click(await screen.findByRole('button', { name: 'Add account or group' }, T));
+  await user.click(within(await screen.findByTestId('add-account-menu', {}, T)).getByRole('button', { name: 'Add an account' }));
+  await user.click(within(await screen.findByTestId('add-account-sheet', {}, T)).getByTestId('add-account-link-bank'));
+  await waitFor(() => expect(window.location.hash).toBe('#/banks/link'));
+
   // Actual's bank sync page addresses open Banks too.
   await openApp('#/bank-sync');
   await screen.findByTestId('banks-screen', {}, T);
