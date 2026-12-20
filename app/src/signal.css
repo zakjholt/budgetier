@@ -978,3 +978,8 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-goal-fit-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .s-goal-order { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .s-goal-raw summary { color: var(--dim); font-size: 13px; cursor: pointer; min-height: 36px; display: flex; align-items: center; }
+
+/* Settings › Appearance: a small budget sample in the current look. */
+.s-look-sample { margin: 12px 16px 4px; border: 1px solid var(--rule); border-radius: calc(12px * var(--round)); overflow: hidden; background: var(--night); pointer-events: none; }
+.s-look-sample .s-totals-main .s-money { font-size: 22px; }
+.s-look-sample .s-cat:last-child { border-bottom: 0; }

@@ -1,9 +1,14 @@
 // After you pick a category for a charge, Budgetier offers to remember it
-// for that payee as an Actual rule, unless the payee already has one.
+// for that payee as an Actual rule, unless the payee already has one. It
+// waits for the payee's second charge: one spend says little about where a
+// payee's charges always go.
 import { send } from '@actual-app/core/platform/client/connection';
+import { q } from '@actual-app/core/shared/query';
 import type { PayeeEntity, RuleEntity, TransactionEntity } from '@actual-app/core/types/models';
 
-export type Learned = { payee: string; category: string };
+import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
+
+export type Learned = { payee: string; category: string; id?: string };
 
 /** The first charge whose category you just set, with a payee you can make a rule for. */
 export function justCategorized(before: TransactionEntity[], after: TransactionEntity[], payees: PayeeEntity[]): Learned | null {
@@ -13,7 +18,7 @@ export function justCategorized(before: TransactionEntity[], after: TransactionE
     if (old && old.category === tx.category) continue;
     const payee = payees.find(p => p.id === tx.payee);
     if (!payee || payee.transfer_acct) continue;
-    return { payee: tx.payee, category: tx.category };
+    return { payee: tx.payee, category: tx.category, id: tx.id };
   }
   return null;
 }
@@ -37,4 +42,15 @@ export async function addCategoryRule({ payee, category }: Learned) {
     conditions: [{ op: 'is', field: 'payee', value: payee, type: 'id' }],
     actions: [{ op: 'set', field: 'category', value: category, type: 'id' }],
   } as never);
+}
+
+/** Whether the payee has a charge other than the one just saved. */
+export async function payeeSpentBefore(payeeId: string, except?: string) {
+  const { data } = (await aqlQuery(
+    q('transactions')
+      .filter({ payee: payeeId, ...(except ? { id: { $ne: except } } : {}) })
+      .select('id')
+      .limit(1),
+  )) as { data: unknown[] };
+  return data.length > 0;
 }

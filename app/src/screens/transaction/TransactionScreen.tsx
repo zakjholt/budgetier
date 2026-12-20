@@ -49,7 +49,7 @@ import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 import { CategoryPicker } from './CategoryPicker';
-import { addCategoryRule, justCategorized, payeeHasCategoryRule, type Learned } from './offerRule';
+import { addCategoryRule, justCategorized, payeeHasCategoryRule, payeeSpentBefore, type Learned } from './offerRule';
 import { RepeatSheet } from './RepeatSheet';
 import { QueueStrip, QuietActions, SplitLines } from './EditorSections';
 import { AmountField, FieldRow } from './Fields';
@@ -287,7 +287,9 @@ function Editor({
         }
         if (isAdding) dispatch(setLastTransaction({ transaction: toSave[0] }));
         const learned = justCategorized(fetched, toSave, payees);
-        if (learned) void offerRule(learned);
+        // Adding goes back where you came from, and says what was added.
+        const said = isAdding ? addedMessage(toSave[0]) : null;
+        void offerRule(learned, said);
         haptic('confirm');
         goNext();
       } catch (e) {
@@ -315,18 +317,45 @@ function Editor({
     await doSave();
   };
 
+  // What a new transaction was and where it went, for the message after Add.
+  const addedMessage = (tx: TransactionEntity) => {
+    const amount = format(Math.abs(tx.amount), 'financial');
+    const to = transferAccountOf(tx);
+    const from = tx.account ? accountsById.get(tx.account)?.name : undefined;
+    if (to) return t('Moved {{amount}} from {{from}} to {{to}}.', { amount, from, to: to.name });
+    const payee = tx.payee ? payeesById.get(tx.payee)?.name : undefined;
+    const category = tx.category ? categories.find(c => c.id === tx.category)?.name : undefined;
+    if (tx.amount > 0) return payee ? t('Added {{amount}} from {{payee}}.', { amount, payee }) : t('Added {{amount}}.', { amount });
+    if (payee && category) return t('Added {{amount}} at {{payee}} to {{category}}.', { amount, payee, category });
+    if (category) return t('Added {{amount}} to {{category}}.', { amount, category });
+    if (payee) return t('Added {{amount}} at {{payee}}.', { amount, payee });
+    return t('Added {{amount}} to {{account}}.', { amount, account: from });
+  };
+
   // Asks once, after saving, whether this payee's charges should always go to
-  // the category just picked. Closing the message means just this once.
-  const offerRule = async (learned: Learned) => {
-    if (await payeeHasCategoryRule(learned.payee)) return;
-    const payee = payees.find(p => p.id === learned.payee)?.name;
-    const category = categories.find(c => c.id === learned.category)?.name;
-    if (!payee || !category) return;
+  // the category just picked, from the payee's second charge on. Closing the
+  // message means just this once. After Add the question rides on the
+  // message saying what was added, so there's one message, not two.
+  const offerRule = async (learned: Learned | null, said: string | null) => {
+    const say = () => said && dispatch(addNotification({ notification: { type: 'message', message: said } }));
+    let offer = false;
+    try {
+      offer = !!learned && !(await payeeHasCategoryRule(learned.payee)) && (await payeeSpentBefore(learned.payee, learned.id));
+    } catch {
+      // The question is a nicety; what was saved is still said.
+    }
+    const payee = learned && payees.find(p => p.id === learned.payee)?.name;
+    const category = learned && categories.find(c => c.id === learned.category)?.name;
+    if (!learned || !offer || !payee || !category) {
+      say();
+      return;
+    }
+    const question = t('Always put {{payee}} in {{category}}?', { payee, category });
     dispatch(
       addNotification({
         notification: {
           type: 'message',
-          message: t('Always put {{payee}} in {{category}}?', { payee, category }),
+          message: said ? `${said} ${question}` : question,
           timeout: 12000,
           button: {
             title: t('Always'),

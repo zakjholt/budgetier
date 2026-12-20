@@ -287,7 +287,12 @@ test('settings: about and repair shows the IDs and asks before it recalculates',
 test('settings: appearance switches this phone to Gumdrop and back', async () => {
   const { user } = await openApp('#/preferences');
   await user.click(await screen.findByTestId('nav-appearance', {}, T));
-  await screen.findByTestId('appearance-screen', {}, T);
+  const appearance = await screen.findByTestId('appearance-screen', {}, T);
+  // A small budget sample, in the look being picked: totals, a group, an under and an over row.
+  const sample = within(appearance).getByTestId('appearance-sample');
+  expect(sample.textContent).toMatch(/To budget/);
+  expect(within(sample).getByTestId('sample-under').querySelector('.s-balance')?.className).toMatch(/t-volt/);
+  expect(within(sample).getByTestId('sample-over').querySelector('.s-balance')?.className).toMatch(/t-flare/);
   await user.click(screen.getByTestId('theme-gumdrop'));
   expect(document.documentElement.dataset.look).toBe('gumdrop');
   expect(screen.getByTestId('theme-gumdrop')).toHaveAttribute('aria-pressed', 'true');
@@ -425,17 +430,30 @@ test('repeat a charge as a bill, then see it under Bills', async () => {
   await waitFor(() => expect(page.textContent).toMatch(/A charge from Kroger/), T);
 }, 240000);
 
-test('after picking a category, Always makes a rule for that payee', async () => {
+test('after Add it goes back and says what was added; Always is offered from a payee’s second spend', async () => {
   const { user } = app;
-  const payee = (await send('payee-create', { name: 'Corner Bakery Test' })) as string;
+  const name = `Corner Bakery ${Math.floor(Math.random() * 9000) + 1000}`;
+  const payee = (await send('payee-create', { name })) as string;
   const account = await idOf('accounts', 'Bank of America');
   const rules = async () => ((await send('payees-get-rules', { id: payee })) as unknown[]).length;
   expect(await rules()).toBe(0);
 
-  await openApp(`#/transactions/new?account=${account}&payee=${payee}&category=Food&amount=4.5`);
+  // First spend: back to where Add was opened, with a short message, and no rule offer yet.
+  await openApp('#/budget');
+  await screen.findByTestId('budget-screen', {}, T);
+  window.location.hash = `#/transactions/new?account=${account}&payee=${payee}&category=Food&amount=4.5`;
   await screen.findByTestId('transaction-editor', {}, T);
   await user.click(await screen.findByTestId('save-transaction', {}, T));
-  await screen.findByText('Always put Corner Bakery Test in Food?', {}, T);
+  await screen.findByTestId('budget-screen', {}, T);
+  await screen.findByText(`Added 4.50 at ${name} to Food.`, {}, T);
+  await new Promise(r => setTimeout(r, 500));
+  expect(screen.queryByRole('button', { name: 'Always' })).toBeNull();
+
+  // Second spend: the same message asks once whether this payee always goes to Food.
+  await openApp(`#/transactions/new?account=${account}&payee=${payee}&category=Food&amount=6`);
+  await screen.findByTestId('transaction-editor', {}, T);
+  await user.click(await screen.findByTestId('save-transaction', {}, T));
+  await screen.findByText(`Added 6.00 at ${name} to Food. Always put ${name} in Food?`, {}, T);
   await user.click(screen.getByRole('button', { name: 'Always' }));
   await waitFor(async () => expect(await rules()).toBe(1), T);
 }, 240000);
