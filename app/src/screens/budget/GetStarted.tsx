@@ -1,4 +1,4 @@
-// The next-step card's Get started mode for a new budget (getStarted.ts
+// The next-step card's Get started mode for a new budget (startSteps.ts
 // decides which step shows). Each button does its step right here and
 // brings you back to the budget.
 import { useEffect, useState } from 'react';
@@ -19,7 +19,7 @@ import { Icon } from '../../ui/icons';
 import { Button, Label, cx } from '../../ui/kit';
 import { useAddAccountSheet } from '../accounts/AddAccountSheet';
 
-import { readPhase, startStep, stepNumber, writePhase, type StartPhase, type StartStep } from './getStarted';
+import { readPhase, startStep, stepNumber, writePhase, type StartPhase, type StartStep } from './startSteps';
 
 export function useGetStarted({
   budgetType,

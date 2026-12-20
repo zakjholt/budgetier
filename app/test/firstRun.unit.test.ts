@@ -2,7 +2,7 @@
 // started step shows, a new account's signed balance and Give it a job's sums.
 import { signedBalance } from '../src/screens/accounts/AddAccountSheet';
 import { leftToGive, restTarget } from '../src/screens/budget/AssignScreen';
-import { startStep } from '../src/screens/budget/getStarted';
+import { startStep } from '../src/screens/budget/startSteps';
 import { addressesToTry, isLocalAddress } from '../src/screens/onboarding/serverAddress';
 
 test('an address with no scheme tries https, and http only on this network', () => {
