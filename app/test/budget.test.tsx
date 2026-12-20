@@ -68,12 +68,43 @@ async function pickSource(cover: HTMLElement, name: string) {
   await waitFor(() => expect(within(cover).getByTestId(`source-${name}`).getAttribute('aria-pressed')).toBe('true'));
 }
 
-// Open a category's sheet from its budget row and pick one of its actions.
-async function sheetAction(category: string, action: string) {
+// Open a category's sheet from its budget row.
+async function openSheet(category: string) {
   await app.user.click(screen.getByTestId(`category-${category}`));
-  const sheet = await screen.findByTestId('category-sheet', {}, T);
+  return screen.findByTestId('category-sheet', {}, T);
+}
+
+async function closeSheet() {
+  const sheet = screen.queryByTestId('category-sheet');
+  if (sheet) await app.user.click(within(sheet).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+}
+
+// Open a category's sheet and pick one of its actions that leaves the sheet.
+async function sheetAction(category: string, action: string | RegExp) {
+  const sheet = await openSheet(category);
   await app.user.click(within(sheet).getByRole('button', { name: action }));
   await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+}
+
+// Type a new budgeted amount right in the category sheet.
+async function budgetInSheet(category: string, amount: string) {
+  const sheet = await openSheet(category);
+  await app.user.click(within(sheet).getByRole('button', { name: 'Change budgeted amount' }));
+  const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: amount } });
+  return input;
+}
+
+// Pick a row in Move money, searching for it when it isn't suggested.
+async function pickMoveRow(move: HTMLElement, name: string) {
+  const shown = within(move).queryByTestId(`move-${name}`);
+  if (!shown) {
+    await app.user.click(within(move).getByRole('button', { name: /search \d+ more/i }));
+    await app.user.type(within(move).getByRole('textbox', { name: 'Search categories' }), name);
+  }
+  await app.user.click(await within(move).findByTestId(`move-${name}`, {}, T));
+  await waitFor(() => expect(within(move).getByTestId(`move-${name}`).getAttribute('aria-checked')).toBe('true'));
 }
 
 async function tapInSheet(name: RegExp | string) {
@@ -115,14 +146,12 @@ test('add a category to a group, rename it and hide it', async () => {
   await user.click(screen.getByRole('button', { name: 'Add' }));
   await screen.findByTestId('category-Coffee', {}, T);
 
-  // Budget 15 into it.
-  await sheetAction('Coffee', 'Change budgeted amount');
-  const input = (await screen.findByTestId('amount-input', {}, T)) as HTMLInputElement;
-  act(() => input.focus());
-  // Like Actual on a phone, typed digits fill from the cents.
-  fireEvent.change(input, { target: { value: '15.00' } });
+  // Budget 15 into it, typed right in its sheet.
+  const input = await budgetInSheet('Coffee', '15');
   fireEvent.keyUp(input, { key: 'Enter' });
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(15), T);
+  await waitFor(() => expect(screen.queryByTestId('amount-editor')).toBeNull(), T);
+  await closeSheet();
 
   // Hide it from the category menu; it disappears unless hidden ones are shown.
   await noDialogs();
@@ -145,7 +174,7 @@ test('add a category to a group, rename it and hide it', async () => {
   expect(screen.getByTestId('category-Coffee').className).toMatch(/hidden/);
 }, 240000);
 
-test('move money from one category to another', async () => {
+test('move money from one category to another, in the sheet', async () => {
   const { user } = app;
   await go('#/budget');
   await screen.findByTestId('category-Coffee', {}, T);
@@ -153,22 +182,23 @@ test('move money from one category to another', async () => {
   const foodBefore = num(cell('Food', 'balance'));
 
   await noDialogs();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await tapInSheet(/transfer to another category/i);
-  const dialog = await screen.findByRole('dialog', { name: /Coffee/ }, T).catch(() => screen.getAllByRole('dialog').at(-1)!);
-  const amount = within(dialog).getByRole('textbox') as HTMLInputElement;
+  const sheet = await openSheet('Coffee');
+  await user.click(within(sheet).getByRole('button', { name: /^Move money/ }));
+  const move = await screen.findByTestId('move-money', {}, T);
+  // Out of Coffee, starting at what it has left.
+  expect(within(move).getByRole('tab', { name: 'Out of Coffee' }).getAttribute('aria-selected')).toBe('true');
+  const amount = within(move).getByTestId('move-amount');
   await user.clear(amount);
-  // Enter with no destination opens Actual's category picker.
-  await user.type(amount, '5.00{Enter}');
-  const options = await screen.findAllByRole('option', {}, T);
-  const food = options.find(o => /^\s*Food\b/.test(o.textContent ?? ''));
-  expect(food).toBeTruthy();
-  await user.click(food!);
-  const transfer = await screen.findAllByRole('button', { name: 'Transfer' }, T);
-  await user.click(transfer[transfer.length - 1]);
+  await user.type(amount, '5.00');
+  await pickMoveRow(move, 'Food');
+  await user.click(within(move).getByRole('button', { name: /^Move 5\.00 to Food$/ }));
 
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(coffeeBefore - 5, 2), T);
   await waitFor(() => expect(num(cell('Food', 'balance'))).toBeCloseTo(foodBefore + 5, 2), T);
+  // It's in Recent changes, with Undo.
+  await screen.findByText(/Moved 5\.00 from Coffee to Food\./, {}, T);
+  await noDialogs();
 }, 240000);
 
 test('switch to tracking budget and back, with one confirm each way', async () => {
@@ -212,9 +242,8 @@ test('cover overspending from another category, then turn on rollover', async ()
   const foodBefore = num(cell('Food', 'balance'));
 
   await noDialogs();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await tapInSheet(/cover overspending/i);
-  // The step-by-step cover screen, for just Coffee.
+  // The sheet offers one-tap cover; other sources open the step-by-step cover screen, for just Coffee.
+  await sheetAction('Coffee', /choose other sources|cover overspending/i);
   const coverScreen = await screen.findByTestId('cover-screen', {}, T);
   await pickSource(coverScreen, 'Food');
   await user.click(within(coverScreen).getByRole('button', { name: /^Cover$/ }));
@@ -223,17 +252,16 @@ test('cover overspending from another category, then turn on rollover', async ()
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
   await waitFor(() => expect(num(cell('Food', 'balance'))).toBeCloseTo(foodBefore - owed, 2), T);
 
-  // Rollover overspending flips to its "remove" form once it is on.
+  // Rollover is a switch in the sheet.
   await closeAll();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await tapInSheet(/^rollover overspending/i);
-  await closeAll();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await screen.findByRole('button', { name: /remove overspending rollover/i }, T);
-  await tapInSheet(/remove overspending rollover/i);
-  await closeAll();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await screen.findByRole('button', { name: /^rollover overspending/i }, T);
+  const sheet = await openSheet('Coffee');
+  const rollover = within(sheet).getByRole('switch', { name: /roll overspending into next month/i });
+  expect(rollover.getAttribute('aria-checked')).toBe('false');
+  await user.click(rollover);
+  await waitFor(() => expect(within(screen.getByTestId('category-sheet')).getByRole('switch', { name: /roll overspending/i }).getAttribute('aria-checked')).toBe('true'), T);
+  await user.click(within(screen.getByTestId('category-sheet')).getByRole('switch', { name: /roll overspending/i }));
+  await waitFor(() => expect(within(screen.getByTestId('category-sheet')).getByRole('switch', { name: /roll overspending/i }).getAttribute('aria-checked')).toBe('false'), T);
+  await closeSheet();
 }, 240000);
 
 test('cover suggests spending money, not savings, and starts with the best source picked', async () => {
@@ -251,8 +279,12 @@ test('cover suggests spending money, not savings, and starts with the best sourc
   await waitFor(() => expect(num(cell('Savings', 'balance'))).toBeGreaterThan(100000), T);
 
   await noDialogs();
-  await sheetAction('Coffee', 'Move money or roll over');
-  await tapInSheet(/cover overspending/i);
+  // The sheet's one-tap cover doesn't pick Savings either.
+  const catSheet = await openSheet('Coffee');
+  const quick = await within(catSheet).findByTestId('quick-cover', {}, T);
+  expect(quick.textContent).not.toMatch(/Savings/);
+  await app.user.click(within(catSheet).getByRole('button', { name: /choose other sources/i }));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
   const cover = await screen.findByTestId('cover-screen', {}, T);
   const list = within(cover).getByRole('group', { name: /take it from/i });
   // One source is already picked, so Cover is one tap; it isn't Savings.
@@ -377,4 +409,38 @@ test('cover overspending one at a time, split across categories and found by sea
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(balancesBefore.get('Coffee')!, 2), T);
   await waitFor(() => expect(num(cell(other.name, 'balance'))).toBeCloseTo(balancesBefore.get(other.name)!, 2), T);
   for (const n of moved.keys()) await waitFor(() => expect(num(cell(n, 'balance'))).toBeCloseTo(balancesBefore.get(n)!, 2), T);
+}, 240000);
+
+test('one tap in the sheet covers overspending from the best source', async () => {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  const coffee = ((await aqlQuery(q('categories').filter({ name: 'Coffee' }).select('id'))).data as { id: string }[])[0].id;
+  await act(() => send('budget/budget-amount', { month: currentMonth(), category: coffee, amount: -1500 }));
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeLessThan(0), T);
+
+  await noDialogs();
+  const sheet = await openSheet('Coffee');
+  await app.user.click(await within(sheet).findByTestId('quick-cover', {}, T));
+  await waitFor(() => expect(screen.queryByTestId('category-sheet')).toBeNull(), T);
+  await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBe(0), T);
+}, 240000);
+
+test('raising a budget past To budget offers to take the rest from a category', async () => {
+  await go('#/budget');
+  await screen.findByTestId('category-Coffee', {}, T);
+  await noDialogs();
+  const toBudgetBefore = num(screen.getByTestId('to-budget'));
+  const budgetedBefore = num(cell('Coffee', 'budgeted'));
+  const target = budgetedBefore + Math.max(0, toBudgetBefore) + 10;
+
+  await budgetInSheet('Coffee', target.toFixed(2));
+  const short = await screen.findByTestId('amount-short', {}, T);
+  await app.user.click(await within(short).findByRole('button', { name: /^Take the 10\.00 from / }, T));
+
+  await waitFor(() => expect(num(cell('Coffee', 'budgeted'))).toBeCloseTo(target, 2), T);
+  // To budget ends at zero, or where it was if it was already below.
+  await waitFor(() => expect(num(screen.getByTestId('to-budget'))).toBeCloseTo(Math.min(toBudgetBefore, 0), 2), T);
+  await closeSheet();
 }, 240000);

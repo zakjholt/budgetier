@@ -188,6 +188,39 @@
 .s-goalcard-links { display: flex; gap: 20px; }
 .s-goalcard-links .s-link { font-size: 14px; min-height: 36px; }
 .s-catsheet-actions { display: flex; flex-direction: column; margin: 0 -16px; border-top: 1px solid var(--rule); }
+/* The budgeted amount is a button: tapping it opens the editor right in the sheet. */
+.s-catsheet-stat-edit { border: 1px solid var(--rule-strong); color: var(--text); font: inherit; text-align: left; }
+.s-catsheet-stat-edit svg { color: var(--link); }
+.s-catsheet-stat-on { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.s-option-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.s-option-text .t-dim { font-size: 12px; line-height: 1.35; }
+.s-switch { position: relative; width: 40px; height: 24px; flex-shrink: 0; border-radius: 12px; background: var(--rule-strong); transition: background-color .18s ease; }
+.s-switch span { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--panel); transition: transform .18s ease; }
+.s-switch-on { background: var(--accent); }
+.s-switch-on span { transform: translateX(16px); background: var(--on-accent); }
+.s-amount-edit, .s-move { display: flex; flex-direction: column; gap: 12px; }
+.s-amount-edit-field { display: flex; flex-direction: column; gap: 6px; }
+.s-amount-edit-input { height: 52px; font-family: var(--mono); font-size: 22px; font-variant-numeric: tabular-nums; }
+.s-input-bad, .s-input-bad:focus { border-color: var(--flare); }
+.s-amount-edit-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.s-amount-chip { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-height: 44px; padding: 4px 12px; flex-shrink: 0;
+  border-radius: calc(10px * var(--round)); border: 1px solid var(--rule-strong); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; }
+.s-amount-chip .s-mono { font-size: 12px; }
+.s-amount-chip-on { border-color: var(--link); background: var(--accent-bg); }
+.s-amount-chip:disabled { opacity: .6; }
+.s-amount-edit-note { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.s-amount-edit-foot { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+.s-back-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; min-height: 36px; margin-top: -6px; padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 14px; }
+.s-move-has { font-size: 12px; }
+.s-move-label { margin-bottom: -4px; }
+.s-move-list { margin: 0 -16px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.s-move-list .s-cover-source { padding: 8px 16px; min-height: 56px; }
+.s-move-radio { width: 22px; height: 22px; flex-shrink: 0; border-radius: 50%; border: 2px solid var(--rule-strong); box-sizing: border-box; display: grid; place-items: center; color: var(--on-accent); }
+.s-cover-source-on .s-move-radio { background: var(--accent); border-color: var(--accent); }
+.s-move-amounts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; }
+.s-move-amounts .s-mono { font-size: 12px; }
+.s-move-search { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--rule); }
+.s-move-foot { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .s-cell { background: none; border: 0; padding: 0; height: 100%; display: flex; align-items: center; justify-content: flex-end; color: var(--text-2); font-size: 13px; }
 .s-cell .s-money { font-size: 13px; }
 /* A category with a goal: the budgeted amount, with the goal on a small line under it. */

@@ -10,12 +10,9 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
-import type { CategoryEntity } from '@actual-app/core/types/models';
 
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
-import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
-import { envelopeBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
 import { useChanges } from '../../changes/ChangesProvider';
 import { mergeCells, type Cell } from '../../changes/model';
@@ -25,36 +22,11 @@ import { Icon } from '../../ui/icons';
 import { Button, IconButton, Input, Money, cx } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
-import { setAsideCategories, useBillsDue } from './coverSources';
+import { rankSources, setAsideCategories, useBalances, useBillsDue, type Source } from './coverSources';
 
-export const TO_BUDGET = 'to-budget';
 const SUGGESTED = 3;
 
 export type CoverState = { month: string; ids: string[] };
-
-type Source = { id: string; name: string; group: string; left: number };
-
-/** Live balances for every category, plus To budget, in one month. */
-function useBalances(month: string, categories: CategoryEntity[]) {
-  const spreadsheet = useSpreadsheet();
-  const sheet = monthUtils.sheetForMonth(month);
-  const [balances, setBalances] = useState<Record<string, number>>({});
-  useEffect(() => {
-    const unbind = categories.map(c =>
-      spreadsheet.bind(sheet, envelopeBudget.catBalance(c.id), r =>
-        setBalances(prev => ({ ...prev, [c.id]: (r.value as number) ?? 0 })),
-      ),
-    );
-    unbind.push(
-      spreadsheet.bind(sheet, envelopeBudget.toBudget, r =>
-        setBalances(prev => ({ ...prev, [TO_BUDGET]: (r.value as number) ?? 0 })),
-      ),
-    );
-    return () => unbind.forEach(u => u());
-  }, [categories, sheet, spreadsheet]);
-  const ready = categories.every(c => c.id in balances) && TO_BUDGET in balances;
-  return { balances, ready };
-}
 
 /** Split `need` across the picked sources in tap order. */
 export function allocate(need: number, picked: string[], left: Record<string, number>) {
@@ -131,20 +103,7 @@ export function CoverScreen() {
   const setAside = useMemo(() => setAsideCategories(categories, groupName, billsDue ?? new Set()), [categories, groups, billsDue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every place the money could come from, best first.
-  const ranked: Source[] = (() => {
-    if (!current) return [];
-    const sources = visible
-      .filter(c => c.id !== current.id && (balances[c.id] ?? 0) > 0)
-      .map(c => ({ id: c.id, name: c.name, group: c.group, left: balances[c.id] }))
-      .sort(
-        (a, b) =>
-          Number(setAside.has(a.id)) - Number(setAside.has(b.id)) ||
-          Number(b.group === current.group) - Number(a.group === current.group) ||
-          b.left - a.left,
-      );
-    const toBudget = balances[TO_BUDGET] ?? 0;
-    return toBudget > 0 ? [{ id: TO_BUDGET, name: t('To budget'), group: '', left: toBudget }, ...sources] : sources;
-  })();
+  const ranked: Source[] = current ? rankSources(current, visible, balances, setAside, t('To budget')) : [];
 
   const suggested = ranked.filter(s => !setAside.has(s.id)).slice(0, SUGGESTED);
   const shown = [...suggested, ...extra.map(id => ranked.find(s => s.id === id)).filter((s): s is Source => !!s && !suggested.includes(s))];

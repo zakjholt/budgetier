@@ -37,6 +37,11 @@ export function engineCall({ month, type, args = {} }: AppBudgetAction): { name:
       return { name: 'budget/hold-for-next-month', args: { month, amount: args.amount } };
     case 'reset-hold':
       return { name: 'budget/reset-hold', args: { month } };
+    case 'transfer-category':
+      return {
+        name: 'budget/transfer-category',
+        args: { month, amount: args.amount, from: args.from, to: args.to, currencyCode: args.currencyCode },
+      };
     case 'transfer-available':
       return { name: 'budget/transfer-available', args: { month, amount: args.amount, category: args.category } };
     case 'set-single-3-avg':

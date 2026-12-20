@@ -8,7 +8,16 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import type { CategoryEntity } from '@actual-app/core/types/models';
 
+import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
+import { envelopeBudget } from '@actual-app/web/src/spreadsheet/bindings';
+
+export const TO_BUDGET = 'to-budget';
+
+/** A place money can come from or go to: a category, or To budget. */
+export type Source = { id: string; name: string; group: string; left: number };
+
+type Cat = Pick<CategoryEntity, 'id' | 'name' | 'group'>;
 
 const SAVINGS = /\b(sav(e|es|ing|ings)|emergency|rainy|reserve|nest egg|sinking|invest\w*|retire\w*|pension|401k|ira)\b/i;
 
@@ -76,4 +85,73 @@ export function useBillsDue(month: string) {
     };
   }, [month]);
   return due;
+}
+
+/** Live balances for every category, plus To budget, in one month. */
+export function useBalances(month: string, categories: readonly Cat[]) {
+  const spreadsheet = useSpreadsheet();
+  const sheet = monthUtils.sheetForMonth(month);
+  const [balances, setBalances] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const unbind = categories.map(c =>
+      spreadsheet.bind(sheet, envelopeBudget.catBalance(c.id), r =>
+        setBalances(prev => ({ ...prev, [c.id]: (r.value as number) ?? 0 })),
+      ),
+    );
+    unbind.push(
+      spreadsheet.bind(sheet, envelopeBudget.toBudget, r =>
+        setBalances(prev => ({ ...prev, [TO_BUDGET]: (r.value as number) ?? 0 })),
+      ),
+    );
+    return () => unbind.forEach(u => u());
+  }, [categories, sheet, spreadsheet]);
+  const ready = categories.every(c => c.id in balances) && TO_BUDGET in balances;
+  return { balances, ready };
+}
+
+/**
+ * Where money for `target` could come from, best first: To budget when it
+ * has money, then categories that aren't set aside, the same group first,
+ * then the most left. Set-aside categories come last, so they can still be
+ * found but aren't suggested.
+ */
+export function rankSources(
+  target: Cat,
+  visible: readonly Cat[],
+  balances: Record<string, number>,
+  setAside: ReadonlySet<string>,
+  toBudgetName: string,
+): Source[] {
+  const sources = visible
+    .filter(c => c.id !== target.id && (balances[c.id] ?? 0) > 0)
+    .map(c => ({ id: c.id, name: c.name, group: c.group, left: balances[c.id] }))
+    .sort(
+      (a, b) =>
+        Number(setAside.has(a.id)) - Number(setAside.has(b.id)) ||
+        Number(b.group === target.group) - Number(a.group === target.group) ||
+        b.left - a.left,
+    );
+  const toBudget = balances[TO_BUDGET] ?? 0;
+  return toBudget > 0 ? [{ id: TO_BUDGET, name: toBudgetName, group: '', left: toBudget }, ...sources] : sources;
+}
+
+/**
+ * Where money moved out of `from` could go, best first: categories that went
+ * over (the most over first), then To budget, then the same group, then the
+ * rest in budget order. Every category is a choice; only the order differs.
+ */
+export function rankTargets(
+  from: Cat,
+  visible: readonly Cat[],
+  balances: Record<string, number>,
+  toBudgetName: string,
+): Source[] {
+  const cats = visible.filter(c => c.id !== from.id).map((c, i) => ({ c, i, left: balances[c.id] ?? 0 }));
+  const rank = ({ c, left }: { c: Cat; left: number }) => (left < 0 ? 0 : c.group === from.group ? 2 : 3);
+  const sorted = cats.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.left - b.left : a.i - b.i));
+  const over = sorted.filter(x => x.left < 0);
+  const rest = sorted.filter(x => x.left >= 0);
+  const toBudget: Source = { id: TO_BUDGET, name: toBudgetName, group: '', left: balances[TO_BUDGET] ?? 0 };
+  const row = ({ c, left }: { c: Cat; left: number }): Source => ({ id: c.id, name: c.name, group: c.group, left });
+  return [...over.map(row), toBudget, ...rest.map(row)];
 }

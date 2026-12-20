@@ -1,6 +1,7 @@
 // Opens Actual's budget menus (the same sheets desktop Actual's phone layout
 // uses) for a category, a group, a month or the whole page. Logic follows
-// desktop-client/src/components/mobile/budget.
+// desktop-client/src/components/mobile/budget. A category's amount, moving
+// money and rollover are Budgetier's own, in the category sheet.
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
@@ -182,155 +183,6 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     [budgetType, deleteCategory, dispatch, month, navigate, openNotes, saveCategory],
   );
 
-  const openBudgetMenu = useCallback(
-    (category: CategoryEntity) => {
-      const shared = {
-        categoryId: category.id,
-        month,
-        onEditNotes: (id: string, m: string) =>
-          openNotes(id, `${category.name} - ${monthUtils.format(m, "MMMM ''yy", locale)}`),
-        onUpdateBudget: (amount: number) => {
-          budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount } });
-          showUndoNotification({
-            message: t('{{name}} budget is now {{amount}}.', { name: category.name, amount: format(amount, 'financial') }),
-          });
-        },
-        onCopyLastMonthAverage: () => {
-          budgetAction({ month, type: 'copy-single-last', args: { category: category.id } });
-          showUndoNotification({ message: t("{{name}} budget is now last month's amount.", { name: category.name }) });
-        },
-        onSetMonthsAverage: (n: number) => {
-          const type = ({ 3: 'set-single-3-avg', 6: 'set-single-6-avg', 12: 'set-single-12-avg' } as const)[n as 3 | 6 | 12];
-          if (!type) return;
-          budgetAction({ month, type, args: { category: category.id } });
-          showUndoNotification({ message: t('{{name}} budget is now its {{n}} month average.', { name: category.name, n }) });
-        },
-        onApplyBudgetTemplate: () => {
-          void goalFill
-            .capFor(category.id, month)
-            .then(({ gets, budgeted }) => {
-              if (gets <= budgeted) {
-                showUndoNotification({ message: t('{{name}} already has what its goal can get under your limit.', { name: category.name }) });
-                return;
-              }
-              budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount: gets } });
-              showUndoNotification({ message: t('{{name}} budget is now {{amount}}, from its goal.', { name: category.name, amount: format(gets, 'financial') }) });
-            })
-            .catch(e => showError(t('Couldn’t work out {{name}}’s goal.', { name: category.name }), e));
-        },
-      };
-      if (budgetType === 'envelope') {
-        dispatch(pushModal({ modal: { name: 'envelope-budget-menu', options: shared } }));
-      } else {
-        dispatch(
-          pushModal({
-            modal: {
-              name: 'tracking-budget-menu',
-              options: {
-                ...shared,
-                onCopyUntilYearEnd: () =>
-                  void changes.runBudgetAction(
-                    { month, type: 'copy-until-year-end', args: { category: category.id } },
-                    {
-                      title: t('Copy {{name}} to every month until the end of the year?', { name: category.name }),
-                      label: t('Copy {{name}} until the end of the year', { name: category.name }),
-                      done: t('{{name}} budget copied until the end of the year.', { name: category.name }),
-                      source: 'category-menu',
-                      budgetType,
-                    },
-                  ),
-              },
-            },
-          } as never),
-        );
-      }
-    },
-    [budgetAction, budgetType, changes, dispatch, format, goalFill, locale, month, openNotes, showError, showUndoNotification, t],
-  );
-
-  const openBalanceMenu = useCallback(
-    (category: CategoryEntity, balance: number) => {
-      const onCarryover = (flag: boolean) => budgetAction({ month, type: 'carryover', args: { category: category.id, flag } });
-      if (category.is_income && budgetType === 'envelope') {
-        dispatch(
-          pushModal({
-            modal: {
-              name: 'envelope-income-balance-menu',
-              options: {
-                month,
-                categoryId: category.id,
-                onCarryover,
-                onShowActivity: () => navigate(`/categories/${category.id}?month=${month}`),
-              },
-            },
-          }),
-        );
-        return;
-      }
-      if (budgetType === 'tracking') {
-        dispatch(pushModal({ modal: { name: 'tracking-balance-menu', options: { month, categoryId: category.id, onCarryover } } }));
-        return;
-      }
-      const root = 'envelope-balance-menu';
-      dispatch(
-        pushModal({
-          modal: {
-            name: root,
-            options: {
-              month,
-              categoryId: category.id,
-              onCarryover,
-              onTransfer: () =>
-                dispatch(
-                  pushModal({
-                    modal: {
-                      name: 'transfer',
-                      options: {
-                        title: category.name,
-                        categoryId: category.id,
-                        month,
-                        amount: balance || 0,
-                        showToBeBudgeted: true,
-                        onSubmit: (amount: number, to: string) => {
-                          budgetAction({ month, type: 'transfer-category', args: {
-                            amount,
-                            from: category.id,
-                            to,
-                            currencyCode: format.currency.code,
-                          } });
-                          dispatch(collapseModals({ rootModalName: root }));
-                          showUndoNotification({
-                            message: t('Moved {{amount}} from {{from}} to {{to}}.', {
-                              amount: format(amount, 'financial'),
-                              from: category.name,
-                              to: to === 'to-budget' ? t('To budget') : byId(to)?.name,
-                            }),
-                          });
-                        },
-                      },
-                    },
-                  } as never),
-                ),
-              onCover: () => {
-                // The step-by-step cover screen, for just this category.
-                dispatch(collapseModals({ rootModalName: root }));
-                navigate('/budget/cover', { state: { month, ids: [category.id] } });
-              },
-              onFundGoal: (amount: number) => {
-                budgetAction({ month, type: 'transfer-available', args: { amount, category: category.id } });
-                dispatch(collapseModals({ rootModalName: root }));
-                showUndoNotification({
-                  message: t('Moved {{amount}} to {{name}}.', { amount: format(amount, 'financial'), name: category.name }),
-                });
-              },
-            },
-          },
-        }),
-      );
-    },
-    [budgetAction, budgetType, byId, dispatch, format, month, navigate, showUndoNotification, t],
-  );
-
   const openMonthNotes = useCallback(
     () => openNotes(`budget-${month}`, monthUtils.format(month, "MMMM ''yy", locale)),
     [locale, month, openNotes],
@@ -376,12 +228,19 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
 
   // Budgets a category from its goal card: the amount Budgetier's fill would
   // give it under the limit, or all its goal asks for when the person says so.
+  // It's the same save as typing the amount in the sheet, so both are kept
+  // in Recent changes with one Undo.
   const fillGoal = useCallback(
-    (category: CategoryEntity, amount: number) => {
-      budgetAction({ month, type: 'budget-amount', args: { category: category.id, amount } });
-      showUndoNotification({ message: t('{{name}} budget is now {{amount}}, from its goal.', { name: category.name, amount: format(amount, 'financial') }) });
-    },
-    [budgetAction, format, month, showUndoNotification, t],
+    (category: CategoryEntity, amount: number) =>
+      void changes
+        .applyNow([{ month, type: 'budget-amount', args: { category: category.id, amount } }], {
+          label: t('Budget {{name}} from its goal', { name: category.name }),
+          done: t('{{name}} budget is now {{amount}}, from its goal.', { name: category.name, amount: format(amount, 'financial') }),
+          source: 'category-menu',
+          month,
+        })
+        .catch(e => showError(t('Couldn’t budget {{name}} from its goal. Nothing changed.', { name: category.name }), e)),
+    [changes, format, month, showError, t],
   );
 
   return {
@@ -394,8 +253,6 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     budgetAction,
     openGroupMenu,
     openCategoryMenu,
-    openBudgetMenu,
-    openBalanceMenu,
     openMonthNotes,
     openPageMenu,
     openNewGroup,

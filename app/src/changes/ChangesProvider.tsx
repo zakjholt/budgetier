@@ -26,8 +26,9 @@ import { Money } from '../ui/kit';
 
 import { engineCall, RECORDED, type AppBudgetAction } from './actions';
 import { addEntry, findEntry, markUndone, type BillLine, type ChangeSource, type JournalEntry, type TxRow } from './journal';
-import { buildPreview, cellsFor, reverse, type CategoryInfo, type Cell, type Preview, type PreviewRow } from './model';
+import { buildPreview, cellsFor, mergeCells, reverse, type CategoryInfo, type Cell, type Preview, type PreviewRow } from './model';
 import { PreviewSheet, type PreviewSheetProps, type SheetRow } from './PreviewSheet';
+import { serial } from './serial';
 
 export type BudgetActionOptions = {
   /** The sheet's question, like "Refill December from your goals?" */
@@ -74,6 +75,11 @@ type ChangesApi = {
   /** Records a bill step (skip, link, post) already made, from the cells
    *  budgetier/run returned, with a toast that undoes it. */
   recordBill: (cells: Cell[], options: { label: string; done: string; lines: BillLine[] }) => JournalEntry | null;
+  /** Makes one or more budget changes that the person already saw where
+   *  they made them (the category sheet shows what each side ends at), with
+   *  no preview sheet: each is worked out, then all are written together
+   *  and kept in Recent changes as one entry, with Undo. */
+  applyNow: (actions: AppBudgetAction[], options: RecordOptions) => Promise<'applied' | 'nothing' | 'unsupported'>;
   /** Adds an entry to Recent changes, with no toast. */
   recordChange: (entry: Omit<JournalEntry, 'id' | 'at'>) => JournalEntry | null;
   /** Undoes an entry straight away when nothing in it changed since and it
@@ -705,9 +711,36 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
     [budgetId, toast],
   );
 
+  const applyNow = useCallback(
+    async (actions: AppBudgetAction[], options: RecordOptions): Promise<'applied' | 'nothing' | 'unsupported'> => {
+      if (!budgetId) return 'unsupported';
+      const calls = actions.map(engineCall);
+      if (calls.some(c => !c || RECORDED.has(c.name))) return 'unsupported';
+      const applied = await serial(async () => {
+        const steps: Cell[][] = [];
+        for (const call of calls) {
+          const { changes } = (await send('budgetier/preview' as never, call as never)) as { changes: Cell[] };
+          steps.push(changes);
+        }
+        const cells = mergeCells(steps);
+        if (!cells.some(c => !c.identity && c.before !== c.after)) return null;
+        return (await send('budgetier/apply' as never, { cells: engineCells(cells) } as never)) as Cell[];
+      });
+      if (!applied) {
+        toast(t('Nothing would change, so nothing was done.'));
+        return 'nothing';
+      }
+      await queryClient.invalidateQueries();
+      const entry = addEntry(budgetId, { label: options.label, source: options.source, month: options.month, kind: 'budget', cells: applied });
+      toast(options.done, entry, () => undoRef.current(entry));
+      return 'applied';
+    },
+    [budgetId, queryClient, t, toast],
+  );
+
   const api = useMemo(
-    () => ({ runBudgetAction, runChanges: showChanges, recordBudget, recordBill, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
-    [budgetId, describeEntry, openUndo, recordBill, recordBudget, recordChange, runBudgetAction, showChanges, txInfo, undoEntry],
+    () => ({ runBudgetAction, runChanges: showChanges, recordBudget, recordBill, applyNow, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
+    [applyNow, budgetId, describeEntry, openUndo, recordBill, recordBudget, recordChange, runBudgetAction, showChanges, txInfo, undoEntry],
   );
 
   return (
