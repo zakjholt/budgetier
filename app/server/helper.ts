@@ -287,19 +287,21 @@ export function createHelper(config: HelperConfig) {
     }
     const legacy = await readSecret<Saved>('gmail.enc');
     if (!legacy?.email || !login.userId) return;
-    let users: Array<{ id?: unknown; userName?: unknown; owner?: unknown }> | null = null;
+    type ServerUser = { id?: unknown; userName?: unknown; owner?: unknown };
+    let users: ServerUser[] | null = null;
     try {
       const res = await doFetch(`${actualUrl}/admin/users/`, { headers: { 'x-actual-token': token } });
       const body = (await res.json().catch(() => null)) as unknown;
-      if (res.ok && Array.isArray(body)) users = body as typeof users;
+      if (res.ok && Array.isArray(body)) users = body as ServerUser[];
     } catch {
       // Ask again on a later request.
     }
     if (!users) return;
+    const list: ServerUser[] = users;
     const address = legacy.email.toLowerCase();
-    const named = users.find(u => typeof u.userName === 'string' && u.userName.toLowerCase() === address);
-    const owner = users.find(u => u.owner === true);
-    const target = named?.id ?? owner?.id ?? (users.length === 0 && login.userName === '' ? login.userId : null);
+    const named = list.find(u => typeof u.userName === 'string' && u.userName.toLowerCase() === address);
+    const owner = list.find(u => u.owner === true);
+    const target = named?.id ?? owner?.id ?? (list.length === 0 && login.userName === '' ? login.userId : null);
     if (target !== login.userId) return;
     const box = mailboxFor(login.userId);
     if (!(await connection(box))) {
