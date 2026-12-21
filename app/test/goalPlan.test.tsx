@@ -73,6 +73,13 @@ test('the goals screen lines goals up against the monthly limit', async () => {
   await waitFor(() => expect(screen.getAllByTestId('goal-plan-row').map(r => r.dataset.state)).toEqual(['in', 'partial', 'out']), T);
   expect(screen.getAllByTestId('goal-plan-row')[1].textContent).toMatch(/200.*of.*500/);
   expect(screen.getAllByTestId('goal-plan-line')).toHaveLength(1);
+  // The line carries the limit on its tag, and how many goals fall short and by how much.
+  const tag = screen.getByTestId('goal-plan-line').textContent ?? '';
+  expect(tag).toMatch(/Limit .*1,?200/);
+  expect(screen.getByTestId('goal-plan-short').textContent).toMatch(/2 short · .*700/);
+  // A goal the month leaves out gets an outlined number.
+  expect(screen.getAllByTestId('goal-plan-row')[2].querySelector('.s-plan-num-short')).not.toBeNull();
+  expect(screen.getAllByTestId('goal-plan-row')[1].querySelector('.s-plan-num-short')).toBeNull();
 
   // Each numbered goal shows its own number; the top goal has none.
   const numbers = () => screen.getAllByTestId('goal-plan-num').map(n => n.textContent);

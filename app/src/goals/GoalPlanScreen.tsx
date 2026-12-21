@@ -247,7 +247,7 @@ export function GoalPlanScreen() {
           <div data-testid="goal-plan-list">
             {segments.map(seg => (
               <Fragment key={seg.key}>
-                {seg.lineBefore && limit != null && <LimitLine limit={limit} />}
+                {seg.lineBefore && limit != null && <LimitLine limit={limit} short={line.short} over={money(line.over)} />}
                 {seg.title && <div className="s-plan-prio">{seg.title}</div>}
                 <GoalList segment={seg} money={money} known={limit != null} onOpen={open} onEditAmount={editAmount} onMove={move} />
               </Fragment>
@@ -408,11 +408,11 @@ function Grip({ name }: { name: string }) {
 }
 
 /** The goal's priority number, as it is written in the notes. */
-function Num({ priority }: { priority: number }) {
+function Num({ priority, short }: { priority: number; short?: boolean }) {
   const { t } = useTranslation();
   if (priority <= 0) return null;
   return (
-    <span className="s-plan-num" aria-label={t('Priority {{n}}', { n: priority })} data-testid="goal-plan-num">
+    <span className={cx('s-plan-num', short && 's-plan-num-short')} aria-label={t('Priority {{n}}', { n: priority })} data-testid="goal-plan-num">
       {priority}
     </span>
   );
@@ -450,7 +450,7 @@ function PlanRow({ row, money, onEditAmount }: { row: WaterRow; money: (n: numbe
       data-state={row.state}
     >
       <Grip name={row.name} />
-      <Num priority={row.priority} />
+      <Num priority={row.priority} short={row.state === 'out'} />
       <span className="s-plan-row-text">
         <span>{row.name}</span>
         {row.detail && <span className="t-dim">{row.detail}</span>}
@@ -499,13 +499,26 @@ function LeftoverRow({
   );
 }
 
-function LimitLine({ limit }: { limit: number }) {
+/**
+ * Where a normal month runs out: one strong line with the limit on a tag at
+ * the start, and how many goals fall short, and by how much, at the end.
+ */
+function LimitLine({ limit, short, over }: { limit: number; short: number; over: string }) {
   const { t } = useTranslation();
   const format = useFormat();
   return (
-    <div className="s-plan-line" data-testid="goal-plan-line">
-      <span className="s-mono">{t('LIMIT {{amount}}', { amount: format(limit, 'financial-no-decimals') })}</span>
-      <span>{t("Goals below don't fit a normal month")}</span>
+    <div className="s-waterline" data-testid="goal-plan-line">
+      <span className="s-waterline-tag s-waterline-limit">{t('Limit {{amount}}', { amount: format(limit, 'financial-no-decimals') })}</span>
+      {short > 0 && (
+        <span className="s-waterline-tag s-waterline-short" data-testid="goal-plan-short">
+          <span aria-hidden="true">{t('{{count}} short · {{amount}}', { count: short, amount: over })}</span>
+          <span className="s-sr-only">
+            {short === 1
+              ? t('1 goal below is {{amount}} short in a normal month', { amount: over })
+              : t('{{count}} goals are {{amount}} short in a normal month', { count: short, amount: over })}
+          </span>
+        </span>
+      )}
     </div>
   );
 }
