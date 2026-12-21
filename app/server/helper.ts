@@ -1,15 +1,17 @@
 // Budgetier's self-hosted helper. It serves the web app (with the two headers
 // Actual's engine needs), and keeps Gmail connected for it:
 //
-// - Gmail is connected once, through Google's web sign-in. The long-lived
-//   Google sign-in it gets back is kept in DATA_DIR, encrypted with
-//   BUDGETIER_SECRET, and is only ever sent to Google.
-// - On a timer it reads receipt emails from Gmail and keeps them (encrypted)
-//   so the app can match them as soon as it opens.
+// - Each login on the Actual server connects its own Gmail, through Google's
+//   web sign-in. The long-lived Google sign-in it gets back is kept in
+//   DATA_DIR/users/<login>/, encrypted with BUDGETIER_SECRET, and is only
+//   ever sent to Google. One login never sees or uses another's.
+// - On a timer it reads receipt emails from each connected Gmail and keeps
+//   them (encrypted, with that login's sign-in) so the app can match them as
+//   soon as it opens.
 // - The app reads Gmail through /api/gmail/v1, which answers from what was
-//   kept or asks Google. Only someone signed in to the Actual server named
-//   in ACTUAL_SERVER_URL can use it: every request carries their Actual
-//   token, and the helper asks that server whether it's valid.
+//   kept for the signed-in login or asks Google. Only someone signed in to the
+//   Actual server named in ACTUAL_SERVER_URL can use it: every request
+//   carries their Actual token, and the helper asks that server whose it is.
 // - It keeps the assistant's OpenRouter key (encrypted, like Gmail's sign-in)
 //   and passes the app's requests on to OpenRouter, so the browser never
 //   holds the key. Only BUDGETIER_SECRET and ACTUAL_SERVER_URL are needed.
@@ -17,9 +19,9 @@
 //   home's value estimate when the app sends an address.
 //
 // Written as plain TypeScript that Node runs directly (no build step).
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
@@ -43,7 +45,8 @@ export type HelperConfig = {
   log?: (line: string) => void;
 };
 
-type Saved = { refreshToken: string; email: string; connectedAt: number };
+/** One login's Gmail sign-in. userId is missing only in a connection made before each login had its own. */
+type Saved = { refreshToken: string; email: string; connectedAt: number; userId?: string };
 type GmailMessage = { id: string; internalDate?: string; [key: string]: unknown };
 type Kept = Record<string, GmailMessage>;
 type Status = { lastCheck: number | null; lastError: string | null; checking: boolean };
@@ -145,7 +148,7 @@ export function createHelper(config: HelperConfig) {
 
   async function writeSecret(name: string, value: unknown) {
     if (!key) throw new Error('BUDGETIER_SECRET is not set.');
-    await mkdir(config.dataDir, { recursive: true });
+    await mkdir(path.dirname(file(name)), { recursive: true });
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);
     const body = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
@@ -154,22 +157,174 @@ export function createHelper(config: HelperConfig) {
     await rename(tmp, file(name));
   }
 
-  // ---- Google sign-in ----
+  // ---- Who may use it: people signed in to the Actual server ----
 
-  let saved: Saved | null | undefined;
-  async function connection() {
-    if (saved === undefined) saved = await readSecret<Saved>('gmail.enc');
-    return saved;
+  // Each Actual login has its own Gmail connection. The Actual server says
+  // who a token belongs to; Gmail routes need that login's id.
+  type Login = { userId: string | null; userName: string | null };
+  const validTokens = new Map<string, { login: Login; until: number }>();
+
+  async function signedIn(req: IncomingMessage): Promise<Login | null> {
+    const token = req.headers['x-actual-token'];
+    if (typeof token !== 'string' || !token) return null;
+    const known = validTokens.get(token);
+    if (known && known.until > Date.now()) return known.login;
+    try {
+      const res = await doFetch(`${actualUrl}/account/validate`, { headers: { 'x-actual-token': token } });
+      const body = (await res.json().catch(() => ({}))) as {
+        status?: string;
+        data?: { validated?: boolean; userId?: unknown; userName?: unknown };
+      };
+      if (res.ok && body.status === 'ok' && body.data?.validated) {
+        const login: Login = {
+          userId: typeof body.data.userId === 'string' && body.data.userId ? body.data.userId : null,
+          userName: typeof body.data.userName === 'string' ? body.data.userName : null,
+        };
+        if (validTokens.size > 200) validTokens.clear();
+        validTokens.set(token, { login, until: Date.now() + 5 * 60 * 1000 });
+        return login;
+      }
+    } catch (e) {
+      log(`couldn't reach the Actual server at ${actualUrl}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return null;
   }
 
-  let access: { token: string; until: number } | null = null;
+  // ---- One Gmail connection per login ----
+
+  type Mailbox = {
+    /** The folder name: a hash of the login's id, so ids never become paths. */
+    id: string;
+    userId: string;
+    saved: Saved | null | undefined;
+    access: { token: string; until: number } | null;
+    kept: Kept | null;
+    status: Status;
+    /** Ids that receipt searches returned: the only emails that can be fetched besides the kept ones. */
+    receiptIds: Set<string>;
+    saveTimer: ReturnType<typeof setTimeout> | null;
+  };
+
+  const mailboxes = new Map<string, Mailbox>();
+
+  function mailboxId(userId: string) {
+    return createHash('sha256').update(`budgetier-login:${userId}`).digest('hex').slice(0, 32);
+  }
+
+  function mailboxFor(userId: string) {
+    const id = mailboxId(userId);
+    let box = mailboxes.get(id);
+    if (!box) {
+      box = {
+        id,
+        userId,
+        saved: undefined,
+        access: null,
+        kept: null,
+        status: { lastCheck: null, lastError: null, checking: false },
+        receiptIds: new Set(),
+        saveTimer: null,
+      };
+      mailboxes.set(id, box);
+    }
+    return box;
+  }
+
+  const gmailFile = (box: Mailbox) => path.join('users', box.id, 'gmail.enc');
+  const messagesFile = (box: Mailbox) => path.join('users', box.id, 'messages.enc');
+
+  async function connection(box: Mailbox) {
+    if (box.saved === undefined) box.saved = await readSecret<Saved>(gmailFile(box));
+    return box.saved;
+  }
+
+  /** Every login with Gmail connected, for the background check. */
+  async function connectedMailboxes() {
+    const found: Mailbox[] = [];
+    let names: string[] = [];
+    try {
+      names = await readdir(file('users'));
+    } catch {
+      return found;
+    }
+    for (const name of names) {
+      if (!/^[0-9a-f]{32}$/.test(name)) continue;
+      let box = mailboxes.get(name);
+      if (!box) {
+        const saved = await readSecret<Saved>(path.join('users', name, 'gmail.enc'));
+        if (!saved?.userId) continue;
+        box = mailboxFor(saved.userId);
+        box.saved = saved;
+      }
+      if (await connection(box)) found.push(box);
+    }
+    return found;
+  }
+
+  // ---- A connection made before each login had its own ----
+
+  // Older versions kept one Gmail connection for the whole server, in
+  // gmail.enc and messages.enc. It goes to the login it most likely belongs
+  // to: the one whose user name is that Gmail address, or else the server's
+  // owner, or else (a server with only its password) the password's login.
+  // Nobody else ever sees it.
+  let legacyDone = false;
+  let claiming: Promise<void> | null = null;
+
+  async function claimLegacy(login: Login, token: string) {
+    if (legacyDone || !login.userId) return;
+    claiming ??= tryClaimLegacy(login, token).finally(() => {
+      claiming = null;
+    });
+    await claiming;
+  }
+
+  async function tryClaimLegacy(login: Login, token: string) {
+    const exists = await stat(file('gmail.enc')).catch(() => null);
+    if (!exists) {
+      legacyDone = true;
+      return;
+    }
+    const legacy = await readSecret<Saved>('gmail.enc');
+    if (!legacy?.email || !login.userId) return;
+    let users: Array<{ id?: unknown; userName?: unknown; owner?: unknown }> | null = null;
+    try {
+      const res = await doFetch(`${actualUrl}/admin/users/`, { headers: { 'x-actual-token': token } });
+      const body = (await res.json().catch(() => null)) as unknown;
+      if (res.ok && Array.isArray(body)) users = body as typeof users;
+    } catch {
+      // Ask again on a later request.
+    }
+    if (!users) return;
+    const address = legacy.email.toLowerCase();
+    const named = users.find(u => typeof u.userName === 'string' && u.userName.toLowerCase() === address);
+    const owner = users.find(u => u.owner === true);
+    const target = named?.id ?? owner?.id ?? (users.length === 0 && login.userName === '' ? login.userId : null);
+    if (target !== login.userId) return;
+    const box = mailboxFor(login.userId);
+    if (!(await connection(box))) {
+      box.saved = { ...legacy, userId: login.userId };
+      await writeSecret(gmailFile(box), box.saved);
+      const messages = await readSecret<Kept>('messages.enc');
+      if (messages) {
+        box.kept = messages;
+        await writeSecret(messagesFile(box), messages);
+      }
+      log('the Gmail connection made before logins had their own now belongs to the login that made it');
+    }
+    await rm(file('gmail.enc'), { force: true });
+    await rm(file('messages.enc'), { force: true });
+    legacyDone = true;
+  }
+
+  // ---- Google sign-in ----
 
   class NotConnected extends Error {}
 
-  async function accessToken() {
-    const current = await connection();
-    if (!current) throw new NotConnected('Gmail isn\'t connected on your server yet.');
-    if (access && access.until > Date.now()) return access.token;
+  async function accessToken(box: Mailbox) {
+    const current = await connection(box);
+    if (!current) throw new NotConnected('Gmail isn\'t connected for your login yet.');
+    if (box.access && box.access.until > Date.now()) return box.access.token;
     const res = await doFetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -184,39 +339,46 @@ export function createHelper(config: HelperConfig) {
     if (!res.ok || !body.access_token) {
       if (body.error === 'invalid_grant') {
         // Google took the sign-in back (it was removed, or the password changed).
-        await forget();
-        status.lastError = 'Google ended the Gmail connection. Connect Gmail again.';
-        throw new NotConnected(status.lastError);
+        await forget(box);
+        box.status.lastError = 'Google ended the Gmail connection. Connect Gmail again.';
+        throw new NotConnected(box.status.lastError);
       }
       throw new Error(`Google sign-in answered ${res.status}${body.error_description ? `: ${body.error_description}` : ''}`);
     }
-    access = { token: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 60) * 1000 };
-    return access.token;
+    box.access = { token: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 60) * 1000 };
+    return box.access.token;
   }
 
-  async function forget() {
-    saved = null;
-    access = null;
-    kept = {};
-    await rm(file('gmail.enc'), { force: true });
-    await rm(file('messages.enc'), { force: true });
+  async function forget(box: Mailbox) {
+    if (box.saveTimer) clearTimeout(box.saveTimer);
+    box.saveTimer = null;
+    box.saved = null;
+    box.access = null;
+    box.kept = {};
+    box.receiptIds.clear();
+    await rm(file(gmailFile(box)), { force: true });
+    await rm(file(messagesFile(box)), { force: true });
   }
 
-  // Sign-ins started by someone signed in to the Actual server, waiting for Google.
-  const pending = new Map<string, number>();
+  // Sign-ins started by a login on the Actual server, waiting for Google.
+  // The callback comes from Google with no Actual token, so the state says
+  // whose sign-in it is.
+  const pending = new Map<string, { until: number; userId: string }>();
 
-  function connectUrl() {
+  function connectUrl(userId: string) {
     const state = randomBytes(24).toString('base64url');
     const now = Date.now();
-    for (const [s, until] of pending) if (until < now) pending.delete(s);
-    pending.set(state, now + 10 * 60 * 1000);
+    for (const [s, entry] of pending) if (entry.until < now) pending.delete(s);
+    pending.set(state, { until: now + 10 * 60 * 1000, userId });
     const params = new URLSearchParams({
       client_id: config.googleClientId,
       redirect_uri: redirectUri,
       response_type: 'code',
       scope: SCOPE,
       access_type: 'offline',
-      prompt: 'consent',
+      // Always show the account list, so someone sharing a browser picks
+      // their own Google account rather than the one already signed in.
+      prompt: 'consent select_account',
       include_granted_scopes: 'false',
       state,
     });
@@ -225,9 +387,9 @@ export function createHelper(config: HelperConfig) {
 
   async function finishConnect(query: URLSearchParams) {
     const state = query.get('state') ?? '';
-    const until = pending.get(state);
+    const entry = pending.get(state);
     pending.delete(state);
-    if (!until || until < Date.now()) return 'expired';
+    if (!entry || entry.until < Date.now()) return 'expired';
     if (query.get('error')) return query.get('error') === 'access_denied' ? 'denied' : 'google';
     const code = query.get('code');
     if (!code) return 'google';
@@ -258,77 +420,69 @@ export function createHelper(config: HelperConfig) {
     const profile = await doFetch(`${GMAIL}/profile`, { headers: { Authorization: `Bearer ${body.access_token}` } });
     const me = (await profile.json().catch(() => ({}))) as { emailAddress?: string };
     if (!profile.ok || !me.emailAddress) return 'google';
-    // A different account replaces the old one, and what was kept from it.
-    const before = await connection();
-    if (before && before.email !== me.emailAddress) kept = {};
-    saved = { refreshToken: body.refresh_token, email: me.emailAddress, connectedAt: Date.now() };
-    access = { token: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 60) * 1000 };
-    await writeSecret('gmail.enc', saved);
-    status.lastError = null;
-    log(`Gmail connected for ${me.emailAddress}`);
-    if (config.checkMinutes > 0) setTimeout(() => void backgroundCheck(), 2000);
+    const box = mailboxFor(entry.userId);
+    // A different account replaces this login's old one, and what was kept from it.
+    const before = await connection(box);
+    if (before && before.email !== me.emailAddress) {
+      box.kept = {};
+      box.receiptIds.clear();
+      await rm(file(messagesFile(box)), { force: true });
+    }
+    box.saved = { refreshToken: body.refresh_token, email: me.emailAddress, connectedAt: Date.now(), userId: entry.userId };
+    box.access = { token: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 60) * 1000 };
+    await writeSecret(gmailFile(box), box.saved);
+    box.status.lastError = null;
+    log('Gmail connected for one login');
+    if (config.checkMinutes > 0) setTimeout(() => void backgroundCheck(box), 2000);
     return 'connected';
   }
 
-  async function disconnect() {
-    const current = await connection();
+  async function disconnect(box: Mailbox) {
+    const current = await connection(box);
     if (current) {
-      await doFetch('https://oauth2.googleapis.com/revoke', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token: current.refreshToken }),
-      }).catch(() => undefined);
-    }
-    await forget();
-    status.lastError = null;
-    status.lastCheck = null;
-    log('Gmail disconnected');
-  }
-
-  // ---- Who may use it: people signed in to the Actual server ----
-
-  const validTokens = new Map<string, number>();
-
-  async function signedIn(req: IncomingMessage) {
-    const token = req.headers['x-actual-token'];
-    if (typeof token !== 'string' || !token) return false;
-    const until = validTokens.get(token);
-    if (until && until > Date.now()) return true;
-    try {
-      const res = await doFetch(`${actualUrl}/account/validate`, { headers: { 'x-actual-token': token } });
-      const body = (await res.json().catch(() => ({}))) as { status?: string; data?: { validated?: boolean } };
-      if (res.ok && body.status === 'ok' && body.data?.validated) {
-        if (validTokens.size > 200) validTokens.clear();
-        validTokens.set(token, Date.now() + 5 * 60 * 1000);
-        return true;
+      // Google ends a revoked sign-in for every login that connected the
+      // same Gmail account, so it is only revoked when no other login uses it.
+      const others = (await connectedMailboxes()).filter(other => other.id !== box.id);
+      const shared = others.some(other => other.saved?.email.toLowerCase() === current.email.toLowerCase());
+      if (!shared) {
+        await doFetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: current.refreshToken }),
+        }).catch(() => undefined);
       }
-    } catch (e) {
-      log(`couldn't reach the Actual server at ${actualUrl}: ${e instanceof Error ? e.message : String(e)}`);
     }
-    return false;
+    await forget(box);
+    box.status.lastError = null;
+    box.status.lastCheck = null;
+    log('Gmail disconnected for one login');
   }
 
-  // ---- Emails kept for the app ----
+  // ---- Emails kept for the app, per login ----
 
-  let kept: Kept | null = null;
-  async function keptMessages() {
-    kept ??= (await readSecret<Kept>('messages.enc')) ?? {};
-    return kept;
+  async function keptMessages(box: Mailbox) {
+    box.kept ??= (await readSecret<Kept>(messagesFile(box))) ?? {};
+    return box.kept;
   }
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  function saveKeptSoon() {
-    if (saveTimer) return;
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      if (kept && saved) void writeSecret('messages.enc', kept).catch(e => log(`couldn't save emails: ${String(e)}`));
+
+  function saveKeptSoon(box: Mailbox) {
+    if (box.saveTimer) return;
+    box.saveTimer = setTimeout(() => {
+      box.saveTimer = null;
+      if (box.kept && box.saved) void writeSecret(messagesFile(box), box.kept).catch(e => log(`couldn't save emails: ${String(e)}`));
     }, 500);
   }
-  async function flush() {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
+
+  async function flushBox(box: Mailbox) {
+    if (box.saveTimer) {
+      clearTimeout(box.saveTimer);
+      box.saveTimer = null;
     }
-    if (kept && saved) await writeSecret('messages.enc', kept);
+    if (box.kept && box.saved) await writeSecret(messagesFile(box), box.kept);
+  }
+
+  async function flush() {
+    for (const box of mailboxes.values()) await flushBox(box);
   }
 
   function prune(messages: Kept) {
@@ -338,13 +492,13 @@ export function createHelper(config: HelperConfig) {
     }
   }
 
-  /** Asks Gmail, waiting out its per-minute limit a few times. */
-  async function gmail(pathAndQuery: string) {
+  /** Asks Gmail for one login, waiting out its per-minute limit a few times. */
+  async function gmail(box: Mailbox, pathAndQuery: string) {
     let waits = 0;
     for (;;) {
-      const token = await accessToken();
+      const token = await accessToken(box);
       const res = await doFetch(`${GMAIL}${pathAndQuery}`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.status === 401) access = null;
+      if (res.status === 401) box.access = null;
       if ((res.status === 429 || res.status === 403) && waits < timing.limitWaits) {
         const body = await res.clone().json().catch(() => null);
         if (res.status === 429 || /rateLimitExceeded|RATE_LIMIT_EXCEEDED/.test(JSON.stringify(body))) {
@@ -357,30 +511,32 @@ export function createHelper(config: HelperConfig) {
     }
   }
 
-  // Ids that receipt searches returned: the only emails that can be
-  // fetched besides the ones already kept.
-  const receiptIds = new Set<string>();
-  function rememberReceipts(ids: string[]) {
+  function rememberReceipts(box: Mailbox, ids: string[]) {
     for (const id of ids) {
-      receiptIds.delete(id);
-      receiptIds.add(id);
+      box.receiptIds.delete(id);
+      box.receiptIds.add(id);
     }
-    while (receiptIds.size > 5000) receiptIds.delete(receiptIds.values().next().value as string);
+    while (box.receiptIds.size > 5000) box.receiptIds.delete(box.receiptIds.values().next().value as string);
   }
 
-  const status: Status = { lastCheck: null, lastError: null, checking: false };
+  /** Reads new receipt emails for one login, or for every connected login. */
+  async function backgroundCheck(only?: Mailbox) {
+    const boxes = only ? [only] : await connectedMailboxes();
+    for (const box of boxes) await checkMailbox(box);
+  }
 
-  async function backgroundCheck() {
-    if (status.checking || !(await connection())) return;
+  async function checkMailbox(box: Mailbox) {
+    const { status } = box;
+    if (status.checking || !(await connection(box))) return;
     status.checking = true;
     try {
-      const messages = await keptMessages();
+      const messages = await keptMessages(box);
       const ids: string[] = [];
       let page: string | undefined;
       do {
         const params = new URLSearchParams({ q: receiptQuery(null), maxResults: '100' });
         if (page) params.set('pageToken', page);
-        const res = await gmail(`/messages?${params}`);
+        const res = await gmail(box, `/messages?${params}`);
         const body = (await res.json().catch(() => ({}))) as {
           messages?: Array<{ id: string }>;
           nextPageToken?: string;
@@ -388,34 +544,39 @@ export function createHelper(config: HelperConfig) {
         };
         if (!res.ok) throw new Error(`Gmail answered ${res.status}${body.error?.message ? `: ${body.error.message}` : ''}`);
         ids.push(...(body.messages ?? []).map(m => m.id));
-        rememberReceipts((body.messages ?? []).map(m => m.id));
+        rememberReceipts(box, (body.messages ?? []).map(m => m.id));
         page = body.nextPageToken;
       } while (page && ids.length < 300);
       let added = 0;
       for (const id of ids) {
         if (messages[id]) continue;
-        const res = await gmail(`/messages/${encodeURIComponent(id)}?format=full`);
+        const res = await gmail(box, `/messages/${encodeURIComponent(id)}?format=full`);
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
           throw new Error(`Gmail answered ${res.status}${body.error?.message ? `: ${body.error.message}` : ''}`);
         }
         messages[id] = (await res.json()) as GmailMessage;
         added++;
-        if (added % 20 === 0) saveKeptSoon();
+        if (added % 20 === 0) saveKeptSoon(box);
         await sleep(timing.pace);
       }
       prune(messages);
-      await flush();
+      await flushBox(box);
       status.lastError = null;
-      if (added) log(`kept ${added} new emails (${Object.keys(messages).length} in all)`);
+      if (added) log(`kept ${added} new emails for one login (${Object.keys(messages).length} in all)`);
     } catch (e) {
       status.lastError = e instanceof Error ? e.message : String(e);
-      if (!(e instanceof NotConnected)) log(`background check stopped: ${status.lastError}`);
-      await flush().catch(() => undefined);
+      if (!(e instanceof NotConnected)) log(`background check stopped for one login: ${status.lastError}`);
+      await flushBox(box).catch(() => undefined);
     } finally {
       status.lastCheck = Date.now();
       status.checking = false;
     }
+  }
+
+  /** For tests and the log: how one login's last check went. */
+  function statusOf(userId: string) {
+    return mailboxFor(userId).status;
   }
 
   // ---- HTTP ----
@@ -435,10 +596,10 @@ export function createHelper(config: HelperConfig) {
     res.end(body);
   }
 
-  async function gmailApi(req: IncomingMessage, res: ServerResponse, url: URL) {
+  async function gmailApi(box: Mailbox, res: ServerResponse, url: URL) {
     const rest = url.pathname.slice('/api/gmail/v1'.length);
-    const current = await connection();
-    if (!current) return googleError(res, 409, 'HELPER_NOT_CONNECTED', 'Gmail isn\'t connected on your server yet.');
+    const current = await connection(box);
+    if (!current) return googleError(res, 409, 'HELPER_NOT_CONNECTED', 'Gmail isn\'t connected for your login yet.');
     try {
       if (rest === '/profile') return json(res, 200, { emailAddress: current.email });
       if (rest === '/messages') {
@@ -451,11 +612,11 @@ export function createHelper(config: HelperConfig) {
         if (Number.isInteger(max) && max > 0) params.set('maxResults', String(Math.min(max, 500)));
         const page = url.searchParams.get('pageToken');
         if (page) params.set('pageToken', page);
-        const upstream = await gmail(`/messages?${params}`);
+        const upstream = await gmail(box, `/messages?${params}`);
         const body = await upstream.text();
         if (upstream.ok) {
           try {
-            rememberReceipts(((JSON.parse(body) as { messages?: Array<{ id: string }> }).messages ?? []).map(m => m.id));
+            rememberReceipts(box, ((JSON.parse(body) as { messages?: Array<{ id: string }> }).messages ?? []).map(m => m.id));
           } catch {
             // Not JSON: nothing to remember.
           }
@@ -466,16 +627,16 @@ export function createHelper(config: HelperConfig) {
       }
       const one = /^\/messages\/([A-Za-z0-9_-]+)$/.exec(rest);
       if (one) {
-        const messages = await keptMessages();
+        const messages = await keptMessages(box);
         const found = messages[one[1]];
         if (found) return json(res, 200, found);
-        // Only emails a receipt search turned up can be opened.
-        if (!receiptIds.has(one[1])) return googleError(res, 404, 'NOT_FOUND', 'Not found');
-        const upstream = await gmail(`/messages/${one[1]}?format=full`);
+        // Only emails this login's receipt search turned up can be opened.
+        if (!box.receiptIds.has(one[1])) return googleError(res, 404, 'NOT_FOUND', 'Not found');
+        const upstream = await gmail(box, `/messages/${one[1]}?format=full`);
         if (upstream.ok) {
           const msg = (await upstream.json()) as GmailMessage;
           messages[msg.id] = msg;
-          saveKeptSoon();
+          saveKeptSoon(box);
           return json(res, 200, msg);
         }
         return forward(res, upstream);
@@ -628,21 +789,32 @@ export function createHelper(config: HelperConfig) {
       return res.end();
     }
 
-    if (!(await signedIn(req))) {
+    const login = await signedIn(req);
+    if (!login) {
       return googleError(res, 401, 'BUDGETIER_SIGN_IN', 'Sign in to your Actual server to use Gmail here.');
     }
 
     if (route.startsWith('/api/assistant/')) return assistantApi(req, res, route);
     if (route.startsWith('/api/homevalues/')) return homeValuesApi(req, res, route);
 
+    // Gmail belongs to one login. A sign-in the Actual server can't say
+    // whose it is (an API key) can't use it.
+    if (!login.userId) {
+      return googleError(res, 401, 'BUDGETIER_SIGN_IN', 'Sign in with your own login on your Actual server to use Gmail here.');
+    }
+    await claimLegacy(login, req.headers['x-actual-token'] as string).catch(e =>
+      log(`couldn't move the older Gmail connection: ${e instanceof Error ? e.message : String(e)}`),
+    );
+    const box = mailboxFor(login.userId);
+
     if (route === '/api/gmail/status' && req.method === 'GET') {
-      const current = await connection();
+      const current = await connection(box);
       return json(res, 200, {
         connected: !!current,
         email: current?.email ?? null,
-        lastCheck: status.lastCheck,
-        lastError: status.lastError,
-        kept: current ? Object.keys(await keptMessages()).length : 0,
+        lastCheck: box.status.lastCheck,
+        lastError: box.status.lastError,
+        kept: current ? Object.keys(await keptMessages(box)).length : 0,
         everyMinutes: config.checkMinutes,
       });
     }
@@ -651,17 +823,17 @@ export function createHelper(config: HelperConfig) {
       if (missing.length) {
         return googleError(res, 503, 'HELPER_NOT_SET_UP', `The server is missing ${missing.join(', ')}.`);
       }
-      return json(res, 200, { url: connectUrl() });
+      return json(res, 200, { url: connectUrl(login.userId) });
     }
     if (route === '/api/gmail/disconnect' && req.method === 'POST') {
-      await disconnect();
+      await disconnect(box);
       return json(res, 200, { connected: false });
     }
     if (route === '/api/gmail/check' && req.method === 'POST') {
-      await backgroundCheck();
-      return json(res, 200, { lastCheck: status.lastCheck, lastError: status.lastError });
+      await backgroundCheck(box);
+      return json(res, 200, { lastCheck: box.status.lastCheck, lastError: box.status.lastError });
     }
-    if (route.startsWith('/api/gmail/v1/') && req.method === 'GET') return gmailApi(req, res, url);
+    if (route.startsWith('/api/gmail/v1/') && req.method === 'GET') return gmailApi(box, res, url);
     return googleError(res, 404, 'NOT_FOUND', 'Not found');
   }
 
@@ -770,5 +942,5 @@ export function createHelper(config: HelperConfig) {
     timer = null;
   }
 
-  return { handle, start, stop, backgroundCheck, flush, status };
+  return { handle, start, stop, backgroundCheck: () => backgroundCheck(), flush, statusOf };
 }

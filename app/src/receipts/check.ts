@@ -9,7 +9,7 @@ import { filterOpenReceipts, matchReceipts } from './match';
 import type { MatchTx } from './match';
 import { parseReceiptEmail } from './parse';
 import type { Receipt } from './parse';
-import { loadLinks, loadState, PARSER_VERSION, saveLink, saveState } from './store';
+import { loadLinks, loadState, otherLoginsEmails, PARSER_VERSION, saveLink, saveState } from './store';
 
 export type CheckResult = { read: number; found: number; linked: number };
 
@@ -44,6 +44,13 @@ export async function connectGmail() {
   }
   const gmail = new Gmail(true);
   const { emailAddress } = await gmail.profile();
+  // Each login on the Actual server has its own Gmail. On a shared phone,
+  // Google may hand back the account someone else already connected.
+  if (otherLoginsEmails().includes(emailAddress.toLowerCase())) {
+    throw new Error(
+      `${emailAddress} is the Gmail another login uses on this phone. Choose your own Google account; if it isn't listed, add it in Android's settings first.`,
+    );
+  }
   saveState({ ...loadState(), connected: true, email: emailAddress });
   return checkReceipts({ interactive: true });
 }
@@ -97,13 +104,21 @@ function describeFailure(e: unknown) {
 async function run(interactive: boolean): Promise<CheckResult> {
   let state = loadState();
   if (!state.connected) return { read: 0, found: 0, linked: 0 };
-  const gmail = new Gmail(interactive);
+  const gmail = new Gmail(interactive, usingHelper() ? null : state.email);
   const startedAt = Date.now();
   // Look back two days past the last check, in case an email came in late.
   const after = state.lastChecked ? Math.floor(state.lastChecked / 1000) - 2 * 86400 : null;
 
   let ids: string[];
   try {
+    // On the phone, read only the Gmail this login connected. (Through the
+    // helper, the server already keeps each login to its own.)
+    if (!usingHelper() && state.email) {
+      const { emailAddress } = await gmail.profile();
+      if (emailAddress.toLowerCase() !== state.email.toLowerCase()) {
+        throw new NeedsSignIn(`Google gave ${emailAddress}, not ${state.email}. Connect Gmail again with your own account.`);
+      }
+    }
     ids = await gmail.search(receiptQuery(after));
   } catch (e) {
     saveState({ ...loadState(), lastError: describeFailure(e) });

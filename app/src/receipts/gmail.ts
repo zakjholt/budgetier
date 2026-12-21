@@ -12,20 +12,21 @@ import { htmlToText } from './parse';
 import type { ReceiptEmail } from './parse';
 
 type GmailAuthPlugin = {
-  authorize(options: { interactive: boolean }): Promise<{ accessToken: string }>;
+  authorize(options: { interactive: boolean; account?: string }): Promise<{ accessToken: string }>;
   clearToken(options: { token: string }): Promise<void>;
 };
 
 const GmailAuth = registerPlugin<GmailAuthPlugin>('GmailAuth');
 
 export type TokenProvider = {
-  get(interactive: boolean): Promise<string>;
+  /** account: the Gmail address this login connected, when it has one. */
+  get(interactive: boolean, account?: string | null): Promise<string>;
   clear(token: string): Promise<void>;
 };
 
 const nativeProvider: TokenProvider = {
-  async get(interactive) {
-    return (await GmailAuth.authorize({ interactive })).accessToken;
+  async get(interactive, account) {
+    return (await GmailAuth.authorize({ interactive, ...(account ? { account } : {}) })).accessToken;
   },
   async clear(token) {
     await GmailAuth.clearToken({ token });
@@ -259,12 +260,19 @@ export class Gmail {
   /** Called while waiting out Gmail's per-minute limit. */
   onWait: ((seconds: number) => void) | null = null;
 
-  constructor(private interactive: boolean) {}
+  /**
+   * account: the Gmail address the signed-in login connected. The phone is
+   * asked for that account only, so another login's Gmail is never used.
+   */
+  constructor(
+    private interactive: boolean,
+    private account: string | null = null,
+  ) {}
 
   private async authorized(): Promise<string> {
     if (!this.token) {
       try {
-        this.token = await provider().get(this.interactive);
+        this.token = await provider().get(this.interactive, this.account);
         gmailLog(`signed in (${this.interactive ? 'with' : 'without'} asking)`);
       } catch (e) {
         const code = (e as { code?: string } | null)?.code;

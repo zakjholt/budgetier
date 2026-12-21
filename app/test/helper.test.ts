@@ -3,7 +3,8 @@
 // one-time connect, the encrypted files it keeps, its background check, and
 // that only people signed in to the Actual server can use it. Google and the
 // Actual server are stand-ins here.
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createCipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,20 @@ import { receiptQuery } from '../src/receipts/query.ts';
 const receipts = encodeURIComponent(receiptQuery(null));
 
 const GOOD = 'good-actual-token';
+const PARTNER = 'partner-actual-token';
+const API_KEY = 'actual_api-key-token';
+const PASSWORD = 'password-login-token';
 const REFRESH = 'refresh-token-from-google';
+const REFRESH_SAM = 'refresh-token-for-sam';
+
+/** The Actual server's logins, by token. */
+const LOGINS: Record<string, { userId?: string; userName?: string }> = {
+  [GOOD]: { userId: 'user-zak', userName: 'zak@example.com' },
+  [PARTNER]: { userId: 'user-sam', userName: 'sam@example.com' },
+  [API_KEY]: {},
+  // A server with only its password has one login, with no user name.
+  [PASSWORD]: { userId: 'user-password', userName: '' },
+};
 
 type Call = { url: string; init?: RequestInit };
 
@@ -27,36 +41,57 @@ function fakeGoogle() {
   for (let i = 1; i <= 3; i++) {
     messages[`m${i}`] = { id: `m${i}`, internalDate: String(Date.now() - i * 86400000), payload: { mimeType: 'text/plain' } };
   }
-  const state = { refreshWorks: true, rateLimitOnce: false };
+  // Sam's own mailbox.
+  const samMessages: typeof messages = {};
+  for (let i = 1; i <= 2; i++) {
+    samMessages[`s${i}`] = { id: `s${i}`, internalDate: String(Date.now() - i * 86400000), payload: { mimeType: 'text/plain' } };
+  }
+  const state = {
+    refreshWorks: true,
+    rateLimitOnce: false,
+    users: [
+      { id: 'user-zak', userName: 'zak@example.com', owner: false },
+      { id: 'user-sam', userName: 'sam@example.com', owner: true },
+    ] as Array<{ id: string; userName: string; owner: boolean }>,
+  };
   const respond = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const bearer = (init?: RequestInit) => ((init?.headers ?? {}) as Record<string, string>).Authorization ?? '';
+  const mailboxOf = (init?: RequestInit) => (bearer(init).includes('sam') ? samMessages : messages);
   const doFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
     if (url.endsWith('/account/validate')) {
       const token = ((init?.headers ?? {}) as Record<string, string>)['x-actual-token'];
-      return token === GOOD
-        ? respond(200, { status: 'ok', data: { validated: true } })
+      const login = LOGINS[token];
+      return login
+        ? respond(200, { status: 'ok', data: { validated: true, ...login } })
         : respond(403, { status: 'error', reason: 'unauthorized' });
+    }
+    if (url.endsWith('/admin/users/')) {
+      const token = ((init?.headers ?? {}) as Record<string, string>)['x-actual-token'];
+      return LOGINS[token]?.userId ? respond(200, state.users) : respond(401, { status: 'error', reason: 'unauthorized' });
     }
     if (url === 'https://oauth2.googleapis.com/token') {
       const body = new URLSearchParams(String(init?.body));
       if (body.get('grant_type') === 'authorization_code') {
+        const sam = body.get('code') === 'sam-code';
         return respond(200, {
-          access_token: 'access-1',
-          refresh_token: REFRESH,
+          access_token: sam ? 'access-sam-1' : 'access-1',
+          refresh_token: sam ? REFRESH_SAM : REFRESH,
           expires_in: 3600,
           scope: 'https://www.googleapis.com/auth/gmail.readonly',
         });
       }
-      return state.refreshWorks
-        ? respond(200, { access_token: 'access-2', expires_in: 3600 })
-        : respond(400, { error: 'invalid_grant' });
+      if (!state.refreshWorks) return respond(400, { error: 'invalid_grant' });
+      return respond(200, { access_token: body.get('refresh_token') === REFRESH_SAM ? 'access-sam-2' : 'access-2', expires_in: 3600 });
     }
     if (url === 'https://oauth2.googleapis.com/revoke') return respond(200, {});
-    if (url.endsWith('/gmail/v1/users/me/profile')) return respond(200, { emailAddress: 'zak@example.com' });
+    if (url.endsWith('/gmail/v1/users/me/profile')) {
+      return respond(200, { emailAddress: bearer(init).includes('sam') ? 'sam@example.com' : 'zak@example.com' });
+    }
     if (url.includes('/gmail/v1/users/me/messages?')) {
-      return respond(200, { messages: Object.keys(messages).map(id => ({ id })) });
+      return respond(200, { messages: Object.keys(mailboxOf(init)).map(id => ({ id })) });
     }
     const one = /\/gmail\/v1\/users\/me\/messages\/([^?]+)\?format=full$/.exec(url);
     if (one) {
@@ -64,7 +99,8 @@ function fakeGoogle() {
         state.rateLimitOnce = false;
         return respond(403, { error: { code: 403, errors: [{ reason: 'rateLimitExceeded' }] } });
       }
-      return messages[one[1]] ? respond(200, messages[one[1]]) : respond(404, { error: { code: 404, message: 'Not Found' } });
+      const box = mailboxOf(init);
+      return box[one[1]] ? respond(200, box[one[1]]) : respond(404, { error: { code: 404, message: 'Not Found' } });
     }
     if (url === 'https://openrouter.ai/api/v1/auth/keys') {
       const body = JSON.parse(String(init?.body)) as { code: string; code_verifier: string };
@@ -84,7 +120,7 @@ function fakeGoogle() {
     }
     return respond(500, { error: { message: `unexpected ${url}` } });
   }) as typeof fetch;
-  return { calls, messages, state, fetch: doFetch };
+  return { calls, messages, samMessages, state, fetch: doFetch };
 }
 
 let dir: string;
@@ -130,13 +166,29 @@ afterEach(async () => {
 
 const signedIn = { 'x-actual-token': GOOD };
 
-async function connect() {
-  const res = await fetch(`${base}/api/gmail/connect`, { method: 'POST', headers: signedIn });
+const partner = { 'x-actual-token': PARTNER };
+
+async function connect(headers: Record<string, string> = signedIn, code = 'the-code') {
+  const res = await fetch(`${base}/api/gmail/connect`, { method: 'POST', headers });
   expect(res.status).toBe(200);
   const { url } = (await res.json()) as { url: string };
   const state = new URL(url).searchParams.get('state')!;
-  const back = await fetch(`${base}/api/gmail/callback?code=the-code&state=${state}`, { redirect: 'manual' });
+  const back = await fetch(`${base}/api/gmail/callback?code=${code}&state=${state}`, { redirect: 'manual' });
   return { url, back };
+}
+
+/** The encrypted files the helper keeps, by path under DATA_DIR. */
+async function dataFiles() {
+  const out: string[] = [];
+  const walk = async (rel: string) => {
+    for (const entry of await readdir(path.join(dir, 'data', rel), { withFileTypes: true }).catch(() => [])) {
+      const next = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await walk(next);
+      else out.push(next);
+    }
+  };
+  await walk('');
+  return out.sort();
 }
 
 test('serves the web app with the headers Actual needs, and its own pages', async () => {
@@ -214,13 +266,18 @@ test('connecting Gmail once keeps the sign-in encrypted, and the app reads throu
   const { url, back } = await connect();
   const asked = new URL(url).searchParams;
   expect(asked.get('access_type')).toBe('offline');
+  // Google always asks which account, for people who share a browser.
+  expect(asked.get('prompt')).toBe('consent select_account');
   expect(asked.get('scope')).toBe('https://www.googleapis.com/auth/gmail.readonly');
   expect(asked.get('redirect_uri')).toBe('https://budgetier.example.test/api/gmail/callback');
   expect(back.status).toBe(302);
   expect(back.headers.get('location')).toBe('https://budgetier.example.test/?gmail=connected#/receipts');
 
-  // The sign-in is on disk, but not readable.
-  const saved = await readFile(path.join(dir, 'data', 'gmail.enc'));
+  // The sign-in is on disk, in this login's own folder, but not readable.
+  const files = await dataFiles();
+  expect(files).toEqual([expect.stringMatching(/^users\/[0-9a-f]{32}\/gmail\.enc$/)]);
+  expect(files[0]).not.toContain('user-zak');
+  const saved = await readFile(path.join(dir, 'data', files[0]));
   expect(saved.toString('latin1')).not.toContain(REFRESH);
   expect(saved.toString('latin1')).not.toContain('zak@example.com');
 
@@ -242,9 +299,8 @@ test('the background check keeps emails ready, and a restart still reads them', 
   await connect();
   google.state.rateLimitOnce = true;
   await helper.backgroundCheck();
-  expect(helper.status.lastError).toBeNull();
-  const files = await readdir(path.join(dir, 'data'));
-  expect(files).toContain('messages.enc');
+  expect(helper.statusOf('user-zak').lastError).toBeNull();
+  expect((await dataFiles()).some(f => f.endsWith('/messages.enc'))).toBe(true);
 
   // Restart with the same secret: emails come from what was kept, not from Google.
   helper.stop();
@@ -268,7 +324,7 @@ test('when Google takes the sign-in back, the app is told to connect again', asy
   const res = await fetch(`${base}/api/gmail/v1/messages?q=${receipts}`, { headers: signedIn });
   expect(res.status).toBe(409);
   expect(((await res.json()) as { error: { status: string } }).error.status).toBe('HELPER_NOT_CONNECTED');
-  expect(await readdir(path.join(dir, 'data'))).not.toContain('gmail.enc');
+  expect(await dataFiles()).toEqual([]);
 });
 
 test('only the receipt search and the emails it found can be read', async () => {
@@ -295,10 +351,129 @@ test('disconnecting revokes the sign-in and deletes what was kept', async () => 
   expect(res.status).toBe(200);
   const revoke = google.calls.find(c => c.url === 'https://oauth2.googleapis.com/revoke');
   expect(String(revoke?.init?.body)).toContain(REFRESH);
-  const left = await readdir(path.join(dir, 'data'));
-  expect(left.filter(f => f.endsWith('.enc'))).toEqual([]);
+  expect((await dataFiles()).filter(f => f.endsWith('.enc'))).toEqual([]);
   const status = (await (await fetch(`${base}/api/gmail/status`, { headers: signedIn })).json()) as { connected: boolean };
   expect(status.connected).toBe(false);
+});
+
+test('each login connects its own Gmail, and never sees or uses another’s', async () => {
+  await connect();
+  await helper.backgroundCheck();
+  const get = (route: string, headers: Record<string, string>) => fetch(`${base}/api/gmail${route}`, { headers });
+  const status = async (headers: Record<string, string>) =>
+    (await (await get('/status', headers)).json()) as { connected: boolean; email: string | null; kept: number };
+
+  // Sam's login sees nothing of Zak's Gmail.
+  expect(await status(partner)).toMatchObject({ connected: false, email: null, kept: 0 });
+  for (const route of ['/v1/profile', `/v1/messages?q=${receipts}`, '/v1/messages/m2']) {
+    const res = await get(route, partner);
+    expect(res.status).toBe(409);
+    expect(JSON.stringify(await res.json())).not.toContain('zak@example.com');
+  }
+  // Disconnecting from Sam's login leaves Zak's alone.
+  await fetch(`${base}/api/gmail/disconnect`, { method: 'POST', headers: partner });
+  expect(google.calls.some(c => c.url.endsWith('/revoke'))).toBe(false);
+  expect(await status(signedIn)).toMatchObject({ connected: true, email: 'zak@example.com', kept: 3 });
+
+  // Sam connects her own, and each login reads only its own mail.
+  const { back } = await connect(partner, 'sam-code');
+  expect(back.headers.get('location')).toContain('gmail=connected');
+  expect(await status(partner)).toMatchObject({ connected: true, email: 'sam@example.com' });
+  expect(await status(signedIn)).toMatchObject({ connected: true, email: 'zak@example.com' });
+  const samList = (await (await get(`/v1/messages?q=${receipts}`, partner)).json()) as { messages: Array<{ id: string }> };
+  expect(samList.messages.map(m => m.id)).toEqual(['s1', 's2']);
+  const before = google.calls.length;
+  expect((await get('/v1/messages/m1', partner)).status).toBe(404);
+  expect(google.calls.slice(before).some(c => c.url.includes('/messages/m1'))).toBe(false);
+  expect((await get('/v1/messages/s1', signedIn)).status).toBe(404);
+
+  // The background check keeps each login's emails apart, in its own folder.
+  await helper.backgroundCheck();
+  expect(await status(partner)).toMatchObject({ kept: 2 });
+  expect(await status(signedIn)).toMatchObject({ kept: 3 });
+  const folders = new Set((await dataFiles()).map(f => f.split('/')[1]));
+  expect(folders.size).toBe(2);
+
+  // A restart keeps both apart too.
+  helper.stop();
+  await close();
+  await start();
+  expect(((await (await get('/v1/messages/s2', partner)).json()) as { id: string }).id).toBe('s2');
+  expect((await get('/v1/messages/s2', signedIn)).status).toBe(404);
+
+  // Zak disconnecting revokes only his sign-in.
+  await fetch(`${base}/api/gmail/disconnect`, { method: 'POST', headers: signedIn });
+  const revoked = google.calls.filter(c => c.url.endsWith('/revoke')).map(c => String(c.init?.body));
+  expect(revoked).toEqual([expect.stringContaining(REFRESH)]);
+  expect(revoked[0]).not.toContain(REFRESH_SAM);
+  expect(await status(partner)).toMatchObject({ connected: true, email: 'sam@example.com' });
+});
+
+test('a sign-in that isn’t a login of its own (an API key) can’t use Gmail', async () => {
+  await connect();
+  const apiKey = { 'x-actual-token': API_KEY };
+  for (const [route, method] of [
+    ['/api/gmail/status', 'GET'],
+    ['/api/gmail/connect', 'POST'],
+    ['/api/gmail/v1/profile', 'GET'],
+  ]) {
+    const res = await fetch(`${base}${route}`, { method, headers: apiKey });
+    expect(res.status).toBe(401);
+  }
+  // Server-wide keys still work for it.
+  expect((await fetch(`${base}/api/assistant/status`, { headers: apiKey })).status).toBe(200);
+});
+
+/** Writes a file the way older versions kept the one server-wide Gmail. */
+async function writeOldFile(name: string, value: unknown) {
+  const key = scryptSync('a-long-enough-test-secret', 'budgetier-helper', 32);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final()]);
+  await mkdir(path.join(dir, 'data'), { recursive: true });
+  await writeFile(path.join(dir, 'data', name), Buffer.concat([iv, cipher.getAuthTag(), body]));
+}
+
+async function writeOldConnection(email: string) {
+  await writeOldFile('gmail.enc', { refreshToken: REFRESH, email, connectedAt: Date.now() - 86400000 });
+  await writeOldFile('messages.enc', google.messages);
+}
+
+test('a Gmail connected before each login had its own goes to the login whose address it is', async () => {
+  await writeOldConnection('zak@example.com');
+  const status = async (headers: Record<string, string>) =>
+    (await (await fetch(`${base}/api/gmail/status`, { headers })).json()) as { connected: boolean; email: string | null; kept: number };
+
+  // Sam owns the server, but the Gmail address is Zak's user name: she never gets it.
+  expect(await status(partner)).toMatchObject({ connected: false, email: null });
+  expect(await dataFiles()).toEqual(['gmail.enc', 'messages.enc']);
+
+  expect(await status(signedIn)).toMatchObject({ connected: true, email: 'zak@example.com', kept: 3 });
+  const files = await dataFiles();
+  expect(files).not.toContain('gmail.enc');
+  expect(files).not.toContain('messages.enc');
+  expect(files.filter(f => f.startsWith('users/'))).toHaveLength(2);
+  expect(await status(partner)).toMatchObject({ connected: false });
+});
+
+test('an older Gmail with no matching user name goes to the server’s owner', async () => {
+  google.state.users = [
+    { id: 'user-zak', userName: 'zak', owner: true },
+    { id: 'user-sam', userName: 'sam', owner: false },
+  ];
+  await writeOldConnection('zak.personal@example.com');
+  const status = async (headers: Record<string, string>) =>
+    (await (await fetch(`${base}/api/gmail/status`, { headers })).json()) as { connected: boolean; email: string | null };
+  expect(await status(partner)).toMatchObject({ connected: false });
+  expect(await status(signedIn)).toMatchObject({ connected: true, email: 'zak.personal@example.com' });
+});
+
+test('on a server with only its password, its login keeps the older Gmail', async () => {
+  google.state.users = [];
+  await writeOldConnection('zak@example.com');
+  const res = await fetch(`${base}/api/gmail/status`, { headers: { 'x-actual-token': PASSWORD } });
+  expect(await res.json()).toMatchObject({ connected: true, email: 'zak@example.com', kept: 3 });
+  expect(await dataFiles()).not.toContain('gmail.enc');
 });
 
 test('the assistant’s OpenRouter key stays on the server, encrypted, and requests go through it', async () => {

@@ -1,5 +1,6 @@
 package app.budgetier;
 
+import android.accounts.Account;
 import android.app.Activity;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
@@ -65,9 +66,16 @@ public class GmailAuthPlugin extends Plugin {
     @PluginMethod
     public void authorize(PluginCall call) {
         boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
-        AuthorizationRequest request = AuthorizationRequest.builder()
-            .setRequestedScopes(Collections.singletonList(new Scope(SCOPE)))
-            .build();
+        // The Gmail address the signed-in Budgetier login connected, if it
+        // has one: Google is asked for that account only, so two people who
+        // share a phone never read each other's mail.
+        String account = call.getString("account");
+        AuthorizationRequest.Builder builder = AuthorizationRequest.builder()
+            .setRequestedScopes(Collections.singletonList(new Scope(SCOPE)));
+        if (account != null && !account.isEmpty()) {
+            builder.setAccount(new Account(account, "com.google"));
+        }
+        AuthorizationRequest request = builder.build();
         Identity.getAuthorizationClient(getActivity())
             .authorize(request)
             .addOnSuccessListener(auth -> {

@@ -4,14 +4,16 @@ Each release also publishes a container, `ghcr.io/zakjholt/budgetier`. It serves
 Budgetier as a web app you can add to your home screen, and it includes a small
 Gmail helper:
 
-- You connect Gmail **once**. The helper keeps Google's long-lived sign-in on
-  your server, encrypted, and only ever sends it to Google.
+- Each login on your Actual server connects **its own** Gmail, once. The
+  helper keeps Google's long-lived sign-in on your server, encrypted, and only
+  ever sends it to Google. One login never sees, reads or disconnects
+  another's Gmail.
 - It checks Gmail for receipts **in the background** (every 30 minutes by
   default) and keeps the emails it finds, encrypted, so the app can match them
   as soon as you open it. This works on the web and in the phone apps.
 - Only someone signed in to **your Actual server** can use it. Every request
   from the app carries its Actual sign-in, and the helper asks your Actual
-  server whether it's valid.
+  server whether it's valid and whose it is.
 
 The budget itself still syncs through your Actual server, exactly as in the
 phone apps.
@@ -39,7 +41,9 @@ connected, open **Google Auth Platform → Audience** and choose **Publish app**
 For an app only you use, Google doesn't review it. When you connect, you'll see
 "Google hasn't verified this app": choose **Advanced**, then **Go to Budgetier**.
 An unverified app is limited to 100 users. Whether to publish is your choice.
-Testing works too, with the weekly reconnect.
+Testing works too, with the weekly reconnect. While it's in Testing, add every
+Google account that will connect (yours, and a partner's) under **Audience →
+Test users**, or Google refuses it.
 
 ## 2. Make a secret for the encrypted files
 
@@ -95,12 +99,20 @@ read packages: `docker login ghcr.io -u zakjholt`.
 1. Open `https://budgetier.example.com`, enter your Actual server's
    address, sign in and open your budget.
 2. Go to **More → Receipts → Connect Gmail**. Google asks you to pick the
-   account and allow read-only access, then sends you back to Budgetier.
+   account and allow read-only access, then sends you back to Budgetier. Each
+   person does this signed in with their own Actual login (with OpenID, each
+   person's own sign-in); the Gmail belongs to that login.
 3. To add it to your home screen: on iPhone, use Safari's **Share → Add to Home
    Screen**. On Android, use Chrome's **Install app**.
 
-**Disconnect Gmail** on the Receipts screen tells Google to end the sign-in, and
-deletes everything the helper saved.
+**Disconnect Gmail** on the Receipts screen tells Google to end that login's
+sign-in, and deletes everything the helper saved for it.
+
+Receipts found in either person's Gmail are linked to transactions in the
+budget, and those links sync like the rest of the budget, so everyone who opens
+the budget sees a linked receipt on its transaction. The list of receipts that
+aren't matched yet, and the emails themselves, stay with the login whose Gmail
+they came from.
 
 ## Signing in to OpenRouter from the phone apps
 
@@ -123,9 +135,16 @@ for you.
 
 All of this is in the `/data` volume, encrypted with `BUDGETIER_SECRET`:
 
-- `gmail.enc`: the Gmail account's address and Google's sign-in.
-- `messages.enc`: receipt emails from the last 120 days, so the app doesn't
-  have to read them from Gmail again.
+- `users/<login>/gmail.enc`: for each login that connected Gmail, its Gmail
+  address and Google's sign-in. `<login>` is a hash of the Actual login's id.
+- `users/<login>/messages.enc`: that login's receipt emails from the last 120
+  days, so the app doesn't have to read them from Gmail again.
+
+Versions before logins had their own Gmail kept one `gmail.enc` and
+`messages.enc` for the whole server. The first time the right login uses the
+app, they move to it: the login whose user name is that Gmail address, or
+else the server's owner (or, on a server with only its password, its one
+login). Until then, nobody's app uses them.
 - `assistant.enc`: the assistant's OpenRouter key, once someone connects it in
   More → Assistant. The browser never gets the key; the app's requests to
   OpenRouter go through the helper. This needs only `BUDGETIER_SECRET` and
