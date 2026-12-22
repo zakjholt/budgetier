@@ -15,6 +15,8 @@ on:
     paths: ['mobile/**', '.github/workflows/native-check.yml']
   pull_request:
     paths: ['mobile/**', '.github/workflows/native-check.yml']
+  # For a preview build of a branch whose changes are only in the app's code.
+  workflow_dispatch:
 
 concurrency:
   group: native-${{ github.ref }}
