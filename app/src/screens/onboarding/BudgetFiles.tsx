@@ -19,7 +19,7 @@ import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
 
 import { canPickFolder } from '../../storage/nativeFolder';
 import { isActualServer } from '../../storage/router';
-import { useBudgetHomeActions } from '../../storage/useBudgetHome';
+import { useBudgetHomeActions, useDriveAvailable } from '../../storage/useBudgetHome';
 import { useShowError } from '../../ui/errors';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, IconButton, Label, Loading } from '../../ui/kit';
@@ -79,6 +79,8 @@ export function BudgetFiles({
   const homes = useBudgetHomeActions();
   const showError = useShowError();
   const folders = canPickFolder();
+  const drive = useDriveAvailable();
+  const [openingDrive, setOpeningDrive] = useState(false);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -258,6 +260,23 @@ export function BudgetFiles({
             }}
           >
             {t('Open a budget from a folder')}
+          </Button>
+        )}
+        {drive && (
+          <Button
+            icon="cloud"
+            block
+            busy={openingDrive}
+            data-testid="files-open-drive"
+            onClick={() => {
+              setOpeningDrive(true);
+              homes
+                .openFromDrive()
+                .catch(e => showError(t('Google Drive couldn’t be opened.'), e))
+                .finally(() => setOpeningDrive(false));
+            }}
+          >
+            {t('Open a budget from Google Drive')}
           </Button>
         )}
         <Button variant="ghost" block onClick={onDemo}>

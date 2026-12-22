@@ -5,6 +5,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { storageCommand } from './bridge';
 import type { HomeDeps } from './budgetHome';
 import { deviceName } from './device';
+import { connectDrive, driveConnected } from './driveAuth';
 import { canPickFolder, currentFolder, pickFolder } from './nativeFolder';
 
 export function appHomeDeps(): HomeDeps {
@@ -15,5 +16,6 @@ export function appHomeDeps(): HomeDeps {
     pickFolder,
     device: deviceName(),
     hasDeviceFolder: canPickFolder(),
+    drive: { connected: driveConnected, connect: connectDrive },
   };
 }

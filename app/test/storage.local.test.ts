@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
+  copyIntoDrive,
   DEVICE_STORE,
+  DRIVE_STORE,
   ensureEngineCanSync,
   FOLDER_STORE,
   homeOf,
@@ -16,11 +18,13 @@ import {
   startStorage,
   type HomeDeps,
 } from '../src/storage/budgetHome';
+import { DriveFolder } from '../src/storage/driveFolder';
 import { FolderStore } from '../src/storage/folderStore';
 import type { StorageCommand } from '../src/storage/messages';
 import { LOCAL_SERVER_URL, type StorageRouter } from '../src/storage/router';
 
 import { startBackend } from './harness/backend';
+import { FakeDrive } from './harness/fakeDrive';
 import { NodeFolder } from './harness/nodeFolder';
 
 type Lib = Awaited<ReturnType<typeof startBackend>>;
@@ -33,6 +37,8 @@ let pickedDir: string;
 let router: StorageRouter;
 let deps: HomeDeps;
 let picked = false;
+let driveOn = false;
+const drive = new FakeDrive();
 
 function recordIn(dir: string, name: string) {
   for (const fileDir of fs.readdirSync(dir)) {
@@ -60,8 +66,11 @@ beforeAll(async () => {
     send: (name, args) => send(lib, name, args),
     storage: async (command: StorageCommand) => {
       if (command.op === 'add-folder-store') {
-        const dir = command.folder === 'device' ? deviceDir : pickedDir;
-        router.addStore(new FolderStore(command.storeId, new NodeFolder(dir), command.device));
+        const folder =
+          command.folder === 'drive'
+            ? new DriveFolder(async () => drive.validToken, { fetch: drive.fetch, api: 'https://drive.example' })
+            : new NodeFolder(command.folder === 'device' ? deviceDir : pickedDir);
+        router.addStore(new FolderStore(command.storeId, folder, command.device));
       }
       if (command.op === 'place-new-budgets') router.placeNewBudgets(command.storeId);
       if (command.op === 'owner-of') return router.ownerOf(command.fileId);
@@ -74,12 +83,17 @@ beforeAll(async () => {
     },
     device: 'Phone A',
     hasDeviceFolder: true,
+    drive: {
+      connected: () => driveOn,
+      connect: async () => (driveOn = true),
+    },
   };
 });
 
 afterAll(() => {
   router.removeStore(DEVICE_STORE);
   router.removeStore(FOLDER_STORE);
+  router.removeStore(DRIVE_STORE);
   router.placeNewBudgets(null);
   localStorage.clear();
   fs.rmSync(deviceDir, { recursive: true, force: true });
@@ -138,4 +152,18 @@ test('after picking a folder, new budgets go to that folder instead', async () =
   expect(recordIn(deviceDir, 'In my folder')).toBeNull();
   const files = (await send(lib, 'get-remote-files')) as Array<{ name: string }>;
   expect(files.map(f => f.name).sort()).toEqual(['In my folder', 'New on device', 'Old phone budget']);
+});
+
+test('copying a budget to Google Drive leaves the one in the folder as it was', async () => {
+  const original = (await send(lib, 'get-budgets')).find((f: { name: string }) => f.name === 'In my folder');
+  const copyId = await copyIntoDrive(deps, original);
+  expect(copyId).toBeTruthy();
+  const copy = (await send(lib, 'get-budgets')).find((f: { id: string }) => f.id === copyId);
+  expect(copy.name).toBe('In my folder (Google Drive)');
+  expect(await homeOf(deps, copy.cloudFileId)).toBe('drive');
+  expect(drive.paths().some(p => p.endsWith('/budget.json'))).toBe(true);
+  expect(await homeOf(deps, original.cloudFileId)).toBe('folder');
+  expect(recordIn(pickedDir, 'In my folder')).toBeTruthy();
+  // New budgets still go to the folder they chose.
+  expect(localStorage.getItem('budgetier.storage.newBudgets')).toBe('folder');
 });

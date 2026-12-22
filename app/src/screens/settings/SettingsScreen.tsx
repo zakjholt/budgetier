@@ -217,6 +217,8 @@ export function SettingsScreen() {
           subtitle={
             home === 'folder'
               ? t('In a folder you picked')
+              : home === 'drive'
+                ? t('In your Google Drive')
               : home === 'server'
                 ? t('On your Actual server')
                 : home === 'device'

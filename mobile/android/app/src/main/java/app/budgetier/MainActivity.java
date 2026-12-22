@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TextReaderPlugin.class);
         registerPlugin(BankBrowserPlugin.class);
         registerPlugin(FolderPlugin.class);
+        registerPlugin(DriveAuthPlugin.class);
         super.onCreate(savedInstanceState);
         // There is no bridge when the device has no web view to show the app in.
         if (getBridge() != null) {

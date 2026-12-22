@@ -8,7 +8,6 @@ import actualWeb from '@actual-app/web/package.json';
 import { appHomeDeps } from '../storage/appHome';
 import { connectStorage } from '../storage/bridge';
 import { startStorage } from '../storage/budgetHome';
-import { canPickFolder } from '../storage/nativeFolder';
 
 import { saveFileNative, isNative } from './native';
 
@@ -41,7 +40,8 @@ const worker = startBrowserBackend({
 // The storage layer's messages with the engine's worker (src/storage).
 connectStorage(worker as unknown as Worker);
 // A folder picked earlier: reach its budgets again before the engine syncs.
-if (canPickFolder()) void startStorage(appHomeDeps()).catch(() => undefined);
+// The app's own folder and a picked folder on the phone apps; Google Drive anywhere it was connected.
+void startStorage(appHomeDeps()).catch(() => undefined);
 
 if (navigator.storage?.persist) {
   void navigator.storage.persist().catch(() => undefined);

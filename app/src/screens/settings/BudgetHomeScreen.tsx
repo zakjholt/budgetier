@@ -14,12 +14,12 @@ import { useDispatch } from '@actual-app/web/src/redux';
 
 import { canPickFolder, currentFolder } from '../../storage/nativeFolder';
 import type { PickedFolder } from '../../storage/nativeFolder';
-import { useBudgetHome, useBudgetHomeActions, useHasActualServer } from '../../storage/useBudgetHome';
+import { useBudgetHome, useBudgetHomeActions, useDriveAvailable, useHasActualServer } from '../../storage/useBudgetHome';
 import { useShowError } from '../../ui/errors';
 import { Button, Header, ListRow, Loading, Screen, Section } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
 
-type Move = 'to-folder' | 'to-phone' | 'to-server';
+type Move = 'to-folder' | 'to-drive' | 'to-phone' | 'to-server';
 
 export function BudgetHomeScreen() {
   const { t } = useTranslation();
@@ -35,6 +35,7 @@ export function BudgetHomeScreen() {
   const [asking, setAsking] = useState<Move | null>(null);
   const [moving, setMoving] = useState(false);
   const folders = canPickFolder();
+  const drive = useDriveAvailable();
 
   useEffect(() => {
     if (folders) void currentFolder().then(setFolder, () => undefined);
@@ -47,6 +48,8 @@ export function BudgetHomeScreen() {
   const lead =
     where === 'folder'
       ? t('In {{folder}}. Each phone that opens it from this folder stays in step, and the folder keeps a full copy.', { folder: folderName })
+      : where === 'drive'
+        ? t('In the Budgetier folder in your Google Drive. Each device that opens it from Google Drive stays in step, and Drive keeps a full copy.')
       : where === 'server'
         ? t('On your Actual server, {{server}}.', { server: (serverURL ?? '').replace(/^https?:\/\//, '') })
         : where === 'device'
@@ -65,12 +68,20 @@ export function BudgetHomeScreen() {
       button: t('Pick a folder and copy'),
       label: t('folder'),
     },
+    'to-drive': {
+      title: t('Copy it to Google Drive'),
+      about: t('Makes a copy of this budget in a Budgetier folder in your Google Drive and opens the copy. Budgetier can only see the files it makes there. This budget stays as it is.'),
+      button: t('Sign in and copy'),
+      label: t('Google Drive'),
+    },
     'to-phone': {
       title: t('Copy it to this device'),
       about:
         where === 'server'
           ? t('Makes a copy that stays on this device and opens it. The budget on your server stays as it is.')
-          : t('Makes a copy that stays on this device and opens it. The budget in the folder stays as it is.'),
+          : where === 'drive'
+            ? t('Makes a copy that stays on this device and opens it. The budget in Google Drive stays as it is.')
+            : t('Makes a copy that stays on this device and opens it. The budget in the folder stays as it is.'),
       button: t('Copy to this device'),
       label: t('this device'),
     },
@@ -83,16 +94,18 @@ export function BudgetHomeScreen() {
   };
 
   const server: Move[] = hasServer ? ['to-server'] : [];
+  const toFolder: Move[] = folders ? ['to-folder'] : [];
+  const toDrive: Move[] = drive ? ['to-drive'] : [];
   const shown: Move[] =
     where === 'folder'
-      ? ['to-phone', ...server]
-      : where === 'device'
-        ? ['to-folder', ...server]
-        : where === 'server'
-          ? [...(folders ? (['to-folder', 'to-phone'] as Move[]) : [])]
-          : folders
-            ? ['to-folder']
-            : [];
+      ? ['to-phone', ...toDrive, ...server]
+      : where === 'drive'
+        ? ['to-phone', ...toFolder, ...server]
+        : where === 'device'
+          ? [...toFolder, ...toDrive, ...server]
+          : where === 'server'
+            ? [...toFolder, ...toDrive, ...(folders ? (['to-phone'] as Move[]) : [])]
+            : [...toFolder, ...toDrive];
 
   const onMove = async (move: Move) => {
     setMoving(true);
@@ -102,7 +115,9 @@ export function BudgetHomeScreen() {
       const id =
         move === 'to-folder'
           ? await actions.copyIntoFolder(budget, label)
-          : move === 'to-phone'
+          : move === 'to-drive'
+            ? await actions.copyIntoDrive(budget, label)
+            : move === 'to-phone'
             ? await actions.copyToPhone(budget, label)
             : await actions.copyToServer(budget, label);
       setAsking(null);

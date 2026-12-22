@@ -4,6 +4,8 @@
 import type { CheckResult } from './check';
 import type { Folder } from './folder';
 import type { FolderCall, FolderReply, StorageCommand, StorageReady, StorageReply, StorageRequest } from './messages';
+import { driveToken } from './driveAuth';
+import { DriveFolder } from './driveFolder';
 import { deviceFolder, nativeFolder } from './nativeFolder';
 
 type Port = {
@@ -15,6 +17,7 @@ type Port = {
 const folders = new Map<string, Folder>([
   ['picked', nativeFolder],
   ['device', deviceFolder],
+  ['drive', new DriveFolder(driveToken)],
 ]);
 
 let port: Port | null = null;

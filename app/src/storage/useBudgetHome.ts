@@ -12,6 +12,7 @@ import { useDispatch } from '@actual-app/web/src/redux';
 
 import { appHomeDeps } from './appHome';
 import * as home from './budgetHome';
+import { driveAvailable } from './driveAuth';
 import type { BudgetHome } from './budgetHome';
 import { isActualServer } from './router';
 
@@ -59,6 +60,19 @@ export function useKeepOnDevice(budgetId: string | null | undefined, cloudFileId
   }, [budgetId, cloudFileId, dispatch, setServerURL]);
 }
 
+/** Whether this build can keep budgets in Google Drive here (a Google client is set up). */
+export function useDriveAvailable() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void driveAvailable().then(a => live && setAvailable(a), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return available;
+}
+
 /** Whether the app is connected to a real Actual server (not just its own, for folders). */
 export function useHasActualServer() {
   return isActualServer(useServerURL());
@@ -88,6 +102,25 @@ export function useBudgetHomeActions() {
       await refreshServer();
       await open(id);
       return id;
+    },
+    copyIntoDrive: async (budget: { id: string; name: string }, label: string) => {
+      const id = await home.copyIntoDrive(appHomeDeps(), budget, { label });
+      await refreshServer();
+      await open(id);
+      return id;
+    },
+    startInDrive: async () => {
+      const started = await home.startInDrive(appHomeDeps());
+      if (started) await refreshServer();
+      return started;
+    },
+    openFromDrive: async () => {
+      const opened = await home.openFromDrive(appHomeDeps());
+      if (opened) {
+        await refreshServer();
+        await dispatch(loadAllFiles());
+      }
+      return opened;
     },
     copyToPhone: async (budget: { id: string; name: string }, label: string) => {
       const id = await home.copyToPhone(appHomeDeps(), budget, { label });

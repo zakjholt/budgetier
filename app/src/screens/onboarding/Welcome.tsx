@@ -11,7 +11,7 @@ import { loggedIn } from '@actual-app/web/src/users/usersSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
 
 import { canPickFolder } from '../../storage/nativeFolder';
-import { useBudgetHomeActions } from '../../storage/useBudgetHome';
+import { useBudgetHomeActions, useDriveAvailable } from '../../storage/useBudgetHome';
 import { useShowError } from '../../ui/errors';
 import { Icon, type IconName } from '../../ui/icons';
 import { Spinner } from '../../ui/kit';
@@ -57,7 +57,8 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
   const showError = useShowError();
   const homes = useBudgetHomeActions();
   const folders = canPickFolder();
-  const [busy, setBusy] = useState<null | 'local' | 'demo' | 'folder' | 'open-folder'>(null);
+  const drive = useDriveAvailable();
+  const [busy, setBusy] = useState<null | 'local' | 'demo' | 'folder' | 'open-folder' | 'drive' | 'open-drive'>(null);
   const [explain, setExplain] = useState(false);
 
   async function onLocal() {
@@ -107,6 +108,21 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
       await dispatch(loggedIn());
     } catch (e) {
       showError(t('That folder can’t be used.'), e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Budgets kept in Google Drive: on any phone or the web, signed in to the same Google account.
+  async function onDrive(open: boolean) {
+    setBusy(open ? 'open-drive' : 'drive');
+    try {
+      const ok = open ? await homes.openFromDrive() : await homes.startInDrive();
+      if (!ok) return;
+      if (!open) onLocalStarted();
+      await dispatch(loggedIn());
+    } catch (e) {
+      showError(t('Google Drive couldn’t be used.'), e);
     } finally {
       setBusy(null);
     }
@@ -179,6 +195,30 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
           >
             {busy === 'open-folder' ? <Spinner size={14} /> : null}
             {t('Open a budget from a folder')}
+          </button>
+        </>
+      )}
+      {drive && (
+        <>
+          <button
+            type="button"
+            className="s-btn s-btn-ghost s-btn-block"
+            onClick={() => void onDrive(false)}
+            disabled={busy != null}
+            data-testid="start-drive"
+          >
+            {busy === 'drive' ? <Spinner size={14} /> : null}
+            {t('Or keep it in Google Drive')}
+          </button>
+          <button
+            type="button"
+            className="s-btn s-btn-ghost s-btn-block"
+            onClick={() => void onDrive(true)}
+            disabled={busy != null}
+            data-testid="open-drive"
+          >
+            {busy === 'open-drive' ? <Spinner size={14} /> : null}
+            {t('Open a budget from Google Drive')}
           </button>
         </>
       )}

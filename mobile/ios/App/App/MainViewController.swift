@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Capacitor
 import CryptoKit
 import SafariServices
@@ -17,6 +18,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(TextReaderPlugin())
         bridge?.registerPluginInstance(BankBrowserPlugin())
         bridge?.registerPluginInstance(FolderPlugin())
+        bridge?.registerPluginInstance(DriveAuthPlugin())
     }
 
 }
@@ -553,5 +555,176 @@ class FolderPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
             if let error = coordError ?? writeError { throw error }
             call.resolve()
         }
+    }
+}
+
+// Google sign-in for keeping budgets in Google Drive, with the drive.file
+// scope: the app can open only the files it made in the person's Drive.
+// Google's sign-in page opens in a secure browser sheet; the app keeps the
+// refresh token in the Keychain, on this iPhone only, and hands the web app
+// short-lived access tokens. The iOS OAuth client ID comes from the web
+// app (storage/googleClients.ts), one for each bundle ID.
+@objc(DriveAuthPlugin)
+class DriveAuthPlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticationPresentationContextProviding {
+
+    let identifier = "DriveAuthPlugin"
+    let jsName = "DriveAuth"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signIn", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "token", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "signOut", returnType: CAPPluginReturnPromise)
+    ]
+
+    private static let scope = "https://www.googleapis.com/auth/drive.file"
+    private static let service = "app.budgetier.google-drive"
+    private var session: ASWebAuthenticationSession?
+    private var accessToken: String?
+    private var expiresAt = Date.distantPast
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        return bridge?.viewController?.view.window ?? ASPresentationAnchor()
+    }
+
+    // MARK: Keychain
+
+    private func keychain(_ account: String) -> [String: Any] {
+        return [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: account]
+    }
+
+    private func refreshToken() -> String? {
+        var search = keychain("refresh")
+        search[kSecReturnData as String] = true
+        search[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    private func keepRefreshToken(_ token: String?) {
+        SecItemDelete(keychain("refresh") as CFDictionary)
+        guard let token = token else { return }
+        var item = keychain("refresh")
+        item[kSecValueData as String] = Data(token.utf8)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(item as CFDictionary, nil)
+    }
+
+    // MARK: Calls
+
+    @objc func status(_ call: CAPPluginCall) {
+        call.resolve(["bundleId": Bundle.main.bundleIdentifier ?? "", "signedIn": refreshToken() != nil])
+    }
+
+    /// "123-abc.apps.googleusercontent.com" signs in back to "com.googleusercontent.apps.123-abc".
+    private func redirectScheme(_ clientId: String) -> String {
+        let id = clientId.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
+        return "com.googleusercontent.apps.\(id)"
+    }
+
+    private static func base64url(_ data: Data) -> String {
+        return data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    @objc func signIn(_ call: CAPPluginCall) {
+        guard let clientId = call.getString("clientId"), !clientId.isEmpty else {
+            call.reject("Google sign-in isn't set up in this build.", "NOT_CONFIGURED")
+            return
+        }
+        var random = [UInt8](repeating: 0, count: 48)
+        _ = SecRandomCopyBytes(kSecRandomDefault, random.count, &random)
+        let verifier = Self.base64url(Data(random))
+        let challenge = Self.base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let scheme = redirectScheme(clientId)
+        let redirect = "\(scheme):/oauth2redirect"
+        var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        url.queryItems = [
+            URLQueryItem(name: "client_id", value: clientId),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: Self.scope),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+        ]
+        DispatchQueue.main.async {
+            let session = ASWebAuthenticationSession(url: url.url!, callbackURLScheme: scheme) { callback, error in
+                self.session = nil
+                if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {
+                    call.reject("Google sign-in was cancelled.", "CANCELLED")
+                    return
+                }
+                guard let callback = callback,
+                      let code = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
+                else {
+                    call.reject("Google didn't sign you in.", "FAILED")
+                    return
+                }
+                self.exchange(call, clientId: clientId, form: [
+                    "grant_type": "authorization_code", "code": code, "client_id": clientId,
+                    "redirect_uri": redirect, "code_verifier": verifier,
+                ])
+            }
+            session.presentationContextProvider = self
+            self.session = session
+            if !session.start() {
+                self.session = nil
+                call.reject("Google sign-in couldn't open.", "FAILED")
+            }
+        }
+    }
+
+    @objc func token(_ call: CAPPluginCall) {
+        let fresh = call.getBool("fresh") ?? false
+        if !fresh, let token = accessToken, expiresAt.timeIntervalSinceNow > 60 {
+            call.resolve(["accessToken": token])
+            return
+        }
+        guard let clientId = call.getString("clientId"), !clientId.isEmpty, let refresh = refreshToken() else {
+            call.reject("Sign in to Google Drive again.", "SIGN_IN_NEEDED")
+            return
+        }
+        exchange(call, clientId: clientId, form: ["grant_type": "refresh_token", "refresh_token": refresh, "client_id": clientId])
+    }
+
+    @objc func signOut(_ call: CAPPluginCall) {
+        if let refresh = refreshToken(), var revoke = URLComponents(string: "https://oauth2.googleapis.com/revoke") {
+            revoke.queryItems = [URLQueryItem(name: "token", value: refresh)]
+            var request = URLRequest(url: revoke.url!)
+            request.httpMethod = "POST"
+            URLSession.shared.dataTask(with: request).resume()
+        }
+        keepRefreshToken(nil)
+        accessToken = nil
+        expiresAt = .distantPast
+        call.resolve()
+    }
+
+    private func exchange(_ call: CAPPluginCall, clientId: String, form: [String: String]) {
+        var request = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = form.map { URLQueryItem(name: $0.key, value: $0.value) }
+        request.httpBody = body.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let data = data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                call.reject("Couldn't reach Google. Check the connection and try again.", "NETWORK")
+                return
+            }
+            guard status == 200, let token = json["access_token"] as? String else {
+                if json["error"] as? String == "invalid_grant" {
+                    self.keepRefreshToken(nil)
+                    call.reject("Sign in to Google Drive again.", "SIGN_IN_NEEDED")
+                } else {
+                    call.reject("Google refused the sign-in (\(json["error"] as? String ?? String(status))).", "FAILED")
+                }
+                return
+            }
+            if let refresh = json["refresh_token"] as? String { self.keepRefreshToken(refresh) }
+            self.accessToken = token
+            self.expiresAt = Date().addingTimeInterval((json["expires_in"] as? Double) ?? 3600)
+            call.resolve(["accessToken": token])
+        }.resume()
     }
 }
