@@ -110,6 +110,10 @@ jobs:
             --key-pass pass:preview --out out/Budgetier-preview.apk out/aligned.apk
           "$BUILD_TOOLS/apksigner" verify out/Budgetier-preview.apk
           rm -f out/aligned.apk
+          # Google sign-in on Android checks the app's key: this is the
+          # certificate fingerprint the preview's Google client needs.
+          SHA1="$(keytool -list -v -keystore "$KEYSTORE" -storepass preview -alias preview | sed -n 's/^[[:space:]]*SHA1:[[:space:]]*//p')"
+          echo "Preview test key, certificate SHA-1: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the preview APK
         uses: actions/upload-artifact@v4
