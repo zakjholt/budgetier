@@ -21,6 +21,7 @@ import { addNotification } from '@actual-app/web/src/notifications/notifications
 import { useDispatch } from '@actual-app/web/src/redux';
 import { getAppLockStatus, isAppLockSupported, setAppLockEnabled, type AppLockStatus } from '@actual-app/web/src/util/appLock';
 
+import { useBudgetHome } from '../../storage/useBudgetHome';
 import { useShowError } from '../../ui/errors';
 import { Header, ListRow, Screen, Section } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
@@ -121,6 +122,7 @@ export function SettingsScreen() {
   const [encryptKeyId] = useMetadataPref('encryptKeyId');
   const [groupId] = useMetadataPref('groupId');
   const serverURL = useServerURL();
+  const home = useBudgetHome();
   const [exporting, setExporting] = useState(false);
   const [lastBackup, setLastBackup] = useState(() => (budgetId ? localStorage.getItem(lastBackupKey(budgetId)) : null));
   const appearance = useAppearanceLabel();
@@ -209,11 +211,25 @@ export function SettingsScreen() {
       <p className="s-hint s-settings-hint">{t('Saved in the budget, so every phone and computer that opens it changes too.')}</p>
 
       <Section title={t('Safety')}>
+        <ListRow
+          icon={home === 'folder' ? 'cloud' : home === 'server' ? 'server' : 'device'}
+          title={t('Where this budget lives')}
+          subtitle={
+            home === 'folder'
+              ? t('In a folder you picked')
+              : home === 'server'
+                ? t('On your Actual server')
+                : t('On this phone only')
+          }
+          onClick={() => navigate('/preferences/home')}
+          chevron
+          testId="nav-budget-home"
+        />
         <ListRow icon="download" title={exporting ? t('Backing up…') : t('Back up')} subtitle={backupLine} onClick={() => void onExport()} testId="export-budget" />
         <ListRow
           icon="lock"
           title={t('Encryption')}
-          subtitle={canEncrypt ? t('Set or change your budget’s password') : t('Needs a server. This budget is only on this phone.')}
+          subtitle={canEncrypt ? t('Set or change your budget’s password') : t('Needs a server or a folder. This budget is only on this phone.')}
           right={canEncrypt ? <OnOff on={Boolean(encryptKeyId)} /> : <span className="t-dim s-label">{t('Not available')}</span>}
           onClick={canEncrypt ? () => navigate('/preferences/encryption') : undefined}
           chevron={canEncrypt}

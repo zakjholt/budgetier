@@ -13,6 +13,7 @@ import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { signOut } from '@actual-app/web/src/users/usersSlice';
 
+import { isActualServer } from '../../storage/router';
 import { useConnected } from '../../assistant/AskSheet';
 import { useDeviceState } from '../../receipts/useOpenReceipts';
 import { Header, ListRow, Screen, Section } from '../../ui/kit';
@@ -112,7 +113,7 @@ export function MoreScreen() {
         <ListRow icon="settings" title={t('Settings')} subtitle={t('Looks, app lock, number format, budget type and backups')} onClick={() => navigate('/preferences')} chevron testId="nav-settings" />
       </Section>
 
-      {serverURL && (
+      {isActualServer(serverURL) && (
         <Section title={t('Your server')}>
           <ListRow
             icon="server"

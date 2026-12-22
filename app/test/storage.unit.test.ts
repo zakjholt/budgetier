@@ -111,7 +111,10 @@ describe('router', () => {
     const { routerA, base } = setup();
     const res = await routerA.fetch(`${LOCAL_SERVER_URL}/sync/list-user-files`);
     expect((await res.json()).data).toEqual([]);
-    const other = await routerA.fetch(`${LOCAL_SERVER_URL}/account/login`);
+    const login = await routerA.fetch(`${LOCAL_SERVER_URL}/account/login`, { method: 'POST', body: '{}' });
+    expect(login.status).toBe(200);
+    expect((await login.json()).data.token).toBeTruthy();
+    const other = await routerA.fetch(`${LOCAL_SERVER_URL}/simplefin/accounts`);
     expect(other.status).toBe(404);
     expect(base).not.toHaveBeenCalled();
   });

@@ -5,7 +5,10 @@
 import { startBrowserBackend } from '@actual-app/core/platform/client/browser-preload';
 import actualWeb from '@actual-app/web/package.json';
 
+import { appHomeDeps } from '../storage/appHome';
 import { connectStorage } from '../storage/bridge';
+import { reconnectFolder } from '../storage/budgetHome';
+import { canPickFolder } from '../storage/nativeFolder';
 
 import { saveFileNative, isNative } from './native';
 
@@ -37,6 +40,8 @@ const worker = startBrowserBackend({
 
 // The storage layer's messages with the engine's worker (src/storage).
 connectStorage(worker as unknown as Worker);
+// A folder picked earlier: reach its budgets again before the engine syncs.
+if (canPickFolder()) void reconnectFolder(appHomeDeps()).catch(() => undefined);
 
 if (navigator.storage?.persist) {
   void navigator.storage.persist().catch(() => undefined);

@@ -23,10 +23,14 @@ export type StorageCommand =
   | { op: 'add-folder-store'; storeId: string; folder: string; device: string }
   | { op: 'remove-store'; storeId: string }
   | { op: 'place-new-budgets'; storeId: string | null }
-  | { op: 'check-folder'; folder: string; device: string };
+  | { op: 'check-folder'; folder: string; device: string }
+  | { op: 'owner-of'; fileId: string };
 
 /** App to worker. */
 export type StorageRequest = { type: '__budgetier-storage'; id: number; command: StorageCommand };
 
 /** Worker to app. */
 export type StorageReply = { type: '__budgetier-storage-reply'; id: number; result?: unknown; error?: string };
+
+/** Worker to app, once: the storage layer is loaded and takes commands. */
+export type StorageReady = { type: '__budgetier-storage-ready' };

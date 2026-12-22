@@ -17,6 +17,7 @@ import { useFeatureFlag } from '@actual-app/web/src/hooks/useFeatureFlag';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 
+import { isActualServer } from '../../storage/router';
 import { useShowError } from '../../ui/errors';
 import { Button, Header, ListRow, Money, Screen, Section } from '../../ui/kit';
 import { ActionSheet, Sheet } from '../../ui/Sheet';
@@ -200,7 +201,7 @@ export function ApiKeysScreen() {
   const [fileId] = useMetadataPref('cloudFileId');
   return (
     <ActualSetting title={t('API keys')} testId="api-keys-screen" back={t('More')}>
-      {serverURL && fileId ? (
+      {isActualServer(serverURL) && fileId ? (
         <ApiKeys key={`${serverURL}:${fileId}`} fileId={fileId} />
       ) : (
         <p className="s-hint">{t('API keys need a budget that syncs with your server.')}</p>

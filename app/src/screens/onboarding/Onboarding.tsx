@@ -14,6 +14,7 @@ import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { loggedIn } from '@actual-app/web/src/users/usersSlice';
 
+import { LOCAL_SERVER_URL } from '../../storage/router';
 import { Loading } from '../../ui/kit';
 
 import { BudgetFiles } from './BudgetFiles';
@@ -50,6 +51,7 @@ function OpenIdCallback() {
 // server: a phone app always asks for the server address.
 function SignedOut({ onFirstRun }: { onFirstRun: () => void }) {
   const serverURL = useServerURL();
+  const dispatch = useDispatch();
   const [state, setState] = useState<
     | { step: 'checking' }
     | { step: 'welcome' }
@@ -65,6 +67,13 @@ function SignedOut({ onFirstRun }: { onFirstRun: () => void }) {
       setState({ step: 'welcome' });
       return;
     }
+    // Budgets in a folder, with no Actual server: this app is the server,
+    // and signing in to it needs nothing from the person.
+    if (url === LOCAL_SERVER_URL) {
+      await send('subscribe-sign-in', { password: 'local', loginMethod: 'password' } as never);
+      await dispatch(loggedIn());
+      return;
+    }
     const result = await send('subscribe-needs-bootstrap', { url });
     if ('error' in result || !result.hasServer) {
       setState({ step: 'server' });
@@ -73,7 +82,7 @@ function SignedOut({ onFirstRun }: { onFirstRun: () => void }) {
     } else {
       setState({ step: 'login' });
     }
-  }, []);
+  }, [dispatch]);
 
   useEffect(() => {
     void check();

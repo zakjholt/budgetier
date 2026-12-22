@@ -17,6 +17,10 @@ import { saveSyncedPrefs } from '@actual-app/web/src/prefs/prefsSlice';
 import { useDispatch, useSelector } from '@actual-app/web/src/redux';
 import { getUserData, signOut } from '@actual-app/web/src/users/usersSlice';
 
+import { canPickFolder } from '../../storage/nativeFolder';
+import { isActualServer } from '../../storage/router';
+import { useBudgetHomeActions } from '../../storage/useBudgetHome';
+import { useShowError } from '../../ui/errors';
 import { Icon } from '../../ui/icons';
 import { Button, Empty, IconButton, Label, Loading } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
@@ -35,10 +39,10 @@ async function startInRegion(dispatch: ReturnType<typeof useDispatch>) {
   }
 }
 
-function describe(file: File, t: (s: string) => string) {
+function describe(file: File, t: (s: string) => string, inFolder: boolean) {
   switch (file.state) {
     case 'remote':
-      return t('On the server, not on this device yet');
+      return inFolder ? t('In your folder, not on this device yet') : t('On the server, not on this device yet');
     case 'synced':
       return t('Synced');
     case 'detached':
@@ -71,6 +75,11 @@ export function BudgetFiles({
   const files = useSelector(state => state.budgetfiles.allFiles) ?? [];
   const userData = useSelector(state => state.user.data);
   const serverURL = useServerURL();
+  const hasServer = isActualServer(serverURL);
+  const homes = useBudgetHomeActions();
+  const showError = useShowError();
+  const folders = canPickFolder();
+  const [openingFolder, setOpeningFolder] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [changingServer, setChangingServer] = useState(false);
@@ -191,13 +200,15 @@ export function BudgetFiles({
         <IconButton icon="settings" label={t('File settings')} onClick={() => dispatch(pushModal({ modal: { name: 'files-settings' } }))} />
       </div>
       <h2>{t('Your budgets')}</h2>
-      {serverURL ? (
+      {hasServer ? (
         <p className="s-hint">
           {t('Synced with')} {serverURL}
           {userData && 'displayName' in userData && userData.displayName ? ` · ${userData.displayName}` : ''}
         </p>
       ) : (
-        <p className="s-hint">{t('No server: budgets stay on this device.')}</p>
+        <p className="s-hint">
+          {serverURL ? t('No server: budgets stay on this device or in your folder.') : t('No server: budgets stay on this device.')}
+        </p>
       )}
       <div className="s-stack">
         {visible.length === 0 && (
@@ -214,7 +225,7 @@ export function BudgetFiles({
                 <span className="s-filecard-text">
                   <span className="s-filecard-name">{file.name}</span>
                   <Label>
-                    {describe(file, t)}
+                    {describe(file, t, !hasServer)}
                     {file.encryptKeyId ? ` · ${file.hasKey ? t('Encrypted') : t('Encrypted, key needed')}` : ''}
                   </Label>
                 </span>
@@ -232,6 +243,23 @@ export function BudgetFiles({
         <Button icon="download" block onClick={() => dispatch(pushModal({ modal: { name: 'import' } }))}>
           {t('Import a budget')}
         </Button>
+        {folders && (
+          <Button
+            icon="cloud"
+            block
+            busy={openingFolder}
+            data-testid="files-open-folder"
+            onClick={() => {
+              setOpeningFolder(true);
+              homes
+                .openFromFolder()
+                .catch(e => showError(t('That folder can’t be used.'), e))
+                .finally(() => setOpeningFolder(false));
+            }}
+          >
+            {t('Open a budget from a folder')}
+          </Button>
+        )}
         <Button variant="ghost" block onClick={onDemo}>
           {t('Try the demo budget')}
         </Button>
@@ -239,9 +267,9 @@ export function BudgetFiles({
       <div className="s-spacer" />
       <div className="s-stack">
         <Button variant="ghost" block onClick={() => setChangingServer(true)}>
-          {serverURL ? t('Change server') : t('Connect to a server')}
+          {hasServer ? t('Change server') : t('Connect to a server')}
         </Button>
-        {serverURL && (
+        {hasServer && (
           <Button variant="ghost" block onClick={() => void dispatch(signOut())}>
             {t('Sign out')}
           </Button>

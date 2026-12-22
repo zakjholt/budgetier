@@ -14,6 +14,7 @@ import { useAccountGroups } from '@actual-app/web/src/hooks/useAccountGroups';
 import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 
+import { isActualServer } from '../../storage/router';
 import { Icon } from '../../ui/icons';
 import { Button, Chip, Field, Input, Select } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -233,7 +234,7 @@ export function useAddAccountSheet(onAdded?: (account: AddedAccount) => void): {
     <AddAccountSheet
       onClose={() => setShown(false)}
       onAdded={onAdded ?? (account => void navigate(`/accounts/${account.id}`))}
-      onLinkBank={serverURL ? () => void navigate('/banks/link') : undefined}
+      onLinkBank={isActualServer(serverURL) ? () => void navigate('/banks/link') : undefined}
     />
   ) : null;
   return { open: () => setShown(true), sheet };

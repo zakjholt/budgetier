@@ -8,7 +8,7 @@
 // phone's native folder plugin.
 import { checkFolder } from './check';
 import { FolderStore } from './folderStore';
-import type { StorageReply, StorageRequest } from './messages';
+import type { StorageReady, StorageReply, StorageRequest } from './messages';
 import { RemoteFolder } from './remoteFolder';
 import { StorageRouter } from './router';
 
@@ -34,6 +34,8 @@ async function run(router: StorageRouter, { command }: StorageRequest): Promise<
       return true;
     case 'check-folder':
       return checkFolder(new RemoteFolder(scope, command.folder), command.device);
+    case 'owner-of':
+      return router.ownerOf(command.fileId);
   }
 }
 
@@ -55,4 +57,5 @@ if (!scope.__budgetierStorage) {
         } satisfies StorageReply),
     );
   });
+  scope.postMessage({ type: '__budgetier-storage-ready' } satisfies StorageReady);
 }

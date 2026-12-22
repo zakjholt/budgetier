@@ -37,6 +37,7 @@ import { RulesScreen } from './rules/RulesScreen';
 import { AppearanceScreen } from './settings/AppearanceScreen';
 import { AssistantSettingsScreen } from './settings/AssistantSettingsScreen';
 import { AboutScreen } from './settings/AboutScreen';
+import { BudgetHomeScreen } from './settings/BudgetHomeScreen';
 import { FolderCheckScreen } from './settings/FolderCheckScreen';
 import { ApiKeysScreen, BudgetTypeScreen, EncryptionScreen, FormatScreen, SignInMethodScreen } from './settings/BudgetFileSettings';
 import { EarlyFeaturesScreen } from './settings/EarlyFeaturesScreen';
@@ -265,6 +266,7 @@ export function Finances() {
             <Route path="/preferences/early" element={<Guard><EarlyFeaturesScreen /></Guard>} />
             <Route path="/preferences/about" element={<Guard><AboutScreen /></Guard>} />
             <Route path="/preferences/folder-check" element={<Guard><FolderCheckScreen /></Guard>} />
+            <Route path="/preferences/home" element={<Guard><BudgetHomeScreen /></Guard>} />
             <Route path="/server/sign-in" element={<Guard><SignInMethodScreen /></Guard>} />
             <Route path="/server/api-keys" element={<Guard><ApiKeysScreen /></Guard>} />
             {/* Actual's own settings pages: every setting in them has a home in Settings or More. */}

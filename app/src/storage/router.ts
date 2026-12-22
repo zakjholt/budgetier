@@ -69,6 +69,12 @@ export class StorageRouter {
     this.newBudgetsGoTo = storeId;
   }
 
+  /** The store that holds a budget, by its file id; null for the server or none. */
+  async ownerOf(fileId: string): Promise<string | null> {
+    const store = await this.storeFor(fileId, 'get-user-file-info');
+    return store?.id ?? null;
+  }
+
   get hasStores() {
     return this.stores.size > 0;
   }
@@ -80,7 +86,7 @@ export class StorageRouter {
 
     // Not a sync call, or nothing to route: send it on untouched.
     if (!endpoint || (!this.hasStores && !local)) {
-      if (local) return jsonResponse(404, { status: 'error', reason: 'not-found' });
+      if (local) return localAccountCall(url);
       return this.baseFetch(input, init);
     }
 
@@ -138,6 +144,52 @@ export class StorageRouter {
     }
     return jsonResponse(200, { status: 'ok', data: [...server, ...mine] });
   }
+}
+
+/**
+ * With no Actual server, the engine still needs a server to sign in to
+ * before it syncs a budget kept in a folder. These are that server's
+ * answers: one person, signed in, with nothing else a server offers.
+ */
+export const LOCAL_TOKEN = 'budgetier-local';
+
+function localAccountCall(url: string): Response {
+  const path = new URL(url).pathname.replace(/\/+$/, '');
+  switch (path) {
+    case '/info':
+      return jsonResponse(200, { build: { name: 'Budgetier', description: 'On this phone', version: 'local' } });
+    case '/account/needs-bootstrap':
+      return jsonResponse(200, {
+        status: 'ok',
+        data: {
+          bootstrapped: true,
+          loginMethod: 'password',
+          availableLoginMethods: [{ method: 'password', active: true, displayName: 'Password' }],
+          multiuser: false,
+        },
+      });
+    case '/account/login-methods':
+      return jsonResponse(200, {
+        status: 'ok',
+        methods: [{ method: 'password', active: true, displayName: 'Password' }],
+      });
+    case '/account/login':
+      return jsonResponse(200, { status: 'ok', data: { token: LOCAL_TOKEN } });
+    case '/account/validate':
+      return jsonResponse(200, {
+        status: 'ok',
+        data: { validated: true, userName: null, permission: 'ADMIN', userId: 'local', displayName: null, loginMethod: 'password' },
+      });
+    case '/account/logout':
+      return jsonResponse(200, { status: 'ok' });
+    default:
+      return jsonResponse(404, { status: 'error', reason: 'not-found', details: 'Needs an Actual server' });
+  }
+}
+
+/** Whether a server address is a real Actual server, not this app's own. */
+export function isActualServer(url: string | null | undefined) {
+  return !!url && !isLocalServer(url);
 }
 
 function fileIdOf(endpoint: SyncEndpoint, headers: Headers, body: Uint8Array): string | null {

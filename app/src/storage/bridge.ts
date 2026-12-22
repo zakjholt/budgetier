@@ -3,7 +3,7 @@
 // commands (add a folder store, run a folder check).
 import type { CheckResult } from './check';
 import type { Folder } from './folder';
-import type { FolderCall, FolderReply, StorageCommand, StorageReply, StorageRequest } from './messages';
+import type { FolderCall, FolderReply, StorageCommand, StorageReady, StorageReply, StorageRequest } from './messages';
 import { nativeFolder } from './nativeFolder';
 
 type Port = {
@@ -15,6 +15,9 @@ type Port = {
 const folders = new Map<string, Folder>([['picked', nativeFolder]]);
 
 let port: Port | null = null;
+let ready = false;
+/** Commands sent before the worker's storage layer loaded. */
+let queued: StorageRequest[] = [];
 let nextId = 1;
 const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
 
@@ -33,13 +36,18 @@ async function answer(call: FolderCall['call'], folder: Folder) {
 }
 
 /** Connects to the engine's worker once, at start-up (platform/preload.ts). */
-export function connectStorage(worker: Port, extraFolders?: Map<string, Folder>) {
+export function connectStorage(worker: Port, extraFolders?: Map<string, Folder>, { alreadyReady = false } = {}) {
   port = worker;
+  ready = alreadyReady;
   if (extraFolders) for (const [name, f] of extraFolders) folders.set(name, f);
   worker.addEventListener('message', event => {
-    const msg = event.data as FolderCall | StorageReply;
+    const msg = event.data as FolderCall | StorageReply | StorageReady;
     if (!msg || typeof msg !== 'object') return;
-    if (msg.type === '__budgetier-folder-call') {
+    if (msg.type === '__budgetier-storage-ready') {
+      ready = true;
+      for (const request of queued) worker.postMessage(request);
+      queued = [];
+    } else if (msg.type === '__budgetier-folder-call') {
       const folder = folders.get(msg.folder);
       const reply = (r: Omit<FolderReply, 'type' | 'id'>) =>
         worker.postMessage({ type: '__budgetier-folder-reply', id: msg.id, ...r } satisfies FolderReply);
@@ -66,7 +74,9 @@ export function storageCommand<T = unknown>(command: StorageCommand): Promise<T>
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     waiting.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    port!.postMessage({ type: '__budgetier-storage', id, command } satisfies StorageRequest);
+    const request: StorageRequest = { type: '__budgetier-storage', id, command };
+    if (ready) port!.postMessage(request);
+    else queued.push(request);
   });
 }
 
