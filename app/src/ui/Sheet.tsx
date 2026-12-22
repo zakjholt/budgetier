@@ -1,8 +1,37 @@
 // A bottom sheet for pickers and action menus.
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Icon, type IconName } from './icons';
 import { cx, IconButton } from './kit';
+
+/**
+ * How far the bottom of the visible page sits above the bottom of the layout
+ * viewport: the keyboard in iPhone Safari, which covers the page instead of
+ * resizing it, or browser bars drawn over the page. 0 where the page resizes,
+ * as in the phone apps.
+ */
+export function coveredBottom(innerHeight: number, view: { height: number; offsetTop: number }) {
+  const gap = Math.round(innerHeight - view.height - view.offsetTop);
+  return gap > 1 ? gap : 0;
+}
+
+export function useCoveredBottom() {
+  const [covered, setCovered] = useState(0);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setCovered(coveredBottom(window.innerHeight, vv));
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, []);
+  return covered;
+}
 
 export function Sheet({
   title,
@@ -22,8 +51,13 @@ export function Sheet({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
-    <div className="s-sheet-backdrop" onClick={onClose}>
+  // Keep the whole sheet, and the button at its foot, above what covers the page.
+  const covered = useCoveredBottom();
+  // Drawn at the top of the page, outside the screen it opens from: iPhone
+  // Safari can clip a fixed layer to the scrolling screen it sits in, which
+  // left the bottom of the sheet behind the tab bar.
+  return createPortal(
+    <div className="s-sheet-backdrop" onClick={onClose} style={covered ? ({ bottom: covered, '--safe-bottom': '0px' } as CSSProperties) : undefined}>
       <div
         className="s-sheet"
         role="dialog"
@@ -38,7 +72,8 @@ export function Sheet({
         </div>
         <div className="s-sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

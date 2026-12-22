@@ -178,12 +178,12 @@ export function MoveMoney({
     <div className="s-move" data-testid="move-money">
       <div className="s-move-top">
         <Segmented
-          label={t('Direction')}
+          label={t('Move money out of or into {{name}}', { name: category.name })}
           value={dir}
           onChange={switchDir}
           options={[
-            { value: 'out', label: t('Out of {{name}}', { name: category.name }) },
-            { value: 'in', label: t('Into {{name}}', { name: category.name }) },
+            { value: 'out', label: t('Move out') },
+            { value: 'in', label: t('Move in') },
           ]}
         />
         <div className="s-amount-edit-field">

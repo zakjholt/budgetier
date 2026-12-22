@@ -185,8 +185,9 @@ test('move money from one category to another, in the sheet', async () => {
   const sheet = await openSheet('Coffee');
   await user.click(within(sheet).getByRole('button', { name: /^Move money/ }));
   const move = await screen.findByTestId('move-money', {}, T);
-  // Out of Coffee, starting at what it has left.
-  expect(within(move).getByRole('tab', { name: 'Out of Coffee' }).getAttribute('aria-selected')).toBe('true');
+  // Moving out of Coffee, starting at nothing.
+  expect(within(move).getByRole('tablist', { name: /out of or into Coffee/ })).toBeTruthy();
+  expect(within(move).getByRole('tab', { name: 'Move out' }).getAttribute('aria-selected')).toBe('true');
   const amount = within(move).getByTestId('move-amount');
   await user.clear(amount);
   await user.type(amount, '5.00');
