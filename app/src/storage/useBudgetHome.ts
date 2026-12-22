@@ -7,6 +7,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { loadAllFiles, loadBudget } from '@actual-app/web/src/budgetfiles/budgetfilesSlice';
 import { useServerURL, useSetServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
+import { removeNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { loadPrefs } from '@actual-app/web/src/prefs/prefsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
 
@@ -54,6 +55,8 @@ export function useKeepOnDevice(budgetId: string | null | undefined, cloudFileId
         const url = (await send('get-server-url')) as string | null;
         if (url) await setServerURL(url, { validate: false });
         await dispatch(loadPrefs());
+        // The budget now syncs, so Actual's offer to register it is out of date.
+        dispatch(removeNotification({ id: 'register-file' }));
       })
       // Tried again the next time the budget opens.
       .catch(() => tried.current.delete(budgetId));

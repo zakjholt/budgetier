@@ -9,12 +9,12 @@
 // was, so nothing is lost and the person can go back to it.
 import type { StorageCommand } from './messages';
 import type { PickedFolder } from './nativeFolder';
-import { isActualServer, LOCAL_SERVER_URL } from './router';
+import { DEVICE_STORE_ID, isActualServer, LOCAL_SERVER_URL } from './router';
 
 export type BudgetHome = 'phone' | 'device' | 'server' | 'folder' | 'drive';
 
 export const FOLDER_STORE = 'folder';
-export const DEVICE_STORE = 'device';
+export const DEVICE_STORE = DEVICE_STORE_ID;
 export const DRIVE_STORE = 'drive';
 const NEW_BUDGETS_KEY = 'budgetier.storage.newBudgets';
 

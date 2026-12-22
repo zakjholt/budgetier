@@ -144,6 +144,17 @@ test('a new budget on this device is saved to the app\'s folder and syncs there'
   expect(recordIn(pickedDir, 'New on device')).toBeNull();
 });
 
+test('after a restart, a budget made before any budget opens is still saved to the app\'s folder', async () => {
+  // As when the app starts: its own folder is added, but nothing has said
+  // where new budgets go yet.
+  router.placeNewBudgets(null);
+  await send(lib, 'create-budget', { budgetName: 'Made after restart', testMode: false });
+  const made = (await send(lib, 'get-budgets')).find((f: { name: string }) => f.name === 'Made after restart');
+  expect(made.cloudFileId).toBeTruthy();
+  expect(recordIn(deviceDir, 'Made after restart')).toBeTruthy();
+  await send(lib, 'api/sync');
+});
+
 test('after picking a folder, new budgets go to that folder instead', async () => {
   expect(await startInFolder(deps)).toMatchObject({ picked: true });
   await send(lib, 'create-budget', { budgetName: 'In my folder', testMode: false });
@@ -151,7 +162,7 @@ test('after picking a folder, new budgets go to that folder instead', async () =
   expect(recordIn(pickedDir, 'In my folder')).toBeTruthy();
   expect(recordIn(deviceDir, 'In my folder')).toBeNull();
   const files = (await send(lib, 'get-remote-files')) as Array<{ name: string }>;
-  expect(files.map(f => f.name).sort()).toEqual(['In my folder', 'New on device', 'Old phone budget']);
+  expect(files.map(f => f.name).sort()).toEqual(['In my folder', 'Made after restart', 'New on device', 'Old phone budget']);
 });
 
 test('copying a budget to Google Drive leaves the one in the folder as it was', async () => {

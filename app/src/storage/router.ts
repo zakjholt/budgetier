@@ -14,6 +14,9 @@ type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Respo
  * The server address the engine uses when no Actual server is connected.
  * ".invalid" is reserved, so nothing sent there can reach the internet.
  */
+/** The store for the app's own folder on the phone (budgetHome.ts's DEVICE_STORE). */
+export const DEVICE_STORE_ID = 'device';
+
 export const LOCAL_SERVER_URL = 'https://budgetier.invalid';
 
 /** The sync call an address names, if it is one. */
@@ -97,7 +100,7 @@ export class StorageRouter {
       if (endpoint === 'list-user-files') return await this.listAll(input, init, local);
 
       const fileId = fileIdOf(endpoint, request.headers, body);
-      const store = await this.storeFor(fileId, endpoint);
+      const store = await this.storeFor(fileId, endpoint, local);
       if (!store) {
         if (local) return new Response('file-not-found', { status: 400 });
         return await this.baseFetch(input, init);
@@ -109,7 +112,7 @@ export class StorageRouter {
     }
   };
 
-  private async storeFor(fileId: string | null, endpoint: SyncEndpoint) {
+  private async storeFor(fileId: string | null, endpoint: SyncEndpoint, local = false) {
     if (!fileId) return null;
     const known = this.owners.get(fileId);
     if (known && this.stores.has(known)) return this.stores.get(known)!;
@@ -119,9 +122,14 @@ export class StorageRouter {
         return store;
       }
     }
-    if (endpoint === 'upload-user-file' && this.newBudgetsGoTo) {
-      this.owners.set(fileId, this.newBudgetsGoTo);
-      return this.stores.get(this.newBudgetsGoTo)!;
+    if (endpoint === 'upload-user-file') {
+      // With no Actual server, a new budget has nowhere else to go: the app's
+      // own folder takes it, as on the first-run choice "On this device".
+      const target = this.newBudgetsGoTo ?? (local && this.stores.has(DEVICE_STORE_ID) ? DEVICE_STORE_ID : null);
+      if (target) {
+        this.owners.set(fileId, target);
+        return this.stores.get(target)!;
+      }
     }
     return null;
   }
