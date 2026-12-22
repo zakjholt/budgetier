@@ -5,8 +5,9 @@
 #
 # Each run also keeps a preview build to try on a phone, under the run's
 # Artifacts: "Budgetier preview" (app.budgetier.preview), which installs
-# beside the real app with its own data. The APK is signed with a throwaway
-# key; the iPhone build is unsigned, like the releases.
+# beside the real app with its own data. The APK is signed with a test key
+# kept between runs, so previews install over each other; the iPhone build
+# is unsigned, like the releases.
 name: Native build
 
 on:
@@ -76,22 +77,39 @@ jobs:
 
       - name: Build the preview APK
         working-directory: mobile/android
+        # Each preview counts up, so Android takes it as an update.
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: ./gradlew --no-daemon assemblePreview
 
-      - name: Sign the preview APK with a throwaway key
+      # The preview's test key is kept between runs, so each new preview
+      # installs over the last one. It lives in the workflow's cache, not
+      # the repository. The cache drops it after a week without a preview
+      # build; the next run then makes a new key, and that one preview has
+      # to replace the old one by hand.
+      - name: Restore the preview's test key
+        uses: actions/cache@v4
+        with:
+          path: ~/.budgetier-preview
+          key: budgetier-preview-key-v1
+
+      - name: Sign the preview APK with its test key
         shell: bash
         run: |
           set -euo pipefail
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          KEYSTORE="$RUNNER_TEMP/preview.jks"
-          keytool -genkeypair -keystore "$KEYSTORE" -storepass preview -keypass preview \
-            -alias preview -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Budgetier preview"
+          KEYSTORE="$HOME/.budgetier-preview/preview.jks"
+          if [ ! -f "$KEYSTORE" ]; then
+            mkdir -p "$(dirname "$KEYSTORE")"
+            keytool -genkeypair -keystore "$KEYSTORE" -storepass preview -keypass preview \
+              -alias preview -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Budgetier preview"
+          fi
           mkdir -p out
           "$BUILD_TOOLS/zipalign" -p -f 4 mobile/android/app/build/outputs/apk/preview/app-preview-unsigned.apk out/aligned.apk
           "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:preview --ks-key-alias preview \
             --key-pass pass:preview --out out/Budgetier-preview.apk out/aligned.apk
           "$BUILD_TOOLS/apksigner" verify out/Budgetier-preview.apk
-          rm -f "$KEYSTORE" out/aligned.apk
+          rm -f out/aligned.apk
 
       - name: Keep the preview APK
         uses: actions/upload-artifact@v4

@@ -34,6 +34,7 @@ import { ExposeNavigate } from '@actual-app/web/src/util/router-tools';
 import { Finances } from './screens/Finances';
 import { Onboarding } from './screens/onboarding/Onboarding';
 import { Brand } from './screens/onboarding/ServerSetup';
+import { useKeepOnDevice } from './storage/useBudgetHome';
 import { useAppearance } from './theme/appearance';
 import { SignalThemeStyle } from './theme/SignalThemeStyle';
 import { Toasts } from './ui/Toasts';
@@ -47,6 +48,7 @@ function AppInner() {
   const dispatch = useDispatch();
   const userData = useSelector(state => state.user.data);
   const loadingText = useSelector(state => state.app.loadingText);
+  useKeepOnDevice(budgetId, cloudFileId);
 
   useEffect(() => {
     setI18NextLanguage(null);

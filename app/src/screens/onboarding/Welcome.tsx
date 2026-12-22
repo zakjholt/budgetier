@@ -1,7 +1,10 @@
 // The first screen of a new install: three equal ways to start. A budget on
-// this phone opens straight away; a server goes on to its address; the demo
-// opens a sample budget.
+// this device opens straight away (on the phone apps, saved as a file in the
+// app's own folder, or a folder they pick); a server goes on to its address;
+// the demo opens a sample budget.
 import { useState } from 'react';
+
+import { Capacitor } from '@capacitor/core';
 import { useTranslation } from 'react-i18next';
 
 import { loggedIn } from '@actual-app/web/src/users/usersSlice';
@@ -59,10 +62,23 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
 
   async function onLocal() {
     setBusy('local');
-    // Tell the budget list to make a budget before it shows, so this opens
-    // straight into a new budget.
-    onLocalStarted();
-    await startLocal();
+    if (!folders) {
+      // Tell the budget list to make a budget before it shows, so this opens
+      // straight into a new budget.
+      onLocalStarted();
+      await startLocal();
+      return;
+    }
+    try {
+      const { existing } = await homes.startOnDevice();
+      // Budgets already in the app's folder, as after the app's storage was
+      // cleared: show them rather than starting a new one.
+      if (!existing) onLocalStarted();
+      await dispatch(loggedIn());
+    } catch (e) {
+      showError(t('Your budget couldn’t be set up on this device.'), e);
+      setBusy(null);
+    }
   }
 
   // A budget kept in a folder they pick: backed up, and other phones can
@@ -109,24 +125,19 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
       <div className="s-stack">
         <Door
           icon="device"
-          title={t('On this phone')}
-          text={t('Start now, nothing to set up. Your budget stays on this phone and isn’t backed up anywhere else.')}
+          title={t('On this device')}
+          text={
+            !folders
+              ? t('Start now, nothing to set up. Your budget stays in this browser and isn’t backed up anywhere else.')
+              : Capacitor.getPlatform() === 'ios'
+                ? t('Start now, nothing to set up. Saved as a file on this iPhone, which iOS keeps when space is low and includes in your backups.')
+                : t('Start now, nothing to set up. Saved as a file in Budgetier on this phone. You can add a folder as a backup later.')
+          }
           busy={busy === 'local'}
           disabled={busy != null}
           onClick={() => void onLocal()}
           testId="start-local"
         />
-        {folders && (
-          <Door
-            icon="cloud"
-            title={t('In a folder I pick')}
-            text={t('Kept in a folder such as iCloud Drive, so it’s backed up and your other phones can open it. No server needed.')}
-            busy={busy === 'folder'}
-            disabled={busy != null}
-            onClick={() => void onFolder()}
-            testId="start-folder"
-          />
-        )}
         <Door
           icon="server"
           title={t('On my Actual server')}
@@ -146,16 +157,30 @@ export function Welcome({ onServer, onLocalStarted }: { onServer: () => void; on
         />
       </div>
       {folders && (
-        <button
-          type="button"
-          className="s-btn s-btn-ghost s-btn-block"
-          onClick={() => void onOpenFolder()}
-          disabled={busy != null}
-          data-testid="open-folder"
-        >
-          {busy === 'open-folder' ? <Spinner size={14} /> : null}
-          {t('Open a budget from a folder')}
-        </button>
+        <>
+          <button
+            type="button"
+            className="s-btn s-btn-ghost s-btn-block"
+            onClick={() => void onFolder()}
+            disabled={busy != null}
+            data-testid="start-folder"
+          >
+            {busy === 'folder' ? <Spinner size={14} /> : null}
+            {Capacitor.getPlatform() === 'ios'
+              ? t('Or keep it in a folder you pick, such as iCloud Drive')
+              : t('Or keep it in a folder you pick')}
+          </button>
+          <button
+            type="button"
+            className="s-btn s-btn-ghost s-btn-block"
+            onClick={() => void onOpenFolder()}
+            disabled={busy != null}
+            data-testid="open-folder"
+          >
+            {busy === 'open-folder' ? <Spinner size={14} /> : null}
+            {t('Open a budget from a folder')}
+          </button>
+        </>
       )}
       <div className="s-spacer" />
       <ServerExplainer open={explain} onToggle={() => setExplain(o => !o)} />

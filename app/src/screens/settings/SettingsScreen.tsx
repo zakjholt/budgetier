@@ -219,7 +219,9 @@ export function SettingsScreen() {
               ? t('In a folder you picked')
               : home === 'server'
                 ? t('On your Actual server')
-                : t('On this phone only')
+                : home === 'device'
+                  ? t('On this device, saved as a file')
+                  : t('On this device only')
           }
           onClick={() => navigate('/preferences/home')}
           chevron
@@ -229,7 +231,7 @@ export function SettingsScreen() {
         <ListRow
           icon="lock"
           title={t('Encryption')}
-          subtitle={canEncrypt ? t('Set or change your budget’s password') : t('Needs a server or a folder. This budget is only on this phone.')}
+          subtitle={canEncrypt ? t('Set or change your budget’s password') : t('Needs a server or a folder. This budget is only on this device.')}
           right={canEncrypt ? <OnOff on={Boolean(encryptKeyId)} /> : <span className="t-dim s-label">{t('Not available')}</span>}
           onClick={canEncrypt ? () => navigate('/preferences/encryption') : undefined}
           chevron={canEncrypt}

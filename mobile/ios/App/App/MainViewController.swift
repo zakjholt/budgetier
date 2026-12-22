@@ -433,8 +433,28 @@ class FolderPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
     }
 
     /// Runs `work` with the folder open, off the main thread.
+    /// The app's own folder, which it uses without asking: Documents/Budgets.
+    /// iOS doesn't clear it to free space, and it's in iCloud and computer
+    /// backups of the iPhone.
+    private func deviceFolder() throws -> URL {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            throw NSError(domain: "FolderPlugin", code: 3)
+        }
+        let dir = docs.appendingPathComponent("Budgets", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     private func withFolder(_ call: CAPPluginCall, _ work: @escaping (URL) throws -> Void) {
         queue.async {
+            if call.getString("where") == "device" {
+                do {
+                    try work(try self.deviceFolder())
+                } catch {
+                    call.reject(error.localizedDescription, "folder-failed")
+                }
+                return
+            }
             guard let root = self.openFolder() else {
                 call.reject("Pick the folder again.", "no-access")
                 return

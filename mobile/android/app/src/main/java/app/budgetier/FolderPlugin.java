@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
 import androidx.documentfile.provider.DocumentFile;
+import java.io.File;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -126,6 +127,17 @@ public class FolderPlugin extends Plugin {
     }
 
     private DocumentFile root(PluginCall call) {
+        // The app's own folder, which it uses without asking: inside the
+        // app's storage, so Android doesn't clear it to free space and it's
+        // in the phone's backups, but it goes if the app is removed.
+        if ("device".equals(call.getString("where"))) {
+            File dir = new File(getContext().getFilesDir(), "budgets");
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                call.reject("Couldn't make the app's budget folder.", "no-access");
+                return null;
+            }
+            return DocumentFile.fromFile(dir);
+        }
         Uri tree = savedTree();
         if (tree == null || !hasAccess(tree)) {
             call.reject("Pick the folder again.", "no-access");

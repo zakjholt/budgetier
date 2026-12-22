@@ -5,7 +5,7 @@ import { send } from '@actual-app/core/platform/client/connection';
 import { storageCommand } from './bridge';
 import type { HomeDeps } from './budgetHome';
 import { deviceName } from './device';
-import { currentFolder, pickFolder } from './nativeFolder';
+import { canPickFolder, currentFolder, pickFolder } from './nativeFolder';
 
 export function appHomeDeps(): HomeDeps {
   return {
@@ -14,5 +14,6 @@ export function appHomeDeps(): HomeDeps {
     currentFolder,
     pickFolder,
     device: deviceName(),
+    hasDeviceFolder: canPickFolder(),
   };
 }

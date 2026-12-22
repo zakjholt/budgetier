@@ -1,9 +1,11 @@
-// Settings › Where this budget lives: on this phone only, on an Actual
-// server, or in a folder the person picked (iCloud Drive, a folder on the
-// phone). Moving it is always a copy that opens in its place: the budget it
+// Settings › Where this budget lives: on this device (a file in the app's
+// own folder on the phone apps), on an Actual server, or in a folder the
+// person picked (iCloud Drive, a folder on the phone). Moving it is always a copy that opens in its place: the budget it
 // came from stays as it was, so nothing is lost and they can go back to it.
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { Capacitor } from '@capacitor/core';
 
 import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
@@ -41,12 +43,17 @@ export function BudgetHomeScreen() {
   if (!where || !budgetId) return <Loading />;
 
   const folderName = folder?.picked ? folder.name ?? t('your folder') : t('your folder');
+  const ios = Capacitor.getPlatform() === 'ios';
   const lead =
     where === 'folder'
       ? t('In {{folder}}. Each phone that opens it from this folder stays in step, and the folder keeps a full copy.', { folder: folderName })
       : where === 'server'
         ? t('On your Actual server, {{server}}.', { server: (serverURL ?? '').replace(/^https?:\/\//, '') })
-        : t('On this phone only. It isn’t kept anywhere else, so if this phone is lost or the app is removed, it goes too.');
+        : where === 'device'
+          ? ios
+            ? t('On this iPhone, saved as a file that iOS keeps when space is low and includes in your iPhone backups. To share it with another phone, copy it into a folder such as iCloud Drive.')
+            : t('On this phone, saved as a file in Budgetier’s storage. It goes if the app is removed, so copying it into a folder you back up keeps a spare.')
+          : t('On this device only. It isn’t kept anywhere else, so if this device is lost or the app is removed, it goes too.');
 
   const moves: Record<Move, { title: string; about: string; button: string; label: string }> = {
     'to-folder': {
@@ -54,26 +61,38 @@ export function BudgetHomeScreen() {
       about:
         where === 'server'
           ? t('Makes a copy of this budget in a folder you pick, such as iCloud Drive, and opens the copy. The budget on your server stays as it is, so you can go back to it.')
-          : t('Makes a copy of this budget in a folder you pick, such as iCloud Drive, and opens the copy. This phone’s budget stays as it is, so you can go back to it.'),
+          : t('Makes a copy of this budget in a folder you pick, such as iCloud Drive, and opens the copy. The budget on this device stays as it is, so you can go back to it.'),
       button: t('Pick a folder and copy'),
       label: t('folder'),
     },
     'to-phone': {
-      title: t('Copy it to this phone only'),
-      about: t('Makes a copy that stays on this phone and opens it. The budget in the folder stays as it is.'),
-      button: t('Copy to this phone'),
-      label: t('this phone'),
+      title: t('Copy it to this device'),
+      about:
+        where === 'server'
+          ? t('Makes a copy that stays on this device and opens it. The budget on your server stays as it is.')
+          : t('Makes a copy that stays on this device and opens it. The budget in the folder stays as it is.'),
+      button: t('Copy to this device'),
+      label: t('this device'),
     },
     'to-server': {
       title: t('Copy it to your Actual server'),
-      about: t('Makes a copy on your Actual server and opens it. The budget in the folder stays as it is.'),
+      about: t('Makes a copy on your Actual server and opens it. This budget stays as it is.'),
       button: t('Copy to the server'),
       label: t('server'),
     },
   };
 
+  const server: Move[] = hasServer ? ['to-server'] : [];
   const shown: Move[] =
-    where === 'folder' ? ['to-phone', ...(hasServer ? (['to-server'] as Move[]) : [])] : folders ? ['to-folder'] : [];
+    where === 'folder'
+      ? ['to-phone', ...server]
+      : where === 'device'
+        ? ['to-folder', ...server]
+        : where === 'server'
+          ? [...(folders ? (['to-folder', 'to-phone'] as Move[]) : [])]
+          : folders
+            ? ['to-folder']
+            : [];
 
   const onMove = async (move: Move) => {
     setMoving(true);

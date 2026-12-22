@@ -4,7 +4,7 @@
 import type { CheckResult } from './check';
 import type { Folder } from './folder';
 import type { FolderCall, FolderReply, StorageCommand, StorageReady, StorageReply, StorageRequest } from './messages';
-import { nativeFolder } from './nativeFolder';
+import { deviceFolder, nativeFolder } from './nativeFolder';
 
 type Port = {
   postMessage(message: unknown, transfer?: Transferable[]): void;
@@ -12,7 +12,10 @@ type Port = {
 };
 
 /** The folders the worker may ask for, by name. */
-const folders = new Map<string, Folder>([['picked', nativeFolder]]);
+const folders = new Map<string, Folder>([
+  ['picked', nativeFolder],
+  ['device', deviceFolder],
+]);
 
 let port: Port | null = null;
 let ready = false;

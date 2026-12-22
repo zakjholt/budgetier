@@ -67,6 +67,7 @@ beforeAll(async () => {
       return { picked: true, canUse: true, name: 'Budgets' };
     },
     device: 'Phone A',
+    hasDeviceFolder: false,
   };
 
   await send(lib, 'create-budget', { budgetName: 'Home budget', testMode: false });
