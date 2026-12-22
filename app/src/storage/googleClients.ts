@@ -4,7 +4,7 @@
 // which need no ID here). Empty until the project is set up, and Google
 // Drive stays hidden in the app while the one for this platform is empty.
 export const GOOGLE_CLIENTS: { web: string; ios: Record<string, string> } = {
-  web: '',
+  web: '68641655764-9cebhbd3mjjg36o82visrv9031uoq4lp.apps.googleusercontent.com',
   ios: {
     'app.budgetier': '',
     'app.budgetier.preview': '',
