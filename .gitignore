@@ -3,6 +3,7 @@ vendor/
 app/dist/
 app/dist-mobile/
 app/public/kcab/
+app/public/storage/
 app/public/data/
 app/public/sql-wasm.wasm
 app/public/data-file-index.txt

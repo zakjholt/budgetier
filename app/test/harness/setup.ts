@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 
 import actualWeb from '@actual-app/web/package.json';
 
+import { StorageRouter } from '../../src/storage/router';
+
 type Size = { height: number; width: number };
 vi.mock('react-virtualized-auto-sizer', () => {
   const AutoSizer = (props: { renderProp?: (s: Size) => ReactNode; children?: (s: Size) => ReactNode }) => {
@@ -55,7 +57,12 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
 
 // Under jsdom, typed arrays made by the backend can come from another realm,
 // and Node's fetch then sends them as text. Normalise request bodies.
+// Then, as in the app's engine worker, the storage router: with no stores
+// added it sends every request on untouched, so every test also checks that
+// the router changes nothing for a budget on an Actual server.
 const nodeFetch = globalThis.fetch;
+const storageRouter = new StorageRouter(nodeFetch);
+(globalThis as any).__budgetierStorage = storageRouter;
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const body = init?.body as unknown;
   if (body && typeof body === 'object' && 'byteLength' in (body as object) && !(body instanceof Buffer)) {
@@ -70,5 +77,5 @@ globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const { 'Content-Length': _a, 'content-length': _b, ...rest } = init.headers as Record<string, string>;
     init = { ...init, headers: rest };
   }
-  return nodeFetch(input as never, init);
+  return storageRouter.fetch(input as never, init);
 }) as typeof fetch;

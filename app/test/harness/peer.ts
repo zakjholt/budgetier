@@ -19,7 +19,7 @@ export type Peer = {
 
 export async function desktop(
   syncId: string,
-  options: { write?: object; e2ePassword?: string; month?: string } = {},
+  options: { write?: object; e2ePassword?: string; month?: string; serverURL?: string } = {},
 ): Promise<Peer> {
   const script = path.join(__dirname, 'desktop-peer.cjs');
   const month = options.month ?? monthUtils.currentMonth();

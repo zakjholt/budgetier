@@ -57,6 +57,32 @@ async function stageBackend(mode: 'production' | 'development') {
   return match[1];
 }
 
+// The storage router (src/storage) runs inside the engine's worker, which
+// loads plain scripts, so it is built on its own as one script.
+async function stageStorage(mode: 'production' | 'development') {
+  await build({
+    configFile: false,
+    root: appDir,
+    mode,
+    logLevel: 'warn',
+    publicDir: false,
+    resolve: { alias: sharedAliases },
+    build: {
+      target: 'es2022',
+      outDir: path.join(publicDir, 'storage'),
+      emptyOutDir: true,
+      sourcemap: true,
+      minify: mode === 'production',
+      lib: {
+        entry: path.join(appDir, 'src/storage/worker.ts'),
+        formats: ['iife'],
+        name: 'BudgetierStorage',
+        fileName: () => 'storage.worker.js',
+      },
+    },
+  });
+}
+
 // The web build fills in its service worker with every file it needs.
 const serviceWorker = (outDir: string): Plugin => ({
   name: 'budgetier-service-worker',
@@ -96,6 +122,7 @@ export default defineConfig(async ({ command, mode }) => {
           )
         : stageBackend(command === 'build' ? 'production' : 'development'),
       stagePublicData(),
+      stageStorage(command === 'build' ? 'production' : 'development'),
     ]);
     process.env.REACT_APP_BACKEND_WORKER_HASH = hash;
   }

@@ -68,6 +68,19 @@ self.addEventListener('message', async event => {
         const hash = msg.hash;
         const storageBackend = msg.storageBackend ?? 'opfs';
 
+        // Budgetier: the storage router goes in front of fetch before the
+        // engine loads, because the engine keeps the fetch it finds. If it
+        // can't load, the engine runs as before, talking to the server
+        // directly.
+        try {
+          await importScriptsWithRetry(
+            `${msg.publicUrl}/storage/storage.worker.js?h=${hash}`,
+            { maxRetries: isDev ? 5 : 3 },
+          );
+        } catch {
+          // Carry on without it.
+        }
+
         // A single failed importScripts bricks the SharedWorker until
         // it's evicted, so retry in production too.
         await importScriptsWithRetry(
