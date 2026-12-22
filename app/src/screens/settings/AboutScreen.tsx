@@ -10,7 +10,9 @@ import { resetSync } from '@actual-app/web/src/app/appSlice';
 import { useMetadataPref } from '@actual-app/web/src/hooks/useMetadataPref';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
 import { useDispatch } from '@actual-app/web/src/redux';
+import { useNavigate } from 'react-router';
 
+import { canPickFolder } from '../../storage/nativeFolder';
 import { useShowError } from '../../ui/errors';
 import { Button, Header, ListRow, Screen, Section } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -26,6 +28,7 @@ export function appVersion(): string {
 export function AboutScreen() {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const showError = useShowError();
   const [budgetId] = useMetadataPref('id');
   const [syncId] = useMetadataPref('groupId');
@@ -99,6 +102,18 @@ export function AboutScreen() {
         ))}
       </Section>
       <p className="s-hint s-settings-hint">{t('Each one asks before it runs.')}</p>
+
+      {canPickFolder() && (
+        <Section title={t('Coming soon')}>
+          <ListRow
+            title={t('Folder check')}
+            subtitle={t('Try keeping a budget in a folder you pick')}
+            onClick={() => navigate('/preferences/folder-check')}
+            chevron
+            testId="about-folder-check"
+          />
+        </Section>
+      )}
 
       {asking && (
         <Sheet title={repairs[asking].title} onClose={() => setAsking(null)} testId="repair-confirm">

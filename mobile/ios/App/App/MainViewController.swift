@@ -1,6 +1,7 @@
 import Capacitor
 import CryptoKit
 import SafariServices
+import UniformTypeIdentifiers
 import Security
 import UIKit
 import Vision
@@ -15,6 +16,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SecretStorePlugin())
         bridge?.registerPluginInstance(TextReaderPlugin())
         bridge?.registerPluginInstance(BankBrowserPlugin())
+        bridge?.registerPluginInstance(FolderPlugin())
     }
 
 }
@@ -323,5 +325,213 @@ class BankBrowserPlugin: CAPPlugin, CAPBridgedPlugin, SFSafariViewControllerDele
     func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
         safari = nil
         notifyListeners("browserFinished", data: [:])
+    }
+}
+
+// A folder the person picks for their budget files (src/storage/folder.ts):
+// On My iPhone, iCloud Drive, or any app with a Files extension. The picker
+// gives access to that folder and everything in it; a bookmark kept in the
+// app's Application Support folder (which iOS doesn't clear when space runs
+// low, unlike the web view's storage) keeps that access across launches.
+// Reads and writes go through a file coordinator, as Apple asks for shared
+// folders, and files iCloud hasn't downloaded yet are asked for and picked
+// up on a later look.
+class FolderPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegate {
+
+    let identifier = "FolderPlugin"
+    let jsName = "BudgetierFolder"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "pick", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "current", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "forget", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "list", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listDirs", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "read", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "write", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var pickCall: CAPPluginCall?
+    private let queue = DispatchQueue(label: "app.budgetier.folder")
+
+    private var bookmarkFile: URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("budget-folder.bookmark")
+    }
+
+    /// The picked folder, with access started; nil when none or access is gone.
+    private func openFolder() -> URL? {
+        guard let file = bookmarkFile, let data = try? Data(contentsOf: file) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else { return nil }
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        if stale, let fresh = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil) {
+            try? fresh.write(to: file, options: .atomic)
+        }
+        return url
+    }
+
+    private func describe(_ url: URL?) -> [String: Any] {
+        guard let url = url else { return ["picked": false] }
+        return ["picked": true, "id": url.path, "name": url.lastPathComponent, "canUse": FileManager.default.isWritableFile(atPath: url.path)]
+    }
+
+    @objc func pick(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else {
+                call.reject("The app isn't ready to show the folder picker.")
+                return
+            }
+            self.pickCall = call
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
+            picker.delegate = self
+            picker.allowsMultipleSelection = false
+            presenter.present(picker, animated: true)
+        }
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let call = pickCall else { return }
+        pickCall = nil
+        guard let url = urls.first else {
+            call.resolve(["picked": false, "cancelled": true])
+            return
+        }
+        guard url.startAccessingSecurityScopedResource() else {
+            call.reject("This folder can't be opened. Pick another one.")
+            return
+        }
+        defer { url.stopAccessingSecurityScopedResource() }
+        do {
+            let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
+            guard let file = bookmarkFile else { throw NSError(domain: "FolderPlugin", code: 1) }
+            try data.write(to: file, options: .atomic)
+            call.resolve(describe(url))
+        } catch {
+            call.reject("This folder can't be kept. Pick another one.")
+        }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        pickCall?.resolve(["picked": false, "cancelled": true])
+        pickCall = nil
+    }
+
+    @objc func current(_ call: CAPPluginCall) {
+        let url = openFolder()
+        defer { url?.stopAccessingSecurityScopedResource() }
+        if url == nil, let file = bookmarkFile, FileManager.default.fileExists(atPath: file.path) {
+            call.resolve(["picked": true, "canUse": false, "name": "Folder"])
+            return
+        }
+        call.resolve(describe(url))
+    }
+
+    @objc func forget(_ call: CAPPluginCall) {
+        if let file = bookmarkFile { try? FileManager.default.removeItem(at: file) }
+        call.resolve()
+    }
+
+    /// Runs `work` with the folder open, off the main thread.
+    private func withFolder(_ call: CAPPluginCall, _ work: @escaping (URL) throws -> Void) {
+        queue.async {
+            guard let root = self.openFolder() else {
+                call.reject("Pick the folder again.", "no-access")
+                return
+            }
+            defer { root.stopAccessingSecurityScopedResource() }
+            do {
+                try work(root)
+            } catch {
+                call.reject(error.localizedDescription, "folder-failed")
+            }
+        }
+    }
+
+    private func resolve(_ root: URL, _ path: String) throws -> URL {
+        var url = root
+        for part in path.split(separator: "/") where !part.isEmpty {
+            if part == ".." || part == "." { throw NSError(domain: "FolderPlugin", code: 2) }
+            url.appendPathComponent(String(part))
+        }
+        return url
+    }
+
+    private func coordinatedRead<T>(_ url: URL, _ body: (URL) throws -> T) throws -> T {
+        var coordError: NSError?
+        var result: Result<T, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { readURL in
+            result = Result { try body(readURL) }
+        }
+        if let coordError = coordError { throw coordError }
+        return try result!.get()
+    }
+
+    private func entries(_ call: CAPPluginCall, dirs: Bool) {
+        withFolder(call) { root in
+            let dir = try self.resolve(root, call.getString("dir") ?? "")
+            let fm = FileManager.default
+            let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey]
+            let items: [URL] = (try? self.coordinatedRead(dir) {
+                try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: keys, options: [])
+            }) ?? []
+            var out: [Any] = []
+            for item in items {
+                let name = item.lastPathComponent
+                if name.hasPrefix(".") {
+                    // ".file.icloud": a file iCloud hasn't downloaded yet. Ask
+                    // for it; it shows up on a later look.
+                    if name.hasSuffix(".icloud") {
+                        let real = item.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
+                        try? fm.startDownloadingUbiquitousItem(at: real)
+                    }
+                    continue
+                }
+                let values = try? item.resourceValues(forKeys: Set(keys))
+                let isDir = values?.isDirectory ?? false
+                if dirs && isDir {
+                    out.append(name)
+                } else if !dirs && !isDir {
+                    out.append(["name": name, "size": values?.fileSize ?? 0])
+                }
+            }
+            call.resolve(["entries": out])
+        }
+    }
+
+    @objc func list(_ call: CAPPluginCall) { entries(call, dirs: false) }
+
+    @objc func listDirs(_ call: CAPPluginCall) { entries(call, dirs: true) }
+
+    @objc func read(_ call: CAPPluginCall) {
+        withFolder(call) { root in
+            let url = try self.resolve(root, call.getString("path") ?? "")
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                call.resolve(["found": false])
+                return
+            }
+            let data = try self.coordinatedRead(url) { try Data(contentsOf: $0) }
+            call.resolve(["found": true, "data": data.base64EncodedString()])
+        }
+    }
+
+    @objc func write(_ call: CAPPluginCall) {
+        withFolder(call) { root in
+            let url = try self.resolve(root, call.getString("path") ?? "")
+            guard let data = Data(base64Encoded: call.getString("data") ?? "") else {
+                call.reject("The file's contents are unreadable.", "write-failed")
+                return
+            }
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var coordError: NSError?
+            var writeError: Error?
+            NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { writeURL in
+                // .atomic writes a temporary file and swaps it in.
+                do { try data.write(to: writeURL, options: .atomic) } catch { writeError = error }
+            }
+            if let error = coordError ?? writeError { throw error }
+            call.resolve()
+        }
     }
 }

@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- The test build's name, so it shows apart from the real app. -->
+<resources>
+    <string name="app_name">Budgetier preview</string>
+    <string name="title_activity_main">Budgetier preview</string>
+</resources>

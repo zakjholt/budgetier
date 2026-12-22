@@ -5,6 +5,8 @@
 import { startBrowserBackend } from '@actual-app/core/platform/client/browser-preload';
 import actualWeb from '@actual-app/web/package.json';
 
+import { connectStorage } from '../storage/bridge';
+
 import { saveFileNative, isNative } from './native';
 
 const backendWorkerUrl = new URL(
@@ -32,6 +34,9 @@ const worker = startBrowserBackend({
   },
   forceDirectWorker: true,
 });
+
+// The storage layer's messages with the engine's worker (src/storage).
+connectStorage(worker as unknown as Worker);
 
 if (navigator.storage?.persist) {
   void navigator.storage.persist().catch(() => undefined);

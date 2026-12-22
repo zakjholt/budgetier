@@ -1,8 +1,12 @@
 # Builds the Android and iPhone apps on branches that change the phone
 # projects, so native code (plugins, Gradle and Xcode settings) is compiled
 # before it reaches main. A push to main is a release (android-release.yml),
-# which builds them again and publishes them. Nothing is signed or published
-# here.
+# which builds them again and publishes them. Nothing is published here.
+#
+# Each run also keeps a preview build to try on a phone, under the run's
+# Artifacts: "Budgetier preview" (app.budgetier.preview), which installs
+# beside the real app with its own data. The APK is signed with a throwaway
+# key; the iPhone build is unsigned, like the releases.
 name: Native build
 
 on:
@@ -68,6 +72,32 @@ jobs:
         working-directory: mobile/android
         run: ./gradlew --no-daemon assembleRelease
 
+      - name: Build the preview APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assemblePreview
+
+      - name: Sign the preview APK with a throwaway key
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          KEYSTORE="$RUNNER_TEMP/preview.jks"
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass preview -keypass preview \
+            -alias preview -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Budgetier preview"
+          mkdir -p out
+          "$BUILD_TOOLS/zipalign" -p -f 4 mobile/android/app/build/outputs/apk/preview/app-preview-unsigned.apk out/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:preview --ks-key-alias preview \
+            --key-pass pass:preview --out out/Budgetier-preview.apk out/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify out/Budgetier-preview.apk
+          rm -f "$KEYSTORE" out/aligned.apk
+
+      - name: Keep the preview APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Budgetier-preview-android
+          path: out/Budgetier-preview.apk
+          retention-days: 14
+
   ios:
     runs-on: macos-15
     timeout-minutes: 60
@@ -122,3 +152,25 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             | tail -n 40
+
+      - name: Package the preview .ipa
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" out
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          PLIST="$RUNNER_TEMP/ipa/Payload/App.app/Info.plist"
+          # Its own app id and name, so it installs beside the real app.
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier app.budgetier.preview" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Budgetier preview" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Budgetier preview" "$PLIST"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/out/Budgetier-preview.ipa" Payload)
+          ls -l out
+
+      - name: Keep the preview .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Budgetier-preview-iphone
+          path: out/Budgetier-preview.ipa
+          retention-days: 14

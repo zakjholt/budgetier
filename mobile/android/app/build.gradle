@@ -24,6 +24,15 @@ android {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        // A test build from a branch (native-check.yml): installs beside the
+        // real app as "Budgetier preview", with its own data, so trying it
+        // never touches a real budget.
+        preview {
+            initWith release
+            applicationIdSuffix '.preview'
+            versionNameSuffix '-preview'
+            matchingFallbacks = ['release']
+        }
     }
 }
 
@@ -47,6 +56,8 @@ dependencies {
     // Reading receipt photos on the phone (TextReaderPlugin). The model is
     // bundled, so it works offline from the first scan.
     implementation "com.google.mlkit:text-recognition:16.0.1"
+    // Folders the person picks for budget files (FolderPlugin).
+    implementation "androidx.documentfile:documentfile:1.0.1"
     // Web pages over the app, for bank sign-ins (BankBrowserPlugin).
     implementation "androidx.browser:browser:1.8.0"
     implementation project(':capacitor-android')
