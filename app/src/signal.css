@@ -14,14 +14,18 @@
 .s-pull { display: flex; align-items: center; justify-content: center; overflow: hidden; transition: height .22s ease; }
 .s-pull-ring { display: inline-block; border: 2px solid var(--rule-strong); border-top-color: var(--link); border-radius: 50%; }
 
-.s-header { display: grid; grid-template-columns: minmax(64px, 1fr) auto minmax(64px, 1fr); align-items: center;
+/* Each side is at least as wide as its buttons, so nothing overlaps; the
+   title takes what's left and is cut off with an ellipsis. The back button's
+   words show only when they fit whole (ui/headerFit.ts sets data-back). */
+.s-header { display: grid; grid-template-columns: minmax(min-content, 1fr) auto minmax(min-content, 1fr); align-items: center;
   height: calc(52px + var(--safe-top)); padding: var(--safe-top) 8px 0; background: var(--night);
   border-bottom: 1px solid var(--rule); flex-shrink: 0; }
 .s-header-side { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .s-header-right { justify-content: flex-end; }
 .s-header-center { display: flex; justify-content: center; min-width: 0; }
 .s-title { margin: 0; font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.s-back { display: flex; align-items: center; gap: 2px; background: none; border: 0; color: var(--link); padding: 8px 6px; font-size: 15px; }
+.s-back { position: relative; display: flex; flex-shrink: 0; align-items: center; gap: 2px; background: none; border: 0; color: var(--link); padding: 8px 6px; font-size: 15px; white-space: nowrap; }
+.s-header[data-back='icon'] .s-back-label { position: absolute; visibility: hidden; pointer-events: none; }
 
 .s-label { font-family: var(--label-font); font-size: 10px; letter-spacing: calc(.08em * var(--label-track)); text-transform: var(--label-case); color: var(--dim); font-weight: 500; }
 .s-hint { font-size: 12px; color: var(--dim); }

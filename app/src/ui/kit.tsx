@@ -1,6 +1,6 @@
 // Signal's building blocks. Layout and colour live in signal.css; these
 // components only add structure and accessibility.
-import { forwardRef, useRef } from 'react';
+import { forwardRef, useLayoutEffect, useRef } from 'react';
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -12,6 +12,7 @@ import type {
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { useNavigate } from 'react-router';
 
+import { fitBackLabel } from './headerFit';
 import { Icon } from './icons';
 import type { IconName } from './icons';
 import { PullIndicator, usePullToRefresh } from './pullToRefresh';
@@ -51,6 +52,28 @@ export function Screen({
   );
 }
 
+// Keeps the back button's words only while they fit (ui/headerFit.ts):
+// checked after every render, when the header changes size, and once the
+// theme's fonts have loaded.
+function useBackLabelFit(ref: { current: HTMLElement | null }) {
+  useLayoutEffect(() => {
+    if (ref.current) fitBackLabel(ref.current);
+  });
+  useLayoutEffect(() => {
+    const header = ref.current;
+    if (!header) return;
+    const check = () => fitBackLabel(header);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    observer?.observe(header);
+    let live = true;
+    document.fonts?.ready.then(() => live && check());
+    return () => {
+      live = false;
+      observer?.disconnect();
+    };
+  }, [ref]);
+}
+
 export function Header({
   title,
   back,
@@ -73,13 +96,15 @@ export function Header({
       : typeof back === 'string'
         ? () => navigate(back)
         : back;
+  const headerRef = useRef<HTMLElement>(null);
+  useBackLabelFit(headerRef);
   return (
-    <header className="s-header">
+    <header className="s-header" ref={headerRef}>
       <div className="s-header-side">
         {onBack && (
           <button type="button" className="s-back" onClick={onBack} aria-label={backLabel ?? 'Back'}>
             <Icon name="chevronLeft" size={20} />
-            {backLabel && <span>{backLabel}</span>}
+            {backLabel && <span className="s-back-label">{backLabel}</span>}
           </button>
         )}
         {left}
