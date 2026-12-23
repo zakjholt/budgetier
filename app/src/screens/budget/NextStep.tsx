@@ -18,6 +18,7 @@ import { useQuery } from '@actual-app/web/src/hooks/useQuery';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useTransactions } from '@actual-app/web/src/hooks/useTransactions';
 import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
+import type { SortState } from './SortScreen';
 import { uncategorizedTransactions } from '@actual-app/web/src/queries';
 import { useDispatch } from '@actual-app/web/src/redux';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
@@ -260,12 +261,8 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
             <Button
               variant="primary"
               block
-              onClick={() => {
-                // Go straight into the first one; Save moves on to the next.
-                const ids = [...new Set(uncategorized.map(tx => tx.parent_id ?? tx.id))];
-                if (ids.length) navigate(`/transactions/${ids[0]}`, { state: { queue: { ids } } });
-                else navigate('/categories/uncategorized');
-              }}
+              // Every charge on one screen, sure ones first.
+              onClick={() => navigate('/budget/sort', { state: { month } satisfies SortState })}
               data-testid="categorize"
             >
               {t('Categorize')}

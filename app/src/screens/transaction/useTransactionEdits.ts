@@ -40,7 +40,10 @@ export function useTransactionEdits() {
       if (diff) {
         let applied = false;
         for (const key of Object.keys(diff) as Array<keyof TransactionEntity>) {
-          if (key === 'subtransactions') continue;
+          // rules-run also hands back the engine's own lookups (_account,
+          // _account_name, ...). They aren't fields, so they don't count as a
+          // rule filling anything in.
+          if (key === 'subtransactions' || key.startsWith('_')) continue;
           if (
             !clearedOnRow.includes(key) &&
             (field === 'payee' || shouldApplyRuleChange(key, Reflect.get(forRules, key), diff[key]))

@@ -260,7 +260,13 @@ function Editor({
           name: 'payee-autocomplete',
           options: {
             showNoneOption: !!tx.payee,
-            onSelect: (id: string | null) => update(tx, 'payee', id as TransactionEntity['payee']),
+            onSelect: (id: string | null) => {
+              // A split keeps its payee on the lines (as Actual does), so the
+              // Payee row changes every line at once.
+              if (tx.id === parent?.id && children.length) {
+                setTransactions(prev => prev.map(c => (c.is_child && c.parent_id === tx.id ? { ...c, payee: id as TransactionEntity['payee'] } : c)));
+              } else update(tx, 'payee', id as TransactionEntity['payee']);
+            },
           },
         },
       }),
@@ -459,10 +465,15 @@ function Editor({
     } else update(parent, 'cleared', !parent.cleared);
   };
 
+  // After Split, Actual keeps the payee on the lines; when they all share
+  // one, show it here so it doesn't look lost.
+  const linesPayee =
+    !parent.payee && children.length && children.every(c => c.payee && c.payee === children[0].payee) ? children[0].payee : null;
+  const shownPayee = parent.payee ?? linesPayee;
   const payeeName = transferAccount
     ? transferAccount.name
-    : parent.payee
-      ? (payeesById.get(parent.payee)?.name ?? '')
+    : shownPayee
+      ? (payeesById.get(shownPayee)?.name ?? '')
       : '';
   const categoryLabel = isOffBudget
     ? t('Off budget')

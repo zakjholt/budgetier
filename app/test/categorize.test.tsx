@@ -1,7 +1,6 @@
-// Categorizing is the main path through the transaction screen: the budget's
-// "need a category" banner opens the first one with a "1 of N" strip, the
-// category picker suggests where this payee's money usually goes, and Save
-// moves straight on to the next one.
+// Sorting new charges: the budget's "need a category" card opens one screen
+// with every charge, those with a usual category ready to file in one tap,
+// and the category picker suggests where this payee's money usually goes.
 import { send } from '@actual-app/core/platform/client/connection';
 import { currentDay } from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
@@ -48,45 +47,46 @@ afterEach(() => {
   app?.signal.store.dispatch(closeModal());
 });
 
-const strip = () => screen.getByTestId('categorize-queue');
-const openId = () => window.location.hash.split('/transactions/')[1]?.split('?')[0];
+const sortRow = (id: string) => screen.getByTestId(`sort-${id}`);
 
-test('categorize from the budget banner, with suggestions, then on to the next one', async () => {
+test('sort new charges on one screen: sure ones file in one tap, the payee carries, and Always waits here', async () => {
   const { user } = app;
   window.location.hash = '#/budget';
-  const button = await screen.findByTestId('categorize', {}, T);
-  await user.click(button);
-  await screen.findByTestId('transaction-editor', {}, T);
-  await waitFor(() => expect(strip().textContent).toMatch(/^1 of \d+ need a category/), T);
+  await user.click(await screen.findByTestId('categorize', {}, T));
+  await screen.findByTestId('sort-screen', {}, T);
 
-  // Skip ahead to one of ours.
-  for (let i = 0; i < 20 && !fresh.includes(openId()); i++) {
-    const before = openId();
-    await user.click(screen.getByTestId('queue-skip'));
-    await waitFor(() => expect(openId()).not.toBe(before), T);
-  }
-  const first = openId();
-  expect(fresh).toContain(first);
-  const position = Number(/^(\d+)/.exec(strip().textContent ?? '')?.[1]);
+  // Testmart went to Food 3 of 3 times, so both new ones are ready to file there.
+  await waitFor(() => expect(within(sortRow(fresh[0])).getByTestId('sort-file').textContent).toBe('Food'), T);
+  expect(within(sortRow(fresh[1])).getByTestId('sort-file').textContent).toBe('Food');
 
-  // The empty category asks for one.
-  await waitFor(() => expect(screen.getByTestId('category-field').textContent).toMatch(/Needs a category/), T);
-  await user.click(screen.getByTestId('category-field'));
+  // Tapping the charge opens the picker, with Testmart's history as the suggestion.
+  await user.click(within(sortRow(fresh[0])).getByRole('button', { name: /Choose a category for Testmart/ }));
   const picker = await screen.findByTestId('category-picker', {}, T);
   const suggestion = await within(picker).findByTestId('suggestion-0', {}, T);
   expect(suggestion.textContent).toMatch(/Food/);
   expect(suggestion.textContent).toMatch(/Testmart went here 3 of the last 3 times/);
-
   await user.click(suggestion);
   await waitFor(() => expect(screen.queryByTestId('category-picker')).toBeNull(), T);
-  await waitFor(() => expect(screen.getByTestId('category-field').textContent).toMatch(/Food/), T);
 
-  // Save moves on to the next one instead of closing.
-  await user.click(screen.getByTestId('save-transaction'));
-  await waitFor(() => expect(openId()).not.toBe(first), T);
-  await waitFor(() => expect(strip().textContent).toMatch(new RegExp(`^${position + 1} of`)), T);
+  // Filed: it leaves the list, and Always is asked here, once.
+  await waitFor(() => expect(screen.queryByTestId(`sort-${fresh[0]}`)).toBeNull(), T);
   await waitFor(async () => {
-    const { data } = await aqlQuery(q('transactions').filter({ id: first }).select(['category']));
+    const { data } = await aqlQuery(q('transactions').filter({ id: fresh[0] }).select(['category']));
+    expect((data as Array<{ category: string }>)[0].category).toBe(food);
+  }, T);
+  await waitFor(() => expect(screen.getByTestId('sort-ask').textContent).toMatch(/Always put Testmart in Food\?/), T);
+
+  // The other Testmart now says it's like the one just sorted; Later sets it aside.
+  expect(sortRow(fresh[1]).textContent).toMatch(/like the one you just sorted/);
+  await user.click(within(sortRow(fresh[1])).getByTestId('sort-later'));
+  await waitFor(() => expect(screen.getByText('Later')).toBeTruthy(), T);
+  expect(within(sortRow(fresh[1])).queryByTestId('sort-later')).toBeNull();
+
+  // One tap on the category files it too.
+  await user.click(within(sortRow(fresh[1])).getByRole('button', { name: 'Back' }));
+  await user.click(await within(sortRow(fresh[1])).findByTestId('sort-file', {}, T));
+  await waitFor(async () => {
+    const { data } = await aqlQuery(q('transactions').filter({ id: fresh[1] }).select(['category']));
     expect((data as Array<{ category: string }>)[0].category).toBe(food);
   }, T);
 }, 240000);

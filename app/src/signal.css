@@ -954,6 +954,15 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 
 /* Bills: one list by date, a bill's page, the late-bill sheet and the form */
 .s-bill-row { align-items: center; }
+/* Sort new charges */
+.s-sort-row { gap: 8px; padding-right: 12px; }
+.s-sort-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }
+.s-sort-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.s-sort-actions .s-btn { min-height: 36px; padding: 0 12px; max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-sort-all { padding: 0 16px 8px; }
+.s-sort-ask { margin: 0 16px 12px; }
+.s-sort-ask-actions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.s-sort-hint { padding: 0 16px; }
 .s-bill-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .s-bill-pill { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: calc(6px * var(--round)); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .s-bill-pill .s-money { font-size: 11.5px; color: inherit; }

@@ -52,6 +52,9 @@ test('a rule fills in the category while a transaction is typed', async () => {
   await screen.findByTestId('transaction-editor', {}, T);
   await user.type(screen.getByTestId('amount'), '4.50');
   await user.tab();
+  // Typing the amount runs the rules too; no rule matched, so no notice.
+  await new Promise(r => setTimeout(r, 800));
+  expect(screen.queryByText(/a rule filled in some fields/i)).toBeNull();
   await user.type(screen.getByRole('textbox', { name: 'Notes' }), 'oat latte');
   await user.tab();
   await waitFor(() => expect(screen.getByTestId('category-field').textContent).toMatch(/Food/), T);
