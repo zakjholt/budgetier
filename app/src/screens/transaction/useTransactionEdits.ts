@@ -44,6 +44,10 @@ export function useTransactionEdits() {
           // _account_name, ...). They aren't fields, so they don't count as a
           // rule filling anything in.
           if (key === 'subtransactions' || key.startsWith('_')) continue;
+          // Empty and missing are the same (null, undefined, ''): no change.
+          const was = Reflect.get(forRules, key);
+          const now = diff[key];
+          if ((was ?? '') === (now ?? '') || JSON.stringify(was ?? null) === JSON.stringify(now ?? null)) continue;
           if (
             !clearedOnRow.includes(key) &&
             (field === 'payee' || shouldApplyRuleChange(key, Reflect.get(forRules, key), diff[key]))

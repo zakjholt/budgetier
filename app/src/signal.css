@@ -963,6 +963,7 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-sort-ask { margin: 0 16px 12px; }
 .s-sort-ask-actions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
 .s-sort-hint { padding: 0 16px; }
+.s-usual-hint { margin: 2px 16px 6px 46px; }
 .s-bill-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
 .s-bill-pill { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; border-radius: calc(6px * var(--round)); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .s-bill-pill .s-money { font-size: 11.5px; color: inherit; }

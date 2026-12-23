@@ -69,7 +69,7 @@ test('a rule fills in the category while a transaction is typed', async () => {
   }, T);
 }, 240000);
 
-test('a scheduled transaction shows in the register and can be posted', async () => {
+test('a scheduled transaction shows in the register and can be posted from its bill', async () => {
   const { user } = app;
   const account = await idOf('accounts', 'Bank of America');
   const payee = (await send('payee-create', { name: 'Signal Gym' } as never)) as string;
@@ -95,8 +95,9 @@ test('a scheduled transaction shows in the register and can be posted', async ()
   // A scheduled row has no cleared toggle: it isn't a transaction yet.
   expect(within(preview).queryByRole('button', { name: /cleared/i })).toBeNull();
 
+  // It opens the bill, where the payment can be added now.
   await user.click(within(preview).getAllByRole('button')[0]);
-  await user.click(await screen.findByRole('button', { name: 'Post transaction today' }, T));
+  await user.click(await screen.findByTestId('bill-post', {}, T));
   await waitFor(async () => {
     const { data } = (await aqlQuery(q('transactions').filter({ account, payee, amount: -3333 }).select(['date']))) as {
       data: Array<{ date: string }>;

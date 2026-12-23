@@ -44,6 +44,8 @@ export function BanksScreen() {
   const stopped = open.filter(a => linkState(a) === 'stopped');
   const linked = open.filter(a => linkState(a) === 'linked');
   const notLinked = open.filter(a => linkState(a) === 'not-linked');
+  const offCount = notLinked.filter(a => a.offbudget).length;
+  const [showOff, setShowOff] = useState(false);
   const byService = useMemo(() => {
     const groups = new Map<string, AccountEntity[]>();
     for (const a of linked) {
@@ -107,7 +109,7 @@ export function BanksScreen() {
 
       {notLinked.length > 0 && (
         <Section title={t('Not linked')}>
-          {notLinked.map(account => (
+          {notLinked.filter(a => !a.offbudget || showOff).map(account => (
             <ListRow
               key={account.id}
               title={account.name}
@@ -119,6 +121,16 @@ export function BanksScreen() {
               }
             />
           ))}
+          {/* Off-budget accounts (a house, a mortgage, a 401k) are mostly kept by hand, so they wait behind one row. */}
+          {!showOff && offCount > 0 && (
+            <ListRow
+              title={offCount === 1 ? t('1 off-budget account') : t('{{count}} off-budget accounts', { count: offCount })}
+              subtitle={notLinked.filter(a => a.offbudget).map(a => a.name).join(', ')}
+              right={<span className="t-dim s-label">{t('Show')}</span>}
+              onClick={() => setShowOff(true)}
+              testId="banks-show-offbudget"
+            />
+          )}
         </Section>
       )}
 

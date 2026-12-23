@@ -27,9 +27,10 @@ import { Sheet } from '../../ui/Sheet';
 import { AmountEditor } from './AmountEditor';
 import type { CoverState } from './CoverScreen';
 import { rankSources, setAsideCategories, TO_BUDGET, useBalances, useBillsDue } from './coverSources';
+import { CategoryOptions } from './CategoryOptions';
 import { GoalCard } from './GoalCard';
 import { MoveMoney } from './MoveMoney';
-import { useCategoryGoal } from './useCategoryGoal';
+import { goalNeed, useCategoryGoal } from './useCategoryGoal';
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 
 type Menus = ReturnType<typeof useBudgetMenus>;
@@ -170,10 +171,13 @@ export function CategorySheet({
   const balance = useValue(b.catBalance(category.id));
   const toBudget = useValue(envelopeBudget.toBudget);
   const goal = useCategoryGoal(category, month, budgetType, menus.goalsEnabled, budgeted);
+  // Budgeting a goal that needs at least what went over covers that too, so
+  // the sheet offers that one step instead of two that take the same money.
+  const goalCovers = budgetType === 'envelope' && !category.is_income && balance < 0 && !!goal && !goal.long && goalNeed(goal, budgeted) >= -balance;
   const carryover = !!useSheetValue(b.catCarryover(category.id) as never);
   const isEnvelopeIncome = category.is_income && budgetType === 'envelope';
   const envelope = budgetType === 'envelope';
-  const [view, setView] = useState<'main' | 'edit' | 'move'>('main');
+  const [view, setView] = useState<'main' | 'edit' | 'move' | 'options'>('main');
 
   // Close the sheet first, then open what was picked.
   const then = (fn: () => void) => () => {
@@ -191,6 +195,21 @@ export function CategorySheet({
           </button>
           <MoveMoney category={category} month={month} balance={balance} onDone={onClose} />
         </div>
+      </Sheet>
+    );
+  }
+
+  if (view === 'options') {
+    return (
+      <Sheet title={t('{{name}} options', { name: category.name })} onClose={onClose} testId="category-sheet">
+        <CategoryOptions
+          category={category}
+          groupHidden={!!menus.groups.find(g => g.id === category.group)?.hidden}
+          onSave={menus.saveCategory}
+          onDelete={menus.deleteCategory}
+          onBack={() => setView('main')}
+          onDone={onClose}
+        />
       </Sheet>
     );
   }
@@ -259,10 +278,15 @@ export function CategorySheet({
               menus.fillGoal(category, amount);
             }}
             onLeave={onClose}
+            overspent={goalCovers ? -balance : 0}
+            onCoverOnly={() => {
+              onClose();
+              navigate('/budget/cover', { state: { month, ids: [category.id] } satisfies CoverState });
+            }}
           />
         )}
 
-        {!editing && !category.is_income && balance < 0 && (
+        {!editing && !category.is_income && balance < 0 && !goalCovers && (
           <div className="s-catsheet-card s-catsheet-card-flare" data-testid="sheet-overspent">
             <span>
               {t('It’s over by')} <Money value={-balance} />.
@@ -293,7 +317,7 @@ export function CategorySheet({
                 onChange={flag => menus.budgetAction({ month, type: 'carryover', args: { category: category.id, flag } })}
               />
             )}
-            <Action icon="settings" label={t('Rename, hide, notes and more')} onClick={then(() => menus.openCategoryMenu(category))} />
+            <Action icon="settings" label={t('Rename, hide, notes and more')} onClick={() => setView('options')} />
           </div>
         )}
       </div>

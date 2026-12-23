@@ -17,10 +17,9 @@ import { useOverspentCategories } from '@actual-app/web/src/hooks/useOverspentCa
 import { useQuery } from '@actual-app/web/src/hooks/useQuery';
 import { useSheetValue } from '@actual-app/web/src/hooks/useSheetValue';
 import { useTransactions } from '@actual-app/web/src/hooks/useTransactions';
-import { pushModal } from '@actual-app/web/src/modals/modalsSlice';
 import type { SortState } from './SortScreen';
+import { CoverOverSheet } from './CoverOverSheet';
 import { uncategorizedTransactions } from '@actual-app/web/src/queries';
-import { useDispatch } from '@actual-app/web/src/redux';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
 import { useChanges } from '../../changes/ChangesProvider';
@@ -106,12 +105,12 @@ function Card({
 export function NextStep({ month, budgetType, menus }: { month: string; budgetType: BudgetType; menus: Menus }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const dispatch = useDispatch();
   const locale = useLocale();
   const format = useFormat();
   const changes = useChanges();
   const [tools, setTools] = useState(false);
   const [assign, setAssign] = useState(false);
+  const [coverOver, setCoverOver] = useState(false);
 
   const envToBudget = useSheetValue<'envelope-budget', 'to-budget'>(envelopeBudget.toBudget) ?? 0;
   const envBudgeted = useSheetValue<'envelope-budget', 'total-budgeted'>(envelopeBudget.totalBudgeted) ?? 0;
@@ -154,27 +153,11 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
       : void menus.goalFill.fill(month, 'empty', 'next-step');
   const goalLimit = menus.goalFill.limit;
 
+  const [overList, setOverList] = useState(false);
   const coverOverspent = () =>
     budgetType === 'envelope'
       ? navigate('/budget/cover', { state: { month, ids: overspent.map(c => c.id) } satisfies CoverState })
-      : dispatch(
-          pushModal({
-            modal: {
-              name: 'category-autocomplete',
-              options: {
-                title: t('Overspent categories'),
-                month,
-                categoryGroups: menus.groups
-                  .filter(g => overspent.some(c => c.group === g.id))
-                  .map(g => ({ ...g, categories: overspent.filter(c => c.group === g.id) })),
-                showHiddenCategories: true,
-                onSelect: null,
-                clearOnSelect: true,
-                closeOnSelect: false,
-              },
-            },
-          } as never),
-        );
+      : setOverList(true);
 
   let card: ReactNode;
   if (start.loading) {
@@ -199,7 +182,7 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
         kicker={t('Budgeted too much')}
         onTools={openTools}
         actions={
-          <Button variant="primary" block onClick={() => menus.openCoverOverbudgeted(toBudget)} data-testid="next-cover">
+          <Button variant="primary" block onClick={() => setCoverOver(true)} data-testid="next-cover">
             {t('Cover it')}
           </Button>
         }
@@ -357,6 +340,20 @@ export function NextStep({ month, budgetType, menus }: { month: string; budgetTy
   return (
     <>
       {card}
+      {overList && (
+        <ActionSheet
+          title={t('Went over in {{month}}', { month: name })}
+          actions={overspent.map(c => ({
+            key: c.id,
+            label: c.name,
+            icon: 'tag' as const,
+            onSelect: () => navigate(`/categories/${c.id}?month=${month}`),
+          }))}
+          onClose={() => setOverList(false)}
+          testId="overspent-list"
+        />
+      )}
+      {coverOver && <CoverOverSheet month={month} overBy={-toBudget} onClose={() => setCoverOver(false)} />}
       {tools && <MonthTools month={month} budgetType={budgetType} menus={menus} hasGoals={hasGoals} hasHistory={hasHistory} onClose={() => setTools(false)} />}
       {assign && (
         <CategoryPicker

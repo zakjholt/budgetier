@@ -49,6 +49,8 @@ import { Icon } from '../../ui/icons';
 import { Banner, Button, Empty, Field, Header, IconButton, Label, Screen, Segmented, TextArea, cx } from '../../ui/kit';
 import { ActionSheet } from '../../ui/Sheet';
 import { CategoryPicker } from './CategoryPicker';
+import { PayeePicker } from './PayeePicker';
+import { usualCategory } from '../budget/sortCharges';
 import { addCategoryRule, justCategorized, payeeHasCategoryRule, payeeSpentBefore, type Learned } from './offerRule';
 import { RepeatSheet } from './RepeatSheet';
 import { QueueStrip, QuietActions, SplitLines } from './EditorSections';
@@ -121,6 +123,9 @@ function Editor({
   const queueIndex = queue ? queue.indexOf(transactionId) : -1;
   const nextInQueue = queue && queueIndex >= 0 ? queue[queueIndex + 1] : undefined;
   const [picking, setPicking] = useState<TransactionEntity | null>(null);
+  const [pickingPayee, setPickingPayee] = useState<TransactionEntity | null>(null);
+  // The payee whose usual category was just filled in, for the line under it.
+  const [usualFor, setUsualFor] = useState<{ payee: string; category: string } | null>(null);
   const format = useFormat();
   const lastTransaction = useSelector(state => state.transactions.lastTransaction);
   const [learnCategories = 'true'] = useSyncedPref('learn-categories');
@@ -253,24 +258,34 @@ function Editor({
     else navigate(-1);
   };
 
-  const pickPayee = (tx: TransactionEntity) =>
-    dispatch(
-      pushModal({
-        modal: {
-          name: 'payee-autocomplete',
-          options: {
-            showNoneOption: !!tx.payee,
-            onSelect: (id: string | null) => {
-              // A split keeps its payee on the lines (as Actual does), so the
-              // Payee row changes every line at once.
-              if (tx.id === parent?.id && children.length) {
-                setTransactions(prev => prev.map(c => (c.is_child && c.parent_id === tx.id ? { ...c, payee: id as TransactionEntity['payee'] } : c)));
-              } else update(tx, 'payee', id as TransactionEntity['payee']);
-            },
-          },
-        },
-      }),
-    );
+  const pickPayee = (tx: TransactionEntity) => setPickingPayee(tx);
+  const choosePayee = (tx: TransactionEntity, id: string | null) => {
+    // A split keeps its payee on the lines (as Actual does), so the Payee
+    // row changes every line at once.
+    if (tx.id === parent?.id && children.length) {
+      setTransactions(prev => prev.map(c => (c.is_child && c.parent_id === tx.id ? { ...c, payee: id as TransactionEntity['payee'] } : c)));
+      return;
+    }
+    update(tx, 'payee', id as TransactionEntity['payee']);
+    setUsualFor(null);
+    // A new charge at a payee you know takes the category it usually goes
+    // to, unless a rule or you already chose one.
+    if (!id || !isTemporary(tx) || tx.amount > 0 || payeesById.get(id)?.transfer_acct) return;
+    void aqlQuery(
+      q('transactions')
+        .filter({ payee: id, category: { $ne: null } })
+        .options({ splits: 'inline' })
+        .orderBy({ date: 'desc' })
+        .limit(12)
+        .select(['category']),
+    ).then(({ data }) => {
+      const usual = usualCategory((data as Array<{ category: string }>).map(r => r.category));
+      const cat = usual ? categories.find(c => c.id === usual) : undefined;
+      if (!cat || cat.hidden) return;
+      setTransactions(prev => prev.map(x => (x.id === tx.id && !x.category ? { ...x, category: cat.id } : x)));
+      setUsualFor({ payee: payeesById.get(id)?.name ?? '', category: cat.id });
+    });
+  };
 
   const save = async () => {
     if (!parent.account) {
@@ -439,11 +454,11 @@ function Editor({
       try {
         await createSingleTimeScheduleFromTransaction(forSchedule);
       } catch {
-        dispatch(addNotification({ notification: { type: 'error', message: t('Failed to create schedule') } }));
+        dispatch(addNotification({ notification: { type: 'error', message: t('Couldn’t add the bill.') } }));
         return;
       }
       if (!isAdding && !isTemporary(parent)) await send('transaction-delete', { id: parent.id });
-      dispatch(addNotification({ notification: { type: 'message', message: t('Schedule created successfully') } }));
+      dispatch(addNotification({ notification: { type: 'message', message: payeeName ? t('Added a bill for {{payee}}.', { payee: payeeName }) : t('Added a bill.'), button: { title: t('See bills'), action: () => navigate('/bills') } } }));
       navigate(-1);
     };
     const { isBeyondWindow, daysUntilTransaction, upcomingDays } = calculateFutureTransactionInfo(forSchedule, upcomingLength);
@@ -569,6 +584,11 @@ function Editor({
               testId="category-field"
             />
           )}
+          {usualFor && parent.category === usualFor.category && !children.length && (
+            <p className="s-hint s-usual-hint" data-testid="usual-category">
+              {t('Where {{payee}} usually goes. Tap Category to change it.', { payee: usualFor.payee || t('this payee') })}
+            </p>
+          )}
           <FieldRow
             icon="bank"
             label={currentKind === 'transfer' ? t('From') : t('Account')}
@@ -613,7 +633,7 @@ function Editor({
             {t('A rule filled in some fields. You can change them.')}
           </Banner>
         )}
-        {isFuture && <Banner tone="wire" icon="calendar">{t('This date is in the future. You can save it as a schedule instead.')}</Banner>}
+        {isFuture && <Banner tone="wire" icon="calendar">{t('This date is in the future. You can save it as a bill instead, so it shows under Bills until it comes.')}</Banner>}
 
         {children.length > 0 && (
           <SplitLines
@@ -653,7 +673,7 @@ function Editor({
 
         {isFuture && !parent.schedule && (
           <Button block icon="repeat" onClick={() => void schedule()}>
-            {t('Save as a schedule')}
+            {t('Save as a bill')}
           </Button>
         )}
 
@@ -685,16 +705,30 @@ function Editor({
         />
       )}
       {repeating && <RepeatSheet transaction={parent} payeeName={payeeName} onClose={() => setRepeating(false)} />}
+      {pickingPayee && (
+        <PayeePicker
+          payees={payees}
+          amount={pickingPayee.amount}
+          selected={transactions.find(x => x.id === pickingPayee.id)?.payee ?? shownPayee}
+          canClear={!!parent.payee || !isAdding}
+          onSelect={id => choosePayee(transactions.find(x => x.id === pickingPayee.id) ?? pickingPayee, id)}
+          onTransfer={pickingPayee.id === parent.id && !children.length && currentKind !== 'transfer' && !locked ? () => setKind('transfer') : undefined}
+          onClose={() => setPickingPayee(null)}
+        />
+      )}
       {picking && (
         <CategoryPicker
           groups={categoryGroups}
           showHidden={String(showHiddenCategories) === 'true'}
           month={monthUtils.monthFromDate(picking.date)}
-          payeeId={parent.payee}
+          payeeId={shownPayee}
           payeeName={payeeName}
           amount={picking.amount}
           selected={transactions.find(x => x.id === picking.id)?.category ?? null}
-          onSelect={id => update(transactions.find(x => x.id === picking.id) ?? picking, 'category', id as TransactionEntity['category'])}
+          onSelect={id => {
+            setUsualFor(null);
+            update(transactions.find(x => x.id === picking.id) ?? picking, 'category', id as TransactionEntity['category']);
+          }}
           onClose={() => setPicking(null)}
         />
       )}

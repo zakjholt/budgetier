@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { CategoryEntity, CategoryGroupEntity } from '@actual-app/core/types/models';
@@ -10,6 +10,7 @@ import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/
 import { Icon } from '../../ui/icons';
 import { IconButton, Label, Money, cx, toneFor } from '../../ui/kit';
 
+import { GroupOptions } from './GroupOptions';
 import type { BudgetType, useBudgetMenus } from './useBudgetMenus';
 import { goalNeed, useCategoryGoal } from './useCategoryGoal';
 import type { CategoryGoal } from './useCategoryGoal';
@@ -132,15 +133,15 @@ function CategoryRow({
 function GroupRow({
   group,
   budgetType,
-  menus,
   collapsed,
   onToggle,
+  onOptions,
 }: {
   group: CategoryGroupEntity;
   budgetType: BudgetType;
-  menus: Menus;
   collapsed: boolean;
   onToggle: () => void;
+  onOptions: (group: CategoryGroupEntity) => void;
 }) {
   const { t } = useTranslation();
   const b = bindings(budgetType);
@@ -160,7 +161,7 @@ function GroupRow({
         <span className="s-group-name">{group.name}</span>
         <Money value={isEnvelopeIncome ? spent : balance} className={cx(!group.is_income && `t-${toneFor(balance)}`)} />
       </button>
-      <IconButton icon="more" label={t('{{name}} options', { name: group.name })} onClick={() => menus.openGroupMenu(group)} />
+      <IconButton icon="more" label={t('{{name}} options', { name: group.name })} onClick={() => onOptions(group)} />
     </div>
   );
 }
@@ -178,6 +179,7 @@ export function BudgetTable({
 }) {
   const { t } = useTranslation();
   const [collapsed = [], setCollapsed] = useLocalPref('budget.collapsed');
+  const [optionsFor, setOptionsFor] = useState<CategoryGroupEntity | null>(null);
   const visibleGroups = menus.groups.filter(g => menus.showHidden || !g.hidden);
   const expense = visibleGroups.filter(g => !g.is_income);
   const income = visibleGroups.filter(g => g.is_income);
@@ -187,7 +189,7 @@ export function BudgetTable({
 
   const renderGroup = (group: CategoryGroupEntity) => (
     <div className="s-groupbox" key={group.id}>
-      <GroupRow group={group} budgetType={budgetType} menus={menus} collapsed={collapsed.includes(group.id)} onToggle={() => toggle(group.id)} />
+      <GroupRow group={group} budgetType={budgetType} collapsed={collapsed.includes(group.id)} onToggle={() => toggle(group.id)} onOptions={setOptionsFor} />
       {!collapsed.includes(group.id) &&
         (group.categories ?? [])
           .filter(c => menus.showHidden || !c.hidden)
@@ -207,6 +209,13 @@ export function BudgetTable({
           </div>
           {income.map(renderGroup)}
         </>
+      )}
+      {optionsFor && (
+        <GroupOptions
+          group={menus.groups.find(g => g.id === optionsFor.id) ?? optionsFor}
+          actions={menus.groupActions}
+          onClose={() => setOptionsFor(null)}
+        />
       )}
     </div>
   );

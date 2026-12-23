@@ -317,6 +317,9 @@ test('a refill to a cap turns into a set amount every month until the target', a
   // Change it to 500 a month until it reaches the same 35,000.
   await user.click(rows[0]);
   await user.click(await screen.findByRole('button', { name: /Change/ }, T));
+  // Less common kinds wait behind Something else.
+  expect(screen.queryByRole('button', { name: /Building up to a target/ })).toBeNull();
+  await user.click(await screen.findByTestId('goal-kinds-more', {}, T));
   await user.click(await screen.findByRole('button', { name: /Building up to a target/ }, T));
   expect((screen.getByRole('textbox', { name: 'Target' }) as HTMLInputElement).value).toBe('35000');
   await user.type(screen.getByRole('textbox', { name: 'Amount' }), '500');

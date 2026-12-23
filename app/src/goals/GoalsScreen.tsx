@@ -56,6 +56,8 @@ const KINDS: Array<{ kind: Exclude<GoalKind, 'custom'>; icon: IconName }> = [
   { kind: 'goal', icon: 'budget' },
   { kind: 'remainder', icon: 'split' },
 ];
+/** The kinds most budgets need; the rest wait behind "Something else". */
+const COMMON_KINDS = new Set<GoalKind>(['monthly', 'by', 'upTo', 'percent']);
 
 function useKindText() {
   const { t } = useTranslation();
@@ -169,6 +171,7 @@ export function GoalsScreen() {
   const sentence = useSentence();
   const kindText = useKindText();
   const [mode, setMode] = useState<Mode>(fresh ? { step: 'pick' } : { step: 'list' });
+  const [allKinds, setAllKinds] = useState(false);
   const limitInfo = useGoalLimit(budgetType);
   const plan = useGoalPlan(month, limitInfo.normal, sentence);
   // A category with no goals goes straight to what its money is for, once.
@@ -375,7 +378,7 @@ export function GoalsScreen() {
         <div className="s-step-in s-goals-pad">
           <h2 className="s-goals-q">{t("What's this money for?")}</h2>
           <div className="s-goals-kinds">
-            {KINDS.map(k => {
+            {KINDS.filter(k => allKinds || COMMON_KINDS.has(k.kind) || mode.editing?.form.kind === k.kind).map(k => {
               const text = kindText(k.kind);
               return (
                 <button
@@ -401,6 +404,18 @@ export function GoalsScreen() {
                 </button>
               );
             })}
+            {!allKinds && (
+              <button type="button" className="s-goal-kind" onClick={() => setAllKinds(true)} data-testid="goal-kinds-more">
+                <span className="s-goal-kind-icon">
+                  <Icon name="more" size={18} />
+                </span>
+                <span className="s-goal-row-text">
+                  <span>{t('Something else')}</span>
+                  <span className="t-dim">{t('A target balance, what you usually spend, a scheduled bill, or whatever is left')}</span>
+                </span>
+                <Icon name="chevronDown" size={16} className="t-dim" />
+              </button>
+            )}
           </div>
         </div>
       )}

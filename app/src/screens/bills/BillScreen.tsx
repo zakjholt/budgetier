@@ -252,6 +252,15 @@ export function BillScreen() {
         {!ended && days < 0 && <ListRow icon="alert" title={t('Was it paid?')} subtitle={t('Link the payment, or skip this one')} onClick={() => setLate(true)} chevron testId="bill-late" />}
         {!ended && (
           <ListRow
+            icon="plus"
+            title={t('Add the payment now')}
+            subtitle={bill.accountName ? t('Adds it to {{account}} for today, linked to this bill.', { account: bill.accountName }) : t('Adds it for today, linked to this bill.')}
+            onClick={() => void act(() => actions.post(bill), null, t('Couldn’t add the payment.'))}
+            testId="bill-post"
+          />
+        )}
+        {!ended && (
+          <ListRow
             icon="redo"
             title={t('Skip the next one')}
             subtitle={t('Moves it on from {{day}}', { day: day(s.next_date) })}

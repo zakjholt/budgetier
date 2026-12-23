@@ -14,6 +14,7 @@ import {
   useSyncAndDownloadMutation,
   useUpdateAccountMutation,
 } from '@actual-app/web/src/accounts';
+import { useServerURL } from '@actual-app/web/src/components/ServerContext';
 import * as reconciliation from '@actual-app/web/src/accounts/reconciliation';
 import { useDateFormat } from '@actual-app/web/src/hooks/useDateFormat';
 import { DisplayPayeeProvider } from '@actual-app/web/src/hooks/useDisplayPayee';
@@ -112,6 +113,7 @@ export function Register(props: RegisterProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const dateFormat = useDateFormat() || 'MM/dd/yyyy';
   const locale = useLocale();
+  const serverURL = useServerURL();
 
   const reconcileParam = parseInt(searchParams.get('reconcile') ?? '', 10);
   const reconcileAmount = Number.isNaN(reconcileParam) ? null : reconcileParam;
@@ -239,31 +241,11 @@ export function Register(props: RegisterProps) {
         } else navigate(`/transactions/${id}`);
         return;
       }
-      const done = () => dispatch(collapseModals({ rootModalName: 'scheduled-transaction-menu' }));
-      dispatch(
-        pushModal({
-          modal: {
-            name: 'scheduled-transaction-menu',
-            options: {
-              transactionId: transaction.id,
-              onPost: async (transactionId: string, today = false) => {
-                await send('schedule/post-transaction', { id: transactionId.split('/')[1], today });
-                done();
-              },
-              onSkip: async (transactionId: string) => {
-                await send('schedule/skip-next-date', { id: transactionId.split('/')[1] });
-                done();
-              },
-              onComplete: async (transactionId: string) => {
-                await send('schedule/update', { schedule: { id: transactionId.split('/')[1], completed: true } });
-                done();
-              },
-            },
-          },
-        }),
-      );
+      // A scheduled row is a bill that hasn't come yet: open the bill, where
+      // its payment can be added now, skipped, or the bill changed.
+      navigate(`/bills/${transaction.id.split('/')[1]}`);
     },
-    [dispatch, navigate, selecting, toggleSelected, categorize, transactions],
+    [navigate, selecting, toggleSelected, categorize, transactions],
   );
 
   // Account actions.
@@ -463,7 +445,8 @@ export function Register(props: RegisterProps) {
         <div className="s-minicards">
           {cleared && <MiniCard label={t('Cleared')} binding={cleared} testId="cleared-balance" />}
           {uncleared && <MiniCard label={t('Uncleared')} binding={uncleared} testId="uncleared-balance" />}
-          {account && (
+          {/* Linking needs a server; with none, the card would lead nowhere. */}
+          {account && (account.bank || serverURL) && (
             <BankSyncCard
               account={account}
               onSync={() => syncAndDownload.mutate({ id: account.id })}
@@ -523,7 +506,8 @@ export function Register(props: RegisterProps) {
 
       <div className="s-chips" role="group" aria-label={t('Filter')}>
         <Chip active={chip === 'all'} onClick={() => setChip('all')}>{t('All')}</Chip>
-        <Chip active={chip === 'uncleared'} onClick={() => setChip('uncleared')}>{t('Uncleared')}</Chip>
+        {/* Cleared is a bank idea: an account's list has it, a category's doesn't. */}
+        {account && <Chip active={chip === 'uncleared'} onClick={() => setChip('uncleared')}>{t('Uncleared')}</Chip>}
         <Chip active={chip === 'outflow'} onClick={() => setChip('outflow')}>{t('Outflow')}</Chip>
         <Chip active={chip === 'inflow'} onClick={() => setChip('inflow')}>{t('Inflow')}</Chip>
         {conditionFilters && (

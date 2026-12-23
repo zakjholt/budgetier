@@ -2,7 +2,7 @@
 // uses) for a category, a group, a month or the whole page. Logic follows
 // desktop-client/src/components/mobile/budget. A category's amount, moving
 // money and rollover are Budgetier's own, in the category sheet.
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 
@@ -31,6 +31,8 @@ import { useDispatch } from '@actual-app/web/src/redux';
 import { useChanges } from '../../changes/ChangesProvider';
 import { useGoalFill } from '../../goals/useGoalFill';
 import { useShowError } from '../../ui/errors';
+
+import type { GroupActions } from './GroupOptions';
 
 export type BudgetType = 'envelope' | 'tracking';
 
@@ -243,6 +245,31 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     [changes, format, month, showError, t],
   );
 
+  // Budgetier's group sheet: the same steps Actual's group menu had.
+  const groupActions: GroupActions = useMemo(
+    () => ({
+      addCategory: (groupId: string, name: string, isIncome: boolean) => createCategory.mutateAsync({ name, groupId, isIncome, isHidden: false }),
+      saveGroup: (group: CategoryGroupEntity) => saveCategoryGroup.mutateAsync({ group }),
+      deleteGroup: (id: string) => deleteCategoryGroup.mutate({ id }),
+      sort: (group: CategoryGroupEntity, direction: 'asc' | 'desc') =>
+        void changes.runBudgetAction(
+          { month, type: 'sort-categories', args: { groupId: group.id, direction } },
+          {
+            title: direction === 'asc' ? t('Sort {{group}} A to Z?', { group: group.name }) : t('Sort {{group}} Z to A?', { group: group.name }),
+            label: direction === 'asc' ? t('Sort {{group}} A to Z', { group: group.name }) : t('Sort {{group}} Z to A', { group: group.name }),
+            done: t('Sorted {{group}}.', { group: group.name }),
+            source: 'group-menu',
+            budgetType,
+          },
+        ),
+      fillGoals: (group: CategoryGroupEntity) => {
+        const ids = (group.categories ?? []).filter(c => !c.hidden).map(c => c.id);
+        void goalFill.fill(month, 'all', 'group-menu', { name: group.name, ids });
+      },
+    }),
+    [budgetType, changes, createCategory, deleteCategoryGroup, goalFill, month, saveCategoryGroup, t],
+  );
+
   return {
     groups,
     categories,
@@ -259,5 +286,8 @@ export function useBudgetMenus({ month, budgetType }: { month: string; budgetTyp
     toggleHidden: () => setShowHidden(!showHidden),
     openNewCategory,
     openCoverOverbudgeted,
+    saveCategory: (c: CategoryEntity) => saveCategory.mutateAsync({ category: c }),
+    groupActions,
+    deleteCategory: (id: string) => deleteCategory.mutate({ id }),
   };
 }

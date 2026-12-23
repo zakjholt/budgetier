@@ -101,6 +101,8 @@ export function GoalCard({
   available,
   onFill,
   onLeave,
+  overspent = 0,
+  onCoverOnly,
 }: {
   category: CategoryEntity;
   month: string;
@@ -113,6 +115,10 @@ export function GoalCard({
   onFill: (amount: number) => void;
   /** Closes the sheet before going to another screen. */
   onLeave: () => void;
+  /** How far the category is over, when budgeting its goal would cover that too. */
+  overspent?: number;
+  /** Covers only what went over, for when the goal can wait. */
+  onCoverOnly?: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -154,8 +160,21 @@ export function GoalCard({
     onLeave();
     navigate(`/goals?month=${month}`);
   };
+  // Over, with a goal that needs at least that much: one step does both.
+  const both =
+    overspent > 0 && goal && !goal.long ? (
+      <span data-testid="sheet-goal-both">
+        {t('{{name}} is', { name: category.name })} <Money value={overspent} /> {t('over, and its goal needs')} <Money value={goalNeed(goal, budgeted)} />{' '}
+        {t('more. Budgeting the goal covers both.')}
+      </span>
+    ) : null;
   const links = (
     <div className="s-goalcard-links">
+      {both && onCoverOnly && (
+        <button type="button" className="s-link" onClick={onCoverOnly} data-testid="goal-card-cover-only">
+          {t('Just cover the')}&nbsp;<Money value={overspent} />
+        </button>
+      )}
       <button type="button" className="s-link" onClick={() => goals(false)} data-testid="goal-card-edit">
         {t('Edit goal')}
       </button>
@@ -288,9 +307,11 @@ export function GoalCard({
     return (
       <div className="s-catsheet-card" data-testid="sheet-goal">
         <Head>{t('Goal')}</Head>
-        <span>
-          {t('Its goal needs')} <Money value={need} /> {t('more this month.')}
-        </span>
+        {both ?? (
+          <span>
+            {t('Its goal needs')} <Money value={need} /> {t('more this month.')}
+          </span>
+        )}
         {allChoices(need, true)}
         {links}
       </div>
@@ -312,7 +333,8 @@ export function GoalCard({
     return (
       <div className="s-catsheet-card s-goalcard-fits" data-testid="sheet-goal">
         <Head>{detail || t('Goal')}</Head>
-        <span>
+        {both}
+        <span hidden={!!both}>
           {t('It needs')} <Money value={need} /> {t('this month.')}{' '}
           {limit != null ? (
             <>
@@ -336,6 +358,7 @@ export function GoalCard({
   return (
     <div className={cx('s-catsheet-card', 's-catsheet-card-flare')} data-testid="sheet-goal">
       <Head>{detail || t('Goal')}</Head>
+      {both ?? (
       <span data-testid="sheet-goal-short">
         {spot.stoppedBy === 'limit' && limit != null ? (
           <>
@@ -354,6 +377,7 @@ export function GoalCard({
           </>
         )}
       </span>
+      )}
       {limit != null && (
         <div className="s-plan-meter" role="img" aria-label={t('Goals and the limit')}>
           <div className="s-plan-meter-fill" style={{ width: `${fits * 100}%` }} />

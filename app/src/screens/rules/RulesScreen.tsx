@@ -17,6 +17,11 @@ import { Empty, Header, IconButton, ListRow, Loading, Money, Screen, Section, Se
 import { useBills } from '../bills/useBills';
 import { describeRule, isScheduleRule, ruleKind, type Names, type RuleKind } from './describe';
 
+/** Whether a bill's name already ends in "bill", so it isn't said twice ("the Internet bill bill"). Exported for tests. */
+export function namedBill(name: string) {
+  return /\bbills?$/i.test(name.trim());
+}
+
 export function RulesScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -102,8 +107,12 @@ export function RulesScreen() {
                 .join(' ')}
               subtitle={
                 b.categoryFromRule && b.categoryName
-                  ? t('Links to the {{name}} bill and goes to {{category}}', { name: b.name, category: b.categoryName })
-                  : t('Links to the {{name}} bill', { name: b.name })
+                  ? namedBill(b.name)
+                    ? t('Links to {{name}} and goes to {{category}}', { name: b.name, category: b.categoryName })
+                    : t('Links to the {{name}} bill and goes to {{category}}', { name: b.name, category: b.categoryName })
+                  : namedBill(b.name)
+                    ? t('Links to {{name}}', { name: b.name })
+                    : t('Links to the {{name}} bill', { name: b.name })
               }
               right={<Money value={b.amount} tone="dim" />}
               onClick={() => navigate(`/bills/${b.id}`)}
