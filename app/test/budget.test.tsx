@@ -140,10 +140,9 @@ test('add a category to a group, rename it and hide it', async () => {
   await go('#/budget');
   const group = await screen.findByTestId('group-Usual Expenses', {}, T);
   await user.click(within(group).getByRole('button', { name: 'Usual Expenses options' }));
-  await tapInSheet('Add category');
-  const name = await screen.findByPlaceholderText(/category name/i, {}, T).catch(() => screen.findByRole('textbox', {}, T));
-  await user.type(name, 'Coffee');
-  await user.click(screen.getByRole('button', { name: 'Add' }));
+  const groupSheet = await screen.findByTestId('group-options', {}, T);
+  await user.type(within(groupSheet).getByTestId('group-new-category'), 'Coffee');
+  await user.click(within(groupSheet).getByTestId('group-add-category'));
   await screen.findByTestId('category-Coffee', {}, T);
 
   // Budget 15 into it, typed right in its sheet.
@@ -153,19 +152,16 @@ test('add a category to a group, rename it and hide it', async () => {
   await waitFor(() => expect(screen.queryByTestId('amount-editor')).toBeNull(), T);
   await closeSheet();
 
-  // Hide it from the category menu; it disappears unless hidden ones are shown.
+  // Hide it from the category's options; it disappears unless hidden ones are shown.
   await noDialogs();
-  await sheetAction('Coffee', 'Rename, hide, notes and more');
-  await tapInSheet('Hide');
+  const sheet = await openSheet('Coffee');
+  await user.click(within(sheet).getByRole('button', { name: 'Rename, hide, notes and more' }));
+  await user.click(await within(sheet).findByTestId('category-hide', {}, T));
   await waitFor(async () => {
     const { data } = (await aqlQuery(q('categories').filter({ name: 'Coffee' }).select(['hidden']))) as { data: Array<{ hidden: boolean }> };
     expect(data[0].hidden).toBe(true);
   }, T);
-  // Actual's category sheet stays open after Hide; close it.
-  act(() => {
-    app.signal.store.dispatch(closeModal());
-  });
-  await noDialogs();
+  await closeSheet();
   await waitFor(() => expect(screen.queryByTestId('category-Coffee')).toBeNull(), T);
   await noDialogs();
   await user.click(screen.getByRole('button', { name: 'Budget menu' }));

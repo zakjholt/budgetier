@@ -170,7 +170,7 @@ export function GoalCard({
     ) : null;
   const links = (
     <div className="s-goalcard-links">
-      {both && onCoverOnly && (
+      {overspent > 0 && onCoverOnly && (
         <button type="button" className="s-link" onClick={onCoverOnly} data-testid="goal-card-cover-only">
           {t('Just cover the')}&nbsp;<Money value={overspent} />
         </button>
@@ -358,7 +358,8 @@ export function GoalCard({
   return (
     <div className={cx('s-catsheet-card', 's-catsheet-card-flare')} data-testid="sheet-goal">
       <Head>{detail || t('Goal')}</Head>
-      {both ?? (
+      {/* When money runs short the goal can't cover it all, so say why; the
+          link below still covers the overspending alone. */}
       <span data-testid="sheet-goal-short">
         {spot.stoppedBy === 'limit' && limit != null ? (
           <>
@@ -377,7 +378,6 @@ export function GoalCard({
           </>
         )}
       </span>
-      )}
       {limit != null && (
         <div className="s-plan-meter" role="img" aria-label={t('Goals and the limit')}>
           <div className="s-plan-meter-fill" style={{ width: `${fits * 100}%` }} />

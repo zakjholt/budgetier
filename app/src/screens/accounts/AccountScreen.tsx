@@ -186,6 +186,7 @@ function CategoryInner({ categoryId, name, month }: { categoryId: string; name: 
       baseQuery={baseQuery}
       balance={bindings.categoryBalance(categoryId, month)}
       balanceLabel="Spent"
+      hideClearedFilter
       previews={previewTransactions}
       showAccount
       addQuery={`category=${categoryId}`}

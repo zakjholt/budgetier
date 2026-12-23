@@ -71,6 +71,8 @@ type RegisterProps = {
   askScreen?: ScreenContext;
   // Opening a transaction starts the categorize queue over this list.
   categorize?: boolean;
+  /** A category's list has no Uncleared filter: cleared is about the bank. */
+  hideClearedFilter?: boolean;
 };
 
 function applyChip(query: Query, filter: Filter) {
@@ -507,7 +509,7 @@ export function Register(props: RegisterProps) {
       <div className="s-chips" role="group" aria-label={t('Filter')}>
         <Chip active={chip === 'all'} onClick={() => setChip('all')}>{t('All')}</Chip>
         {/* Cleared is a bank idea: an account's list has it, a category's doesn't. */}
-        {account && <Chip active={chip === 'uncleared'} onClick={() => setChip('uncleared')}>{t('Uncleared')}</Chip>}
+        {!props.hideClearedFilter && <Chip active={chip === 'uncleared'} onClick={() => setChip('uncleared')}>{t('Uncleared')}</Chip>}
         <Chip active={chip === 'outflow'} onClick={() => setChip('outflow')}>{t('Outflow')}</Chip>
         <Chip active={chip === 'inflow'} onClick={() => setChip('inflow')}>{t('Inflow')}</Chip>
         {conditionFilters && (
