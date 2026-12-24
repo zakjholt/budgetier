@@ -47,6 +47,7 @@ import { ScanScreen } from '../receipts/scan/ScanScreen';
 import { GoalsScreen } from '../goals/GoalsScreen';
 import { GoalLimitScreen } from '../goals/GoalLimitScreen';
 import { GoalPlanScreen } from '../goals/GoalPlanScreen';
+import { ReceiptUpkeep } from '../receipts/scan/useInstant';
 import { useReceiptAutoCheck } from '../receipts/useAutoCheck';
 import { useHomeValueAutoCheck } from '../homevalues/useAutoCheck';
 import { HomeScreen } from './homevalues/HomeScreen';
@@ -211,6 +212,7 @@ export function Finances() {
     <ScrollProvider isDisabled={false} scrollableRef={scrollableRef}>
       <MobilePageHeaderProvider>
         <UndoUrl />
+        <ReceiptUpkeep />
         <EdgeSwipeBack />
         {widgetsSupported() && <WidgetBridge />}
         <div className="s-app-body" ref={scrollableRef}>

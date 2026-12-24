@@ -7,6 +7,7 @@ import { useEffect } from 'react';
 import { useSelector } from '@actual-app/web/src/redux';
 
 import { checkReceipts, finishHelperConnect } from './check';
+import { useReceiptMerge } from './scan/useInstant';
 import { useScanAutoLink } from './scan/useScans';
 import { detectHelper, gmailAvailable } from './gmail';
 import { loadState, setReceiptsLogin } from './store';
@@ -20,6 +21,8 @@ export function useReceiptAutoCheck() {
   setReceiptsLogin(user);
   // Scanned paper receipts link as their charges arrive.
   useScanAutoLink();
+  // Scanned receipts already in the budget take in their bank charges.
+  useReceiptMerge();
   useEffect(() => {
     const maybe = () => {
       const state = loadState();

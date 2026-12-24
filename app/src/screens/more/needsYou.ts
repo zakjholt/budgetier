@@ -9,6 +9,7 @@ import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 
 import { useHomesNeedingYou } from '../../homevalues/useHomes';
 import { useLateBills } from '../bills/useBills';
+import { useWaitingNeedingYou } from '../../receipts/scan/useInstant';
 import { useScansNeedingYou } from '../../receipts/scan/useScans';
 import { useOpenReceipts } from '../../receipts/useOpenReceipts';
 
@@ -17,7 +18,8 @@ export function useNeedsYou() {
   const { data: accounts = [] } = useAccounts();
   const linked = accounts.filter(a => a.bank && !a.closed);
   const scans = useScansNeedingYou();
-  const receipts = (open?.length ?? 0) + scans;
+  const pending = useWaitingNeedingYou();
+  const receipts = (open?.length ?? 0) + scans + pending;
   const banks = linked.filter(a => isAccountFailedSync(a)).length;
   const openAccounts = useMemo(() => new Set(accounts.filter(a => !a.closed).map(a => a.id)), [accounts]);
   const homes = useHomesNeedingYou(openAccounts);

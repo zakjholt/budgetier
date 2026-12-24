@@ -48,7 +48,7 @@ export async function saveScan(scan: Scan) {
   await send('notes-save', { id: `${SCAN_PREFIX}${scan.id}`, note: JSON.stringify(scan) });
 }
 
-async function clearScan(id: string) {
+export async function clearScan(id: string) {
   await send('notes-save', { id: `${SCAN_PREFIX}${id}`, note: '' });
 }
 

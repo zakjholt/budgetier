@@ -8,6 +8,10 @@ import { useSelector } from '@actual-app/web/src/redux';
 import * as bindings from '@actual-app/web/src/spreadsheet/bindings';
 import { Icon } from '../../ui/icons';
 import { Button, Label, Money, cx } from '../../ui/kit';
+import { days } from '../../receipts/match';
+import { WINDOW } from '../../receipts/scan/matchScan';
+import { useWaitingReceipts } from '../../receipts/scan/useInstant';
+import { useToday } from '../../receipts/scan/useScans';
 
 // Sheet bindings, both named cells and query-backed ones.
 export type Binding = { name: string; query?: unknown } | Parameters<typeof useSheetValue>[0];
@@ -75,6 +79,9 @@ export function ReconcileBar({
   const cleared = useNumber(bindings.accountBalanceCleared(account.id)) ?? 0;
   const [busy, setBusy] = useState(false);
   const diff = target - cleared;
+  // Receipts in this account whose charge hasn't come after the matching window.
+  const today = useToday();
+  const late = (useWaitingReceipts() ?? []).filter(w => w.tx.account === account.id && days(w.link.date, today) > WINDOW.after);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -92,6 +99,11 @@ export function ReconcileBar({
         ) : (
           <span>
             {t('Cleared balance')} <Money value={cleared} /> {t('differs from your bank by')} <Money value={diff} tone="flare" />
+          </span>
+        )}
+        {late.length > 0 && (
+          <span className="t-dim" data-testid="reconcile-late-receipts">
+            {t('{{count}} scanned receipts here are still pending with no bank charge after 10 days. They aren’t in the cleared balance.', { count: late.length })}
           </span>
         )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

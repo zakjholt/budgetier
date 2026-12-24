@@ -21,6 +21,7 @@ import { addNotification } from '@actual-app/web/src/notifications/notifications
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 import { useDispatch } from '@actual-app/web/src/redux';
 
+import { moveReceiptLink } from '../receipts/store';
 import { useShowError } from '../ui/errors';
 import { Money } from '../ui/kit';
 
@@ -82,6 +83,8 @@ type ChangesApi = {
   applyNow: (actions: AppBudgetAction[], options: RecordOptions) => Promise<'applied' | 'nothing' | 'unsupported'>;
   /** Adds an entry to Recent changes, with no toast. */
   recordChange: (entry: Omit<JournalEntry, 'id' | 'at'>) => JournalEntry | null;
+  /** Adds a transactions entry already made to Recent changes, with a toast that undoes it. */
+  recordTransactions: (entry: Omit<JournalEntry, 'id' | 'at'>, done: string) => JournalEntry | null;
   /** Undoes an entry straight away when nothing in it changed since and it
    *  isn't undone yet; otherwise shows the Undo sheet, or nothing. */
   undoEntry: (entry: JournalEntry) => Promise<'undone' | 'sheet' | 'already'>;
@@ -265,6 +268,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
           return copy;
         });
         await send('transactions-batch-update', { added } as never);
+        // A receipt linked to a deleted transaction goes with its copy.
+        for (const [was, now] of ids) await moveReceiptLink(was, now);
       }
       await queryClient.invalidateQueries();
       markUndone(budgetId, entry.id);
@@ -691,6 +696,16 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
 
   const recordChange = useCallback((entry: Omit<JournalEntry, 'id' | 'at'>) => (budgetId ? addEntry(budgetId, entry) : null), [budgetId]);
 
+  const recordTransactions = useCallback(
+    (entry: Omit<JournalEntry, 'id' | 'at'>, done: string) => {
+      if (!budgetId) return null;
+      const added = addEntry(budgetId, entry);
+      toast(done, added, () => undoRef.current(added));
+      return added;
+    },
+    [budgetId, toast],
+  );
+
   const recordBudget = useCallback(
     (cells: Cell[], options: RecordOptions) => {
       if (!budgetId || cells.length === 0) return null;
@@ -739,8 +754,8 @@ export function ChangesProvider({ children }: { children: ReactNode }) {
   );
 
   const api = useMemo(
-    () => ({ runBudgetAction, runChanges: showChanges, recordBudget, recordBill, applyNow, recordChange, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
-    [applyNow, budgetId, describeEntry, openUndo, recordBill, recordBudget, recordChange, runBudgetAction, showChanges, txInfo, undoEntry],
+    () => ({ runBudgetAction, runChanges: showChanges, recordBudget, recordBill, applyNow, recordChange, recordTransactions, undoEntry, txInfo, openUndo, budgetId, describeEntry }),
+    [applyNow, budgetId, describeEntry, openUndo, recordBill, recordBudget, recordChange, recordTransactions, runBudgetAction, showChanges, txInfo, undoEntry],
   );
 
   return (

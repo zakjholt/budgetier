@@ -277,6 +277,8 @@
 .s-tx-extra { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-tx-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .s-tx-receipt { flex: none; display: inline-flex; color: var(--link); opacity: 0.85; }
+.s-tx-source { flex: none; display: inline-flex; color: var(--dim); opacity: 0.8; }
+.s-tx-hand { opacity: 0.55; }
 .s-tx-cat { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; }
 .s-tx-catname { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .s-tx-catname + .s-tx-extra { flex: 1 1 0; }
@@ -1021,3 +1023,10 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 
 /* Cover: set how much to take from each picked source. */
 .s-cover-set { padding: 0; border: 0; background: none; color: var(--link); font: inherit; font-size: 13px; margin-right: 12px; }
+
+/* Where a transaction came from, on its details. */
+.s-source { padding: 12px 14px; }
+.s-source-row { display: flex; align-items: center; gap: 12px; color: var(--dim); }
+.s-source-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.s-source-title { color: var(--text); font-weight: 600; }
+.s-source-sub { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }

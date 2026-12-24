@@ -5,7 +5,7 @@ import type { TransactionEntity } from '@actual-app/core/types/models';
 
 import type { Cell } from './model';
 
-export type ChangeSource = 'month-tools' | 'next-step' | 'cover' | 'group-menu' | 'category-menu' | 'transactions' | 'assistant' | 'undo' | 'reports' | 'bills' | 'goals';
+export type ChangeSource = 'month-tools' | 'next-step' | 'cover' | 'group-menu' | 'category-menu' | 'transactions' | 'assistant' | 'undo' | 'reports' | 'bills' | 'goals' | 'receipts';
 
 export type TxRow = {
   id: string;

@@ -14,6 +14,7 @@ import { gmailAvailable } from './gmail';
 import { gmailLink, orderLink } from './parse';
 import { getPhoto } from './scan/photos';
 import { ScanPhotoInput } from './scan/ScanScreen';
+import { unmerge } from './scan/instant';
 import { SCAN_PREFIX, unlinkScan } from './scan/scans';
 import { NOTE_PREFIX, parseLink, removeLink } from './store';
 import type { ReceiptLink } from './store';
@@ -124,9 +125,19 @@ function ScannedCard({ transactionId, link }: { transactionId: string; link: Rec
             {t('View photo')}
           </Button>
         )}
-        <Button variant="ghost" className="s-receipt-unlink" onClick={() => void unlinkScan(transactionId, link)} data-testid="unlink-receipt">
-          {t('Unlink')}
-        </Button>
+        {link.merged ? (
+          // The bank's charge was folded in by Budgetier: it can be put back.
+          <Button variant="ghost" className="s-receipt-unlink" onClick={() => void unmerge(transactionId, link)} data-testid="unmerge-receipt">
+            {t('Not this charge')}
+          </Button>
+        ) : (
+          // A transaction made from the receipt keeps it; others can let it go.
+          !link.created && (
+            <Button variant="ghost" className="s-receipt-unlink" onClick={() => void unlinkScan(transactionId, link)} data-testid="unlink-receipt">
+              {t('Unlink')}
+            </Button>
+          )
+        )}
       </div>
       {viewing && url && <PhotoSheet url={url} title={link.merchant} onClose={() => setViewing(false)} />}
     </section>
@@ -181,6 +192,42 @@ function EmailCard({ transactionId, link }: { transactionId: string; link: Recei
         <Button variant="ghost" className="s-receipt-unlink" onClick={() => void removeLink(transactionId, link.messageId)} data-testid="unlink-receipt">
           {t('Unlink')}
         </Button>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Where a transaction came from: the bank, a receipt, both, or typed in by
+ * hand. Shown on every transaction's details.
+ */
+export function SourceCard({ transaction }: { transaction: { id: string; imported_id?: string | null; imported_payee?: string | null; cleared?: boolean; reconciled?: boolean } }) {
+  const { t, i18n } = useTranslation();
+  const link = parseLink(useNotes(`${NOTE_PREFIX}${transaction.id}`));
+  const bank = !!transaction.imported_id;
+  const waiting = !!link?.created && !transaction.cleared && !transaction.reconciled;
+  return (
+    <section className="s-card s-source" data-testid="source-card" aria-label={t('Where it came from')}>
+      <div className="s-source-row" data-testid={bank ? 'source-bank' : link ? 'source-receipt-only' : 'source-hand'}>
+        <Icon name={bank ? 'bank' : link ? 'receipt' : 'edit'} size={16} />
+        <span className="s-source-text">
+          <span className="s-source-title">
+            {bank && link ? t('From the bank and a receipt') : bank ? t('From the bank') : link ? t('From a receipt') : t('Entered by hand')}
+          </span>
+          <span className="s-source-sub">
+            {bank
+              ? transaction.imported_payee
+                ? t('The bank calls it “{{payee}}”', { payee: transaction.imported_payee })
+                : t('Brought in by bank sync')
+              : link
+                ? waiting
+                  ? t('Pending. Waiting for the bank’s charge since {{day}}', { day: friendlyDay(link.date, i18n.language) })
+                  : link.source === 'scan'
+                    ? t('Scanned {{day}}', { day: friendlyDay(link.date, i18n.language) })
+                    : t('Emailed {{day}}', { day: friendlyDay(link.date, i18n.language) })
+                : t('No bank charge or receipt is behind it')}
+          </span>
+        </span>
       </div>
     </section>
   );

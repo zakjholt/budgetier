@@ -207,9 +207,20 @@ function TxRow({
           {transferAccount && <Icon name="transfer" size={13} />}
           {preview && tx.schedule && <Icon name="repeat" size={12} />}
           <span className="s-tx-name">{payeeName || (transferAccount ? transferAccount.name : t('No payee'))}</span>
+          {/* Where it came from: the bank, a receipt, both, or typed in. */}
+          {!preview && tx.imported_id && (
+            <span className="s-tx-source" role="img" aria-label={t('From the bank')} data-testid="tx-bank">
+              <Icon name="bank" size={12} />
+            </span>
+          )}
           {hasReceipt && (
             <span className="s-tx-receipt" role="img" aria-label={t('Has receipt')} data-testid="tx-receipt">
               <Icon name="receipt" size={13} />
+            </span>
+          )}
+          {!preview && !tx.imported_id && !hasReceipt && (
+            <span className="s-tx-source s-tx-hand" role="img" aria-label={t('Entered by hand')} data-testid="tx-hand">
+              <Icon name="edit" size={11} />
             </span>
           )}
         </span>

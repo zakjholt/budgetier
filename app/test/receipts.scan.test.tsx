@@ -116,6 +116,8 @@ test('scan a restaurant receipt; it waits, then links itself when the charge wit
   // What was typed is still there.
   expect((screen.getByTestId('scan-merchant') as HTMLInputElement).value).toBe(`Diner ${run}`);
 
+  // Not sure which card it was: it waits for its charge instead of going in the budget now.
+  await user.selectOptions(screen.getByTestId('scan-account'), '');
   await user.click(screen.getByTestId('save-scan'));
 
   // No charge yet: it waits, synced as a budget note, with its photo kept here.

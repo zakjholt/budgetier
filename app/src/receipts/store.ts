@@ -62,6 +62,29 @@ export async function saveLink(transactionId: string, receipt: Receipt, manual =
   await send('notes-save', { id: `${NOTE_PREFIX}${transactionId}`, note: JSON.stringify(link) });
 }
 
+/**
+ * Moves a receipt from a transaction to the copy that took its place (a
+ * deleted transaction brought back by Undo), including one that was
+ * removed along with its transaction.
+ */
+export async function moveReceiptLink(fromId: string, toId: string) {
+  const { data } = (await aqlQuery(q('notes').filter({ id: `${NOTE_PREFIX}${fromId}` }).select('note'))) as { data: Array<{ note: string | null }> };
+  const note = data[0]?.note;
+  if (!note) return;
+  let link: ReceiptLink | null = parseLink(note);
+  if (!link) {
+    try {
+      const value = JSON.parse(note) as { removed?: boolean; link?: ReceiptLink };
+      link = value?.removed && value.link ? value.link : null;
+    } catch {
+      link = null;
+    }
+  }
+  if (!link) return;
+  await send('notes-save', { id: `${NOTE_PREFIX}${toId}`, note: JSON.stringify(link) });
+  await send('notes-save', { id: `${NOTE_PREFIX}${fromId}`, note: '' });
+}
+
 /** Unlinks; the receipt is remembered as unlinked so it isn't matched again. */
 export async function removeLink(transactionId: string, messageId: string) {
   await send('notes-save', { id: `${NOTE_PREFIX}${transactionId}`, note: JSON.stringify({ dismissed: true, messageId }) });

@@ -29,7 +29,8 @@ export function ReceiptsScreen() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
-  const scanned = (location.state as { scanned?: 'linked' | 'waiting' } | null)?.scanned;
+  const outcome = location.state as { scanned?: 'linked' | 'waiting' | 'added'; account?: string; transaction?: string } | null;
+  const scanned = outcome?.scanned;
   const state = useDeviceState();
   const [links, setLinks] = useState<Array<[string, ReceiptLink]>>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -114,6 +115,15 @@ export function ReceiptsScreen() {
       {scanned === 'linked' && (
         <Banner icon="check">
           <span data-testid="scan-outcome">{t('Saved and matched to its charge.')}</span>
+        </Banner>
+      )}
+      {scanned === 'added' && (
+        <Banner icon="check">
+          <span data-testid="scan-outcome">
+            {outcome?.account
+              ? t('Added to {{account}} as pending. It becomes one with the bank’s charge when that comes in.', { account: outcome.account })
+              : t('Added as pending. It becomes one with the bank’s charge when that comes in.')}
+          </span>
         </Banner>
       )}
       {scanned === 'waiting' && (

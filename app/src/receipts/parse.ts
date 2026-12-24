@@ -44,6 +44,27 @@ export type Receipt = {
   scannedAt?: number;
   /** Whether a scanned receipt's photo was kept (on the phone that took it). */
   photo?: boolean;
+  /** Budgetier made the transaction from this receipt when it was scanned. */
+  created?: boolean;
+  /** The person said to keep it though no charge came: don't ask or remove it. */
+  kept?: boolean;
+  /** Charges it was taken off by hand, so it isn't merged with or linked to them again. */
+  skip?: string[];
+  /** The bank's charge folded into this transaction, and what that replaced, to put both back. */
+  merged?: {
+    before: { amount: number; imported_id: string | null; imported_payee: string | null; cleared: boolean; category: string | null };
+    bank: {
+      account: string;
+      date: string;
+      amount: number;
+      payee: string | null;
+      imported_id: string | null;
+      imported_payee: string | null;
+      cleared: boolean;
+      category: string | null;
+      notes: string | null;
+    };
+  };
 };
 
 const MONEY = String.raw`(?:USD|US\$)?\s*\$\s?([\d,]+\.\d{2})(?!\d)`;

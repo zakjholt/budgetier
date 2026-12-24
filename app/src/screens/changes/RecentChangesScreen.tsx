@@ -43,6 +43,7 @@ const ICONS: Record<JournalEntry['source'], IconName> = {
   reports: 'reports',
   bills: 'calendar',
   goals: 'budget',
+  receipts: 'receipt',
 };
 
 function dayLabel(at: number, locale: string | undefined, t: TFunction) {
