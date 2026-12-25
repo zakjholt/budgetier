@@ -124,7 +124,20 @@ test('a goal that needs more than To budget offers to take the rest from another
     );
     await send('budget/budget-amount', { month, category: cat.id, amount: 0 });
   });
+  // Late in a month the demo budget's categories have little left; give a
+  // few of them enough that one can cover the 50.00, and put them back after.
   let v = await read();
+  const topped: Array<{ id: string; budgeted: number }> = [];
+  const others = cats.filter(c => c.id !== cat.id);
+  if (!others.some(c => v(`leftover-${c.id}`) >= 10000)) {
+    const c = others[0];
+    const add = Math.min(10000 - v(`leftover-${c.id}`), Math.max(0, v('to-budget')));
+    if (add > 0) {
+      topped.push({ id: c.id, budgeted: v(`budget-${c.id}`) });
+      await act(() => send('budget/budget-amount', { month, category: c.id, amount: v(`budget-${c.id}`) + add }));
+    }
+  }
+  v = await read();
   const toBudget = Math.max(0, v('to-budget'));
   await act(async () => {
     await send('notes-save', { id: cat.id, note: `#template-9 ${(toBudget + 5000) / 100}` });
@@ -144,4 +157,5 @@ test('a goal that needs more than To budget offers to take the rest from another
   v = await read();
   // The month isn't left over budget.
   expect(v('to-budget')).toBeGreaterThanOrEqual(0);
+  for (const c of topped) await act(() => send('budget/budget-amount', { month, category: c.id, amount: c.budgeted }));
 }, 240000);
