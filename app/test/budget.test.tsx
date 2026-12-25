@@ -69,6 +69,35 @@ async function pickSource(cover: HTMLElement, name: string) {
 }
 
 // Open a category's sheet from its budget row.
+/**
+ * The demo budget's money left in each category runs out as the month goes
+ * on, so late in a month a cover can have nowhere to take money from. This
+ * gives a few categories money left for the test; the returned function puts
+ * their budgets back.
+ */
+async function giveMoneyLeft(cats: Array<{ id: string; name: string }>, count = 4) {
+  const { send } = await import('@actual-app/core/platform/client/connection');
+  const { currentMonth } = await import('@actual-app/core/shared/months');
+  const month = currentMonth();
+  const changed: Array<{ id: string; budgeted: number }> = [];
+  for (const c of cats) {
+    if (changed.length >= count) break;
+    if (!screen.queryByTestId(`category-${c.name}`)) continue;
+    const balance = num(cell(c.name, 'balance'));
+    if (balance >= 50) continue;
+    const budgeted = num(cell(c.name, 'budgeted'));
+    changed.push({ id: c.id, budgeted });
+    await act(() => send('budget/budget-amount', { month, category: c.id, amount: Math.round((budgeted + 200 - balance) * 100) }));
+  }
+  for (const c of changed) {
+    const name = cats.find(x => x.id === c.id)!.name;
+    await waitFor(() => expect(num(cell(name, 'balance'))).toBeGreaterThanOrEqual(50), T);
+  }
+  return async () => {
+    for (const c of changed) await act(() => send('budget/budget-amount', { month, category: c.id, amount: Math.round(c.budgeted * 100) }));
+  };
+}
+
 async function openSheet(category: string) {
   await app.user.click(screen.getByTestId(`category-${category}`));
   return screen.findByTestId('category-sheet', {}, T);
@@ -346,6 +375,7 @@ test('cover overspending one at a time, split across categories and found by sea
   const cats = (data as { id: string; name: string }[]).filter(c => screen.queryByTestId(`category-${c.name}`));
   const coffee = cats.find(c => c.name === 'Coffee')!;
   const other = cats.find(c => !['Coffee', 'Food'].includes(c.name))!;
+  const putBack = await giveMoneyLeft(cats.filter(c => c.id !== coffee.id && c.id !== other.id));
 
   // Coffee is over by far more than any one category holds; the other is
   // over by a little.
@@ -440,6 +470,7 @@ test('cover overspending one at a time, split across categories and found by sea
   await waitFor(() => expect(num(cell('Coffee', 'balance'))).toBeCloseTo(balancesBefore.get('Coffee')!, 2), T);
   await waitFor(() => expect(num(cell(other.name, 'balance'))).toBeCloseTo(balancesBefore.get(other.name)!, 2), T);
   for (const n of moved.keys()) await waitFor(() => expect(num(cell(n, 'balance'))).toBeCloseTo(balancesBefore.get(n)!, 2), T);
+  await putBack();
 }, 240000);
 
 test('one tap in the sheet covers overspending from the best source', async () => {
@@ -467,6 +498,8 @@ test('one tap in the sheet covers overspending from the best source', async () =
 test('raising a budget past To budget takes the rest from a category by default', async () => {
   await go('#/budget');
   await screen.findByTestId('category-Coffee', {}, T);
+  const { data } = await aqlQuery(q('categories').filter({ is_income: false }).select(['id', 'name']));
+  const putBack = await giveMoneyLeft((data as { id: string; name: string }[]).filter(c => c.name !== 'Coffee'));
   await noDialogs();
   const toBudgetBefore = num(screen.getByTestId('to-budget'));
   const budgetedBefore = num(cell('Coffee', 'budgeted'));
@@ -482,4 +515,5 @@ test('raising a budget past To budget takes the rest from a category by default'
   // To budget ends at zero, or where it was if it was already below.
   await waitFor(() => expect(num(screen.getByTestId('to-budget'))).toBeCloseTo(Math.min(toBudgetBefore, 0), 2), T);
   await closeSheet();
+  await putBack();
 }, 240000);
