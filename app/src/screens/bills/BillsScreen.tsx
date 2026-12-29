@@ -10,9 +10,11 @@ import * as monthUtils from '@actual-app/core/shared/months';
 
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
 
+import { AskButton } from '../../assistant/AskSheet';
 import { Empty, Header, IconButton, ListRow, Loading, Money, Screen, Section, cx } from '../../ui/kit';
 
 import { SOON_DAYS, groupFor, type GroupKey } from './bills';
+import { FoundBills } from './FoundBills';
 import { LateBillSheet } from './LateBillSheet';
 import { useBills, useLateBills, type Bill } from './useBills';
 
@@ -137,7 +139,17 @@ export function BillsScreen() {
   const open = (b: Bill) => (b.group === 'late' && b.status !== 'paid' ? setLateId(b.id) : navigate(`/bills/${b.id}`));
 
   const header = (
-    <Header back="/more" backLabel={t('More')} title={t('Bills')} right={<IconButton icon="plus" label={t('Add a bill')} onClick={() => navigate('/bills/new')} />} />
+    <Header
+      back="/more"
+      backLabel={t('More')}
+      title={t('Bills')}
+      right={
+        <>
+          <AskButton screen={{ kind: 'bills' }} />
+          <IconButton icon="plus" label={t('Add a bill')} onClick={() => navigate('/bills/new')} />
+        </>
+      }
+    />
   );
   if (isLoading) return <Screen header={header}><Loading /></Screen>;
 
@@ -145,6 +157,7 @@ export function BillsScreen() {
   const short = soon.short?.ready?.kind === 'short' ? soon.short.ready.amount : 0;
   return (
     <Screen header={header} testId="bills-screen">
+      <FoundBills version={bills.length} />
       {!any && (
         <Empty icon="calendar" title={t('No bills yet')}>
           <span>{t('Open a charge that repeats, like rent or a subscription, and tap Repeat this. Or tap + to add one.')}</span>

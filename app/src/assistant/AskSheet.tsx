@@ -54,6 +54,18 @@ function skillChipLabel(skill: Skill, hints: SkillHints, t: TFunction) {
       return t('Wrap up the month');
     case 'match-receipts':
       return count ? t('Match {{count}} unmatched receipts', { count }) : t('Match unmatched receipts');
+    case 'find-bills':
+      return count === 1 ? t('Turn 1 repeating charge into a bill') : count ? t('Turn {{count}} repeating charges into bills', { count }) : t('Find bills');
+    case 'bill-checkup':
+      return t('Check my bills');
+    case 'fill-from-goals':
+      return t('Fill from goals');
+    case 'tune-goals':
+      return t('Tune my goals');
+    case 'rules-from-patterns':
+      return t('Suggest rules');
+    case 'unusual-charges':
+      return t('Spot unusual charges');
   }
 }
 
@@ -91,6 +103,8 @@ function suggestions(screen: ScreenContext, t: (s: string) => string) {
       return [t('Categorize this like similar ones'), t('Have I paid this before?')];
     case 'receipts':
       return [t('Why didn’t these receipts match?'), t('Hide any duplicates or non-charges')];
+    case 'bills':
+      return [t('What do my bills cost a month?'), t('Which bills are due before payday?')];
     default:
       return [t('How am I doing this month?'), t('What bills are coming up?')];
   }
@@ -295,7 +309,9 @@ function ContextChip({ screen }: { screen: ScreenContext }) {
             ? t('This transaction')
             : screen.kind === 'receipts'
               ? t('Your receipts')
-              : t('Your budget');
+              : screen.kind === 'bills'
+                ? t('Your bills')
+                : t('Your budget');
   return (
     <span className="s-ask-context" data-testid="ask-context">
       <Icon name="eye" size={12} /> {label}

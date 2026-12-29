@@ -5,7 +5,7 @@
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
-import { amountToInteger, integerToAmount, integerToCurrency } from '@actual-app/core/shared/util';
+import { amountToInteger } from '@actual-app/core/shared/util';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
@@ -14,11 +14,15 @@ import { Gmail, gmailAvailable } from '../receipts/gmail';
 import { candidatesFor, days, filterOpenReceipts } from '../receipts/match';
 import { localDay } from '../receipts/parse';
 import type { Receipt } from '../receipts/parse';
+import type { NewBill } from '../screens/bills/findBills';
 import { loadLinks, loadState } from '../receipts/store';
 
 import { skillById } from './skills';
+import { skillTools } from './skillTools';
+import { formatMoney, isDate, isMonth, lookups, money, monthName, monthValues, newId, num, reasonProp, rows, str, type BudgetType } from './toolkit';
 
-export type BudgetType = 'envelope' | 'tracking';
+export { formatMoney, monthValues, type BudgetType, type MonthValues } from './toolkit';
+
 
 export type Proposal =
   | { id: string; kind: 'categorize'; transactionIds: string[]; categoryId: string; title: string; detail: string; reason: string }
@@ -26,7 +30,13 @@ export type Proposal =
   | { id: string; kind: 'move'; month: string; from: string; to: string; amount: number; title: string; detail: string; reason: string }
   | { id: string; kind: 'rule'; payeeId: string; categoryId: string; title: string; detail: string; reason: string }
   | { id: string; kind: 'link-receipt'; receipt: Receipt; transactionIds: string[]; title: string; detail: string; reason: string }
-  | { id: string; kind: 'hide-receipt'; messageId: string; title: string; detail: string; reason: string };
+  | { id: string; kind: 'hide-receipt'; messageId: string; title: string; detail: string; reason: string }
+  | { id: string; kind: 'add-bill'; bill: NewBill; title: string; detail: string; reason: string }
+  | { id: string; kind: 'bill-amount'; billId: string; amount: number; approx: boolean; title: string; detail: string; reason: string }
+  | { id: string; kind: 'end-bill'; billId: string; title: string; detail: string; reason: string }
+  | { id: string; kind: 'fill-goals'; month: string; title: string; detail: string; reason: string }
+  | { id: string; kind: 'goal-amount'; categoryId: string; index: number; line: string; next: string; title: string; detail: string; reason: string }
+  | { id: string; kind: 'combine-payees'; targetId: string; payeeIds: string[]; match: string | null; title: string; detail: string; reason: string };
 
 export type ToolContext = {
   budgetType: BudgetType;
@@ -44,58 +54,6 @@ export type ToolSpec = {
   label(args: Record<string, unknown>): string;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<unknown>;
 };
-
-// ---- Lookups ----
-
-type Lookups = {
-  categories: Map<string, { id: string; name: string; group: string; isIncome: boolean; hidden: boolean }>;
-  groups: Map<string, { id: string; name: string; isIncome: boolean; hidden: boolean }>;
-  accounts: Map<string, { id: string; name: string; offbudget: boolean; closed: boolean }>;
-  payees: Map<string, { id: string; name: string; transferAcct: string | null }>;
-};
-
-async function rows<T>(query: ReturnType<typeof q>) {
-  return ((await aqlQuery(query)) as { data: T[] }).data;
-}
-
-async function lookups(): Promise<Lookups> {
-  const [cats, groups, accounts, payees] = await Promise.all([
-    rows<{ id: string; name: string; group: string; is_income: boolean; hidden: boolean }>(q('categories').select('*')),
-    rows<{ id: string; name: string; is_income: boolean; hidden: boolean }>(q('category_groups').select('*')),
-    rows<{ id: string; name: string; offbudget: boolean; closed: boolean }>(q('accounts').select('*')),
-    rows<{ id: string; name: string; transfer_acct: string | null }>(q('payees').select('*')),
-  ]);
-  return {
-    categories: new Map(cats.map(c => [c.id, { id: c.id, name: c.name, group: c.group, isIncome: !!c.is_income, hidden: !!c.hidden }])),
-    groups: new Map(groups.map(g => [g.id, { id: g.id, name: g.name, isIncome: !!g.is_income, hidden: !!g.hidden }])),
-    accounts: new Map(accounts.map(a => [a.id, { id: a.id, name: a.name, offbudget: !!a.offbudget, closed: !!a.closed }])),
-    payees: new Map(payees.map(p => [p.id, { id: p.id, name: p.name, transferAcct: p.transfer_acct }])),
-  };
-}
-
-const money = (cents: number) => integerToAmount(cents);
-export const formatMoney = (cents: number) => integerToCurrency(cents);
-
-const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined);
-const isMonth = (v: string | undefined): v is string => !!v && /^\d{4}-\d{2}$/.test(v);
-const isDate = (v: string | undefined): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const monthName = (month: string) => monthUtils.format(month, 'MMMM yyyy');
-
-let counter = 0;
-const newId = () => `p${Date.now().toString(36)}${(counter++).toString(36)}`;
-
-// ---- Budget values ----
-
-export type MonthValues = Map<string, number>;
-
-export async function monthValues(budgetType: BudgetType, month: string): Promise<MonthValues> {
-  const handler = budgetType === 'tracking' ? 'tracking-budget-month' : 'envelope-budget-month';
-  const cells = (await send(handler, { month })) as Array<{ name: string; value: number | string }>;
-  const values = new Map<string, number>();
-  for (const cell of cells) values.set(cell.name.slice(cell.name.indexOf('!') + 1), Number(cell.value) || 0);
-  return values;
-}
 
 // ---- Read tools ----
 
@@ -519,8 +477,6 @@ const readTools: ToolSpec[] = [
 
 // ---- Propose tools ----
 
-const reasonProp = { reason: { type: 'string', description: 'One short sentence the person sees, saying why.' } };
-
 const proposeTools: ToolSpec[] = [
   {
     name: 'propose_categorize',
@@ -749,7 +705,7 @@ const proposeTools: ToolSpec[] = [
   },
 ];
 
-export const TOOLS: ToolSpec[] = [...readTools, ...proposeTools];
+export const TOOLS: ToolSpec[] = [...readTools, ...proposeTools, ...skillTools];
 
 export function toolByName(name: string) {
   return TOOLS.find(t => t.name === name);
@@ -783,6 +739,8 @@ export async function describeScreen(screen: ScreenContext, budgetType: BudgetTy
     }
     case 'receipts':
       return 'The Receipts screen, showing receipts from Gmail waiting to be matched to transactions.';
+    case 'bills':
+      return 'The Bills screen, listing the bills (Actual schedules) and charges that look like bills.';
     default:
       return 'No particular screen.';
   }
@@ -795,5 +753,6 @@ export type ScreenContext = (
   | { kind: 'account'; accountId: string }
   | { kind: 'transaction'; transactionId: string }
   | { kind: 'receipts' }
+  | { kind: 'bills' }
   | { kind: 'general' }
 ) & { label?: string };

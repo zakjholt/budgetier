@@ -11,11 +11,23 @@ import { q } from '@actual-app/core/shared/query';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
 import { filterOpenReceipts } from '../receipts/match';
+import { findBills } from '../screens/bills/findBills';
 import { loadLinks, loadState } from '../receipts/store';
 
 import { monthValues, type BudgetType, type ScreenContext } from './tools';
 
-export type SkillId = 'categorize' | 'cover-overspending' | 'spending-questions' | 'month-end' | 'match-receipts';
+export type SkillId =
+  | 'categorize'
+  | 'cover-overspending'
+  | 'spending-questions'
+  | 'month-end'
+  | 'match-receipts'
+  | 'find-bills'
+  | 'bill-checkup'
+  | 'fill-from-goals'
+  | 'tune-goals'
+  | 'rules-from-patterns'
+  | 'unusual-charges';
 
 export type Skill = {
   id: SkillId;
@@ -26,7 +38,7 @@ export type Skill = {
   /** Screens whose Ask sheet offers the skill as a chip. */
   screens: Array<ScreenContext['kind']>;
   /** The chip's icon. */
-  icon: 'tag' | 'transfer' | 'reports' | 'calendar' | 'receipt';
+  icon: 'tag' | 'transfer' | 'reports' | 'calendar' | 'receipt' | 'repeat' | 'bell' | 'target' | 'sliders' | 'rules' | 'alert';
   /** The procedure, for the model. */
   steps: string;
 };
@@ -113,6 +125,94 @@ export const SKILLS: Skill[] = [
       '7. Answer with how many you suggested linking, how many hiding, and how many you left waiting and why, and say the suggestions are ready to review.',
     ].join('\n'),
   },
+  {
+    id: 'find-bills',
+    icon: 'repeat',
+    name: 'Find bills',
+    when: 'Finding charges that repeat (subscriptions, rent, insurance, utilities) and turning them into bills.',
+    screens: ['bills', 'general'],
+    steps: [
+      '1. Call find_recurring_charges.',
+      '2. If there are none, say so in one sentence and stop.',
+      '3. Suggest a bill with propose_add_bill for each charge that is plainly a bill: a subscription, rent, a loan or insurance payment, a utility, a phone or internet plan, a membership. Pass its payee_id, account_id, every, amount, about, next_date and category_id as found. Give the pattern as the reason, like “$15.49 on the 12th for the last 11 months”.',
+      '4. Leave out charges that repeat but aren’t bills, like a weekly coffee or a grocery shop, and ones with confidence below 0.5 unless the payee’s name makes it plain. List the ones you left in a line so the person can add them on the Bills screen.',
+      '5. For a charge with a price_change, use the new amount and say it went up (or down) in the reason. For one with a range, set about to true and say the range in the reason.',
+      '6. Suggest at most 12 bills at a time, surest first.',
+      '7. Answer with how many bills you suggested and that they are ready to review.',
+    ].join('\n'),
+  },
+  {
+    id: 'bill-checkup',
+    icon: 'bell',
+    name: 'Check my bills',
+    when: 'Checking bills for price changes, bills that have stopped, or bills paid from another account.',
+    screens: ['bills'],
+    steps: [
+      '1. Call check_bills.',
+      '2. If no bill has a flag, say the bills look right in one sentence and stop.',
+      '3. For a bill with price_changed, suggest the latest payment’s amount with propose_change_bill_amount, and say the old and new price in the reason.',
+      '4. For a bill with looks_stopped or never_paid, suggest ending it with propose_end_bill, saying when it was last paid. Don’t end bills that come once a year or less unless they are more than 14 months since the last payment.',
+      '5. For a bill with paid_elsewhere, suggest nothing; say which account its payments now come from, so the person can change it on the bill’s page.',
+      '6. Answer with what you found in a short list and that the suggestions are ready to review.',
+    ].join('\n'),
+  },
+  {
+    id: 'fill-from-goals',
+    icon: 'target',
+    name: 'Fill from goals',
+    when: 'Budgeting a month from the categories’ goals, and saying which goals come up short.',
+    screens: ['budget'],
+    steps: [
+      '1. Use the month the person is looking at, else this month.',
+      '2. Call preview_fill_from_goals for that month.',
+      '3. If no category has a goal, say so and that goals are set on the Goals screen, and stop. If nothing would change, say the month already matches the goals and stop.',
+      '4. Suggest the fill with propose_fill_from_goals for that month.',
+      '5. Answer in a few short lines: how much the fill budgets, how much is left to budget after it (envelope budgets), and each category that comes up short with how much and the likely reason (not enough money left to budget, or a lower priority goal). If categories with goals are already_budgeted, say they were left as they are; propose_set_budget can change one if the person asks.',
+      '6. End by saying the fill is ready to review.',
+    ].join('\n'),
+  },
+  {
+    id: 'tune-goals',
+    icon: 'sliders',
+    name: 'Tune my goals',
+    when: 'Checking whether goals fit real spending, and suggesting higher or lower goal amounts.',
+    screens: ['budget', 'category'],
+    steps: [
+      '1. Use the month the person is looking at, else this month. On a category, look only at that category.',
+      '2. Call goals_vs_spending for that month.',
+      '3. If no category has a goal, say so and stop.',
+      '4. For each goal with can_change true, compare its amount with the spending: when the average of the last six months is more than 15% above the goal and at least four of the months went over, suggest raising it toward the average with propose_change_goal; when every month was well under (the highest month at least 25% below the goal), suggest lowering it toward the highest month. Round to a whole amount.',
+      '5. Don’t change goals for savings, emergency funds or bills (schedule goals); spending there isn’t the point.',
+      '6. Answer with a short list of goals that look too low or too high, with the numbers, and that the suggestions are ready to review.',
+    ].join('\n'),
+  },
+  {
+    id: 'rules-from-patterns',
+    icon: 'rules',
+    name: 'Suggest rules',
+    when: 'Suggesting rules for payees always filed the same way, and combining one shop’s several bank names.',
+    screens: ['account', 'general'],
+    steps: [
+      '1. Call rule_ideas.',
+      '2. If both lists are empty, say there is nothing to suggest and stop.',
+      '3. For each payee in always_same_category, suggest a rule with propose_add_rule, with how many times it was filed there as the reason. Leave out payees whose name is a person or a transfer, and categories that change by purchase (a big-box store).',
+      '4. For each group in same_shop_names that is plainly one shop (the same shop with store numbers or a card processor added), suggest combining with propose_combine_payees, keeping the payee with the clearest name, usually the busiest. Leave groups that could be different shops, like two people with the same first name.',
+      '5. Answer with how many rules and combines you suggested and that they are ready to review.',
+    ].join('\n'),
+  },
+  {
+    id: 'unusual-charges',
+    icon: 'alert',
+    name: 'Spot unusual charges',
+    when: 'Looking for double charges, charges much bigger than usual, and new subscriptions.',
+    screens: ['account', 'general'],
+    steps: [
+      '1. Call unusual_charges with days 60, unless the person asks about another period.',
+      '2. Suggest nothing; this skill only answers.',
+      '3. If nothing is found, say so in one sentence.',
+      '4. Otherwise answer with a short list in three parts, leaving out empty parts: likely double charges (payee, amount, both dates), charges bigger than usual (payee, amount and the usual), and new charges that repeat. Say a double may be two real purchases, and that the bank or shop can tell.',
+    ].join('\n'),
+  },
 ];
 
 export function skillById(id: string): Skill | undefined {
@@ -168,6 +268,14 @@ export async function skillHints(screen: ScreenContext, budgetType: BudgetType, 
     const endOfThis = viewing === thisMonth && day > last - 3;
     const startOfNext = viewing === monthUtils.subMonths(thisMonth, 1) && day <= 3;
     if (endOfThis || startOfNext) hints['month-end'] = {};
+  }
+  if (screen.kind === 'bills') {
+    try {
+      const found = await findBills(today);
+      if (found.length) hints['find-bills'] = { count: found.length };
+    } catch {
+      // The finder couldn't read the budget: no hint.
+    }
   }
   if (screen.kind === 'receipts' || screen.kind === 'general') {
     try {

@@ -8,7 +8,12 @@ import { q } from '@actual-app/core/shared/query';
 
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import type { RuleConditionEntity } from '@actual-app/core/types/models';
+
 import { mergeCells, reverse, type Cell } from '../changes/model';
+import { replaceGoalLine } from '../goals/goalLines';
+import { goalsFromAutomations, latestGoalsNote, writeGoalsNote } from '../goals/goalStore';
+import { createBill, deleteBill, ruleForBill } from '../screens/bills/findBills';
 import { loadState, NOTE_PREFIX, saveLink, saveState } from '../receipts/store';
 import { errorText } from '../ui/errors';
 
@@ -19,7 +24,16 @@ type Undo =
   | { kind: 'cells'; cells: Cell[] }
   | { kind: 'rule'; id: string }
   | { kind: 'receipt-links'; before: ReceiptNote[] }
-  | { kind: 'hide'; messageId: string };
+  | { kind: 'hide'; messageId: string }
+  | Extra;
+
+/** Changes that Recent changes doesn't keep, which the assistant's own Undo takes back. */
+export type Extra =
+  | { kind: 'bill'; id: string; charges: string[] }
+  | { kind: 'bill-amount'; id: string; condition: RuleConditionEntity }
+  | { kind: 'end-bill'; id: string }
+  | { kind: 'goal-note'; categoryId: string; fromAutomations: boolean; note: string }
+  | { kind: 'payees'; before: Array<{ id: string; payee: string | null }> };
 
 /** A transaction's receipt note as it was before a link was saved on it (null: it had none). */
 type ReceiptNote = { txId: string; previousNote: string | null };
@@ -46,6 +60,8 @@ export type Applied = {
   linkedReceipts: ReceiptNote[];
   /** Receipts that were hidden by this apply (not ones already hidden). */
   hiddenReceipts: string[];
+  /** Bills, goals and payees changed, oldest first, for Undo. */
+  extra: Extra[];
 };
 
 /** A failed apply. rolledBack says whether what went through was taken back. */
@@ -77,6 +93,11 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
   const rules: string[] = [];
   const linkedReceipts: ReceiptNote[] = [];
   const hiddenReceipts: string[] = [];
+  const extra: Extra[] = [];
+  const keep = (step: Extra) => {
+    undo.push(step);
+    extra.push(step);
+  };
   let count = 0;
   const budget = async (month: string, category: string, amount: number) => {
     const cells = await setAmount(month, category, amount);
@@ -140,6 +161,52 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
           undo.push({ kind: 'hide', messageId: p.messageId });
           hiddenReceipts.push(p.messageId);
         }
+      } else if (p.kind === 'add-bill') {
+        const id = await createBill(p.bill);
+        keep({ kind: 'bill', id, charges: p.bill.charges ?? [] });
+      } else if (p.kind === 'bill-amount') {
+        const rule = await ruleForBill(p.billId);
+        const condition = rule?.conditions.find(c => c.field === 'amount');
+        if (!condition) throw new Error('That bill has no amount to change.');
+        await send('schedule/update', { schedule: { id: p.billId }, conditions: [{ op: p.approx ? 'isapprox' : 'is', field: 'amount', value: -Math.abs(p.amount) } as RuleConditionEntity] });
+        keep({ kind: 'bill-amount', id: p.billId, condition });
+      } else if (p.kind === 'end-bill') {
+        await send('schedule/update', { schedule: { id: p.billId, completed: true } });
+        keep({ kind: 'end-bill', id: p.billId });
+      } else if (p.kind === 'fill-goals') {
+        const { changes } = (await send('budgetier/preview' as never, { name: 'budget/apply-goal-template', args: { month: p.month } } as never)) as { changes: Cell[] };
+        if (changes.length) {
+          const cells = (await send('budgetier/apply' as never, { cells: engineCells(changes) } as never)) as Cell[];
+          undo.push({ kind: 'cells', cells });
+          steps.push(cells);
+        }
+      } else if (p.kind === 'goal-amount') {
+        const { data } = (await aqlQuery(q('categories').filter({ id: p.categoryId }).select('*'))) as { data: Array<{ template_settings?: unknown }> };
+        const fromAutomations = goalsFromAutomations(data[0] as never);
+        const note = await latestGoalsNote(p.categoryId, fromAutomations);
+        const next = replaceGoalLine(note, p.index, p.line, p.next);
+        if (next == null) throw new Error('That goal changed since it was suggested.');
+        await writeGoalsNote(p.categoryId, fromAutomations, next);
+        keep({ kind: 'goal-note', categoryId: p.categoryId, fromAutomations, note });
+      } else if (p.kind === 'combine-payees') {
+        const conditions: Array<Record<string, unknown>> = [{ op: 'oneOf', field: 'payee', value: p.payeeIds, type: 'id' }];
+        if (p.match) conditions.push({ op: 'contains', field: 'imported_payee', value: p.match, type: 'string' });
+        const result = (await send('rule-add', {
+          stage: 'pre',
+          conditionsOp: 'or',
+          conditions,
+          actions: [{ op: 'set', field: 'payee', value: p.targetId, type: 'id' }],
+        } as never)) as { id?: string };
+        if (!result?.id) throw new Error('The rule couldn’t be added.');
+        undo.push({ kind: 'rule', id: result.id });
+        rules.push(result.id);
+        const { data } = (await aqlQuery(q('transactions').filter({ payee: { $oneof: p.payeeIds } }).options({ splits: 'all' }).select(['id', 'payee']))) as {
+          data: Array<{ id: string; payee: string | null }>;
+        };
+        if (data.length) {
+          keep({ kind: 'payees', before: data });
+          await send('transactions-batch-update', { updated: data.map(t => ({ id: t.id, payee: p.targetId })) } as never);
+        }
       } else {
         throw new Error(`Unknown change: ${(p as { kind?: string }).kind}`);
       }
@@ -155,7 +222,7 @@ export async function applyProposals(proposals: Proposal[], budgetType: BudgetTy
     throw new ApplyError(e, true);
   }
   if (linkedReceipts.length) refreshReceipts();
-  return { count, cells: mergeCells(steps), categorized, rules, linkedReceipts, hiddenReceipts };
+  return { count, cells: mergeCells(steps), categorized, rules, linkedReceipts, hiddenReceipts, extra };
 }
 
 /** Puts back the receipt notes that links replaced; a transaction that had none gets an empty note. */
@@ -196,8 +263,27 @@ async function rollback(undo: Undo[]) {
       refreshReceipts();
     } else if (step.kind === 'hide') {
       unhideReceipts([step.messageId]);
-    } else {
+    } else if (step.kind === 'rule') {
       await send('rule-delete', step.id);
+    } else {
+      await undoExtra([step]);
+    }
+  }
+}
+
+/** Takes back the bills, goals and payees an apply changed, newest first. */
+export async function undoExtra(steps: readonly Extra[]) {
+  for (const step of [...steps].reverse()) {
+    if (step.kind === 'bill') {
+      await deleteBill(step.id, step.charges);
+    } else if (step.kind === 'bill-amount') {
+      await send('schedule/update', { schedule: { id: step.id }, conditions: [step.condition] });
+    } else if (step.kind === 'end-bill') {
+      await send('schedule/update', { schedule: { id: step.id, completed: false } });
+    } else if (step.kind === 'goal-note') {
+      await writeGoalsNote(step.categoryId, step.fromAutomations, step.note);
+    } else {
+      await send('transactions-batch-update', { updated: step.before.map(t => ({ id: t.id, payee: t.payee })) } as never);
     }
   }
 }

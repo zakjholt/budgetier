@@ -9,15 +9,13 @@ import { useNavigate, useParams } from 'react-router';
 
 import { send } from '@actual-app/core/platform/client/connection';
 import * as monthUtils from '@actual-app/core/shared/months';
-import { q } from '@actual-app/core/shared/query';
-import type { RecurConfig, RuleConditionEntity, RuleEntity } from '@actual-app/core/types/models';
+import type { RecurConfig, RuleConditionEntity } from '@actual-app/core/types/models';
 
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { useFormat } from '@actual-app/web/src/hooks/useFormat';
 import { usePayees } from '@actual-app/web/src/hooks/usePayees';
 import { addNotification } from '@actual-app/web/src/notifications/notificationsSlice';
-import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 import { useDispatch } from '@actual-app/web/src/redux';
 
 import { parseAmountInput } from '../../goals/goalLines';
@@ -27,36 +25,36 @@ import { Icon } from '../../ui/icons';
 import { Button, Field, Header, Input, Loading, Screen, Segmented, Select, cx } from '../../ui/kit';
 
 import { setBillGoal, useTurnGoalsOn } from './billGoal';
-import { approxThreshold, dateCondition, dateValue, everyOf, withCategoryAction, type Every } from './bills';
+import { approxThreshold, dateCondition, dateValue, type Every } from './bills';
+import { findBills, ruleForBill, setBillCategory } from './findBills';
+import type { Cadence } from './recurring';
 import { useBills } from './useBills';
 
-type Found = { id: string; payee: string; account: string; amount: number; date: RecurConfig; _conditions: RuleConditionEntity[] };
-
 /** A bill found from charges that repeat, ready to fill the form. */
-type Suggestion = { payee: string; account: string; amount: number; approx: boolean; every: Every; next: string };
+type Suggestion = { payee: string; account: string; amount: number; approx: boolean; every: Every; next: string; category: string | null };
 
-/** Charges that already repeat and have no bill yet, from Actual's own finder. */
-function useSuggestions(enabled: boolean, billedPayees: ReadonlySet<string>) {
+const formEvery: Partial<Record<Cadence, Every>> = { weekly: 'weekly', monthly: 'monthly', quarterly: 'quarterly', yearly: 'yearly' };
+
+/** Charges that already repeat and have no bill yet, from the same finder as the Bills screen. */
+function useSuggestions(enabled: boolean) {
   const [list, setList] = useState<Suggestion[]>([]);
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    void (async () => {
-      const found = ((await send('schedule/discover')) ?? []) as Found[];
-      const out: Suggestion[] = [];
-      for (const f of found) {
-        // New bills are ones you pay, so a deposit that repeats (a paycheck) isn't offered.
-        if (!f.payee || billedPayees.has(f.payee) || f.amount >= 0) continue;
-        const every = everyOf(f.date);
-        if (every === 'other' || every === 'once') continue;
-        const dates = ((await send('schedule/get-upcoming-dates', { config: f.date, count: 1 })) ?? []) as string[];
-        if (!dates[0]) continue;
-        const approx = f._conditions?.find(c => c.field === 'amount')?.op === 'isapprox';
-        out.push({ payee: f.payee, account: f.account, amount: Math.abs(f.amount), approx, every, next: dates[0] });
-        if (out.length >= 4) break;
-      }
-      if (!cancelled) setList(out);
-    })().catch(() => {});
+    void findBills()
+      .then(found => {
+        if (cancelled) return;
+        const out: Suggestion[] = [];
+        for (const f of found) {
+          // The form makes weekly, monthly, every 3 months and yearly bills; the Bills card adds the rest.
+          const every = formEvery[f.cadence];
+          if (!every) continue;
+          out.push({ payee: f.payee, account: f.account, amount: f.amount, approx: f.approx, every, next: f.next, category: f.category });
+          if (out.length >= 4) break;
+        }
+        setList(out);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -64,23 +62,6 @@ function useSuggestions(enabled: boolean, billedPayees: ReadonlySet<string>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
   return list;
-}
-
-/** The bill's rule, read fresh, for its conditions and actions. */
-async function ruleForBill(id: string): Promise<RuleEntity | null> {
-  const { data } = (await aqlQuery(q('schedules').filter({ id }).select(['rule']))) as { data: Array<{ rule: string }> };
-  if (!data[0]?.rule) return null;
-  return ((await send('rule-get', { id: data[0].rule })) as RuleEntity | null) ?? null;
-}
-
-/** Sets which category the bill's payments go to, on the bill's rule. */
-async function setBillCategory(id: string, category: string | null) {
-  const rule = await ruleForBill(id);
-  if (!rule) return;
-  const actions = withCategoryAction(rule.actions as Array<{ op: string; field?: string }>, category) as RuleEntity['actions'];
-  if (JSON.stringify(actions) === JSON.stringify(rule.actions)) return;
-  const result = (await send('rule-update', { ...rule, actions })) as { error?: unknown } | null;
-  if (result && 'error' in result && result.error) throw new Error(String((result.error as { message?: string }).message ?? result.error));
 }
 
 export function BillForm() {
@@ -125,8 +106,7 @@ export function BillForm() {
     setLoaded(true);
   }, [loaded, id, editing, format]);
 
-  const billedPayees = useMemo(() => new Set(bills.filter(b => b.group !== 'ended').map(b => b.schedule._payee).filter((p): p is string => !!p)), [bills]);
-  const suggestions = useSuggestions(!id && !isLoading, billedPayees);
+  const suggestions = useSuggestions(!id && !isLoading);
 
   const payeeOptions = useMemo(() => payees.filter(p => !p.transfer_acct).map(p => p.name).sort((a, b) => a.localeCompare(b)), [payees]);
   const openAccounts = accounts.filter(a => !a.closed);
@@ -146,6 +126,7 @@ export function BillForm() {
     setEvery(s.every);
     setDate(s.next);
     setAccount(s.account ?? '');
+    if (s.category) setCategory(s.category);
   };
 
   const save = async () => {
