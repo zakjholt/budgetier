@@ -115,35 +115,74 @@ export type Readiness = { kind: 'ready' } | { kind: 'short'; amount: number } | 
 
 export type ReadyInput = { id: string; next_date: string; amount: number; category: string | null; outgoing: boolean };
 
+/** Category balances by month: `balances[month][category]`, from the sheet's leftover-<id>. */
+export type MonthBalances = Record<string, Record<string, number>>;
+
 /**
- * Whether each bill's money is there, from its category's balance. Bills in
- * one category share its balance, soonest first. Bills due in the next
- * SOON_DAYS read Ready or Short; later ones read how much is saved so far.
+ * The budget month whose balance pays a bill: the month it's due, or this
+ * month for a late bill, and no later than the last month the budget has
+ * (`lastMonth`), whose balance is what carries on past it.
  */
-export function readiness(bills: readonly ReadyInput[], balances: Record<string, number>, today: string): Map<string, Readiness> {
-  const left: Record<string, number> = {};
-  const out = new Map<string, Readiness>();
+export function billMonth(nextDate: string, today: string, lastMonth?: string | null): string {
+  const current = monthUtils.monthFromDate(today);
+  const due = monthUtils.monthFromDate(nextDate);
+  const month = due < current ? current : due;
+  return lastMonth && month > lastMonth ? (lastMonth < current ? current : lastMonth) : month;
+}
+
+/** The months whose balances `readiness` reads for these bills. */
+export function billMonths(bills: readonly { next_date: string }[], today: string, lastMonth?: string | null): string[] {
+  return [...new Set(bills.map(b => billMonth(b.next_date, today, lastMonth)))].sort();
+}
+
+export type BillMoney = { ready: Readiness; have: number };
+
+/**
+ * Whether each bill's money is there, from its category's balance in the
+ * month the bill is due (Bills due in January count January's balance, not
+ * this month's). Bills in one category share its money, soonest first. With
+ * envelope budgeting, money left in a category carries into the next month,
+ * so a later month's balance still holds what an earlier bill takes; with
+ * `carries` false (tracking), each month's balance stands alone. Bills due in
+ * the next SOON_DAYS read Ready or Short; later ones read how much is saved so
+ * far. `have` is the money there for that bill.
+ */
+export function billMoney(
+  bills: readonly ReadyInput[],
+  balances: MonthBalances,
+  today: string,
+  opts: { lastMonth?: string | null; carries?: boolean } = {},
+): Map<string, BillMoney> {
+  const carries = opts.carries ?? true;
+  const used: Record<string, number> = {};
+  const out = new Map<string, BillMoney>();
   const sorted = [...bills].sort((a, b) => (a.next_date < b.next_date ? -1 : a.next_date > b.next_date ? 1 : 0));
   for (const b of sorted) {
-    if (!b.category || !b.outgoing || !(b.category in balances) || b.amount <= 0) continue;
-    if (!(b.category in left)) left[b.category] = Math.max(0, balances[b.category] ?? 0);
-    const have = left[b.category];
+    if (!b.category || !b.outgoing || b.amount <= 0) continue;
+    const month = billMonth(b.next_date, today, opts.lastMonth);
+    const inMonth = balances[month];
+    if (!inMonth || !(b.category in inMonth)) continue;
+    const key = carries ? b.category : `${month}/${b.category}`;
+    const have = Math.max(0, (inMonth[b.category] ?? 0) - (used[key] ?? 0));
     const soon = monthUtils.differenceInCalendarDays(b.next_date, today) < SOON_DAYS;
+    let take: number;
+    let ready: Readiness | null;
     if (soon) {
-      if (have >= b.amount) {
-        out.set(b.id, { kind: 'ready' });
-        left[b.category] = have - b.amount;
-      } else {
-        out.set(b.id, { kind: 'short', amount: b.amount - have });
-        left[b.category] = 0;
-      }
-    } else if (have > 0) {
-      const saved = Math.min(have, b.amount);
-      out.set(b.id, saved >= b.amount ? { kind: 'ready' } : { kind: 'saved', amount: saved });
-      left[b.category] = have - saved;
+      take = Math.min(have, b.amount);
+      ready = have >= b.amount ? { kind: 'ready' } : { kind: 'short', amount: b.amount - have };
+    } else {
+      take = Math.min(have, b.amount);
+      ready = have <= 0 ? null : take >= b.amount ? { kind: 'ready' } : { kind: 'saved', amount: take };
     }
+    used[key] = (used[key] ?? 0) + take;
+    if (ready) out.set(b.id, { ready, have });
   }
   return out;
+}
+
+/** Just the Ready, Short or Saved of each bill, as `billMoney` works it out. */
+export function readiness(bills: readonly ReadyInput[], balances: MonthBalances, today: string, opts: { lastMonth?: string | null; carries?: boolean } = {}): Map<string, Readiness> {
+  return new Map([...billMoney(bills, balances, today, opts)].map(([id, m]) => [id, m.ready]));
 }
 
 export type Candidate = { id: string; date: string; amount: number; payee: string | null; account: string | null };

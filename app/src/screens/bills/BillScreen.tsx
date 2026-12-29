@@ -59,7 +59,7 @@ export function BillScreen() {
   const showError = useShowError();
   const locale = useLocale();
   const { id } = useParams<{ id: string }>();
-  const { bills, isLoading, balances } = useBills();
+  const { bills, isLoading } = useBills();
   const bill = bills.find(b => b.id === id);
   const goal = useBillGoal(bill);
   const actions = useBillActions();
@@ -114,7 +114,7 @@ export function BillScreen() {
 
   const { low, high } = amountRange(s._amount, s._amountOp);
   const dateOp = dateCondition(s._conditions)?.op;
-  const balance = bill.category ? (balances[bill.category] ?? 0) : 0;
+  const balance = bill.category ? bill.have : 0;
 
   const act = async (work: () => Promise<unknown>, message: string | null, failed: string, after?: () => void) => {
     setBusy(true);

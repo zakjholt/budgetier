@@ -9,6 +9,8 @@ import { fireEvent } from '@testing-library/react';
 import { closeModal } from '@actual-app/web/src/modals/modalsSlice';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
+import { setBillCategory } from '../src/screens/bills/findBills';
+
 import { renderApp, screen, waitFor, within } from './harness/render';
 
 const T = { timeout: 30000 };
@@ -237,4 +239,46 @@ test('rules made by bills show in Rules, labelled, and open their bill', async (
   expect(row.textContent).toMatch(/Links to the Signal Phone bill/);
   await user.click(row);
   await screen.findByTestId('bill-screen', {}, T);
+}, 240000);
+
+test('a bill due next month counts next month’s money, and Fix opens that month', async () => {
+  const account = await idOf('accounts', 'Bank of America');
+  const food = await idOf('categories', 'Food');
+  const { data: groups } = (await aqlQuery(q('categories').filter({ id: food }).select('group'))) as { data: Array<{ group: string }> };
+  const category = (await send('category-create', { name: 'Signal Mortgage', groupId: groups[0].group })) as string;
+  const next = monthUtils.addMonths(monthUtils.currentMonth(), 1);
+  // Nothing in it this month; next month has the first bill's money and part of the second's.
+  await send('budget/budget-amount', { month: monthUtils.currentMonth(), category, amount: 0 });
+  await send('budget/budget-amount', { month: next, category, amount: 150000 });
+  const due = monthUtils.firstDayOfMonth(next);
+  const make = async (name: string, amount: number) => {
+    const payee = (await send('payee-create', { name })) as string;
+    await send('schedule/create', {
+      schedule: { name: null, posts_transaction: false },
+      conditions: [
+        { op: 'is', field: 'payee', value: payee },
+        { op: 'is', field: 'account', value: account },
+        { op: 'is', field: 'amount', value: -amount },
+        { op: 'is', field: 'date', value: due },
+      ],
+    } as never);
+    const bill = await billFor(name);
+    await setBillCategory(bill.id, category);
+    return bill;
+  };
+  const first = await make('Signal Lender', 120000);
+  const second = await make('Signal Escrow', 50000);
+
+  const { user } = await openApp('#/bills');
+  const page = await screen.findByTestId('bills-screen', {}, T);
+  await waitFor(() => expect(within(page).getByTestId(`bill-${first.id}`).textContent).toMatch(/Ready/), T);
+  // The second shares what's left of next month's 1,500.00 after the first: 300.00, so 200.00 short (or 300.00 saved, past 30 days).
+  await waitFor(() => expect(within(page).getByTestId(`bill-${second.id}`).textContent).toMatch(/Short\s*\$?200\.00|\$?300\.00\s*saved/), T);
+
+  const fix = within(page).queryByTestId('bills-fix');
+  if (monthUtils.differenceInCalendarDays(due, monthUtils.currentDay()) < 30 && fix) {
+    await user.click(fix);
+    const month = await screen.findByTestId('month', {}, T);
+    await waitFor(() => expect(month.textContent?.toLowerCase()).toContain(monthUtils.format(next, 'MMM yyyy').toLowerCase()), T);
+  }
 }, 240000);

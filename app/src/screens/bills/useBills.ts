@@ -9,15 +9,18 @@ import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import { getScheduledAmount } from '@actual-app/core/shared/schedules';
 import type { ScheduleEntity } from '@actual-app/core/types/models';
+import { useQuery } from '@tanstack/react-query';
 
+import { budgetBoundsQueries } from '@actual-app/web/src/budget';
 import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
 import { useCategories } from '@actual-app/web/src/hooks/useCategories';
 import { usePayees } from '@actual-app/web/src/hooks/usePayees';
 import { useSchedules } from '@actual-app/web/src/hooks/useSchedules';
 import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
+import { useSyncedPref } from '@actual-app/web/src/hooks/useSyncedPref';
 import { aqlQuery } from '@actual-app/web/src/queries/aqlQuery';
 
-import { billAmount, categoryFromActions, everyOf, groupFor, readiness, type Every, type GroupKey, type Readiness } from './bills';
+import { billAmount, billMoney, billMonth, billMonths, categoryFromActions, everyOf, groupFor, type Every, type GroupKey, type MonthBalances, type Readiness } from './bills';
 
 export type Bill = {
   schedule: ScheduleEntity;
@@ -39,23 +42,36 @@ export type Bill = {
   every: Every | 'other';
   group: GroupKey | 'ended';
   ready: Readiness | undefined;
+  /** The money there for it: its category's balance in `month`, less what sooner bills in that category take. */
+  have: number;
+  /** The budget month whose money pays it (YYYY-MM). */
+  month: string;
 };
 
 /** The schedules table, every row: closed accounts and no account too. */
 export const allBillsQuery = () => q('schedules').select('*');
 
-/** Live category balances for this month. */
-export function useCategoryBalances(ids: readonly string[]) {
+/** Live category balances in each of `months` (YYYY-MM): `balances[month][category]`. */
+export function useCategoryBalances(ids: readonly string[], months: readonly string[]): MonthBalances {
   const spreadsheet = useSpreadsheet();
-  const sheet = monthUtils.sheetForMonth(monthUtils.currentMonth());
   const key = [...ids].sort().join(',');
-  const [balances, setBalances] = useState<Record<string, number>>({});
+  const monthKey = [...months].sort().join(',');
+  const [balances, setBalances] = useState<MonthBalances>({});
   useEffect(() => {
-    const unbind = key
-      ? key.split(',').map(id => spreadsheet.bind(sheet, `leftover-${id}`, r => setBalances(prev => ({ ...prev, [id]: (r.value as number) ?? 0 }))))
-      : [];
+    const unbind: Array<() => void> = [];
+    if (key && monthKey) {
+      for (const month of monthKey.split(',')) {
+        const sheet = monthUtils.sheetForMonth(month);
+        for (const id of key.split(','))
+          unbind.push(
+            spreadsheet.bind(sheet, `leftover-${id}`, r =>
+              setBalances(prev => ({ ...prev, [month]: { ...prev[month], [id]: (r.value as number) ?? 0 } })),
+            ),
+          );
+      }
+    }
     return () => unbind.forEach(u => u());
-  }, [key, sheet, spreadsheet]);
+  }, [key, monthKey, spreadsheet]);
   return balances;
 }
 
@@ -124,20 +140,37 @@ export function useBills() {
     [schedules, payees, accounts, categories, statuses, paidTo, today, t],
   );
 
+  // Each bill counts the money in its category in the month it's due, so the
+  // balances come from every month a bill falls in, up to the budget's last.
+  const { data: bounds } = useQuery(budgetBoundsQueries.bounds());
+  const [budgetTypePref] = useSyncedPref('budgetType');
+  const carries = budgetTypePref !== 'tracking';
+  const lastMonth = bounds?.end ?? null;
   const categoryIds = useMemo(() => [...new Set(base.map(b => b.category).filter((c): c is string => !!c))], [base]);
-  const balances = useCategoryBalances(categoryIds);
+  const months = useMemo(
+    () => billMonths(base.filter(b => b.group !== 'ended' && b.schedule.next_date).map(b => ({ next_date: b.schedule.next_date })), today, lastMonth),
+    [base, today, lastMonth],
+  );
+  const balances = useCategoryBalances(categoryIds, months);
 
   const bills: Bill[] = useMemo(() => {
     const open = base.filter(b => b.group !== 'ended' && b.status !== 'paid');
-    const ready = readiness(
+    const money = billMoney(
       open.map(b => ({ id: b.id, next_date: b.schedule.next_date, amount: b.amount, category: b.category, outgoing: b.outgoing })),
       balances,
       today,
+      { lastMonth, carries },
     );
-    return base.map(b => ({ ...b, ready: ready.get(b.id) }));
-  }, [base, balances, today]);
+    return base.map(b => {
+      const m = money.get(b.id);
+      // A bill with no Ready or Short (paid, or nothing saved yet) shows its category's balance in the month it's due.
+      const month = b.schedule.next_date ? billMonth(b.schedule.next_date, today, lastMonth) : monthUtils.currentMonth();
+      const balance = b.category ? (balances[month]?.[b.category] ?? 0) : 0;
+      return { ...b, ready: m?.ready, have: m ? m.have : Math.max(0, balance), month };
+    });
+  }, [base, balances, today, lastMonth, carries]);
 
-  return { bills, isLoading, balances };
+  return { bills, isLoading };
 }
 
 /** Late bills, for the count on More and the dot on its tab. */

@@ -1,6 +1,6 @@
 // Bills logic: groups, whether money is ready, how a payment links, and
 // which charges could be a late bill's payment.
-import { amountRange, approxThreshold, categoryFromActions, dateValue, everyOf, groupFor, likelyPayments, monthsBetween, readiness, withCategoryAction } from '../src/screens/bills/bills';
+import { amountRange, approxThreshold, billMoney, billMonth, billMonths, categoryFromActions, dateValue, everyOf, groupFor, likelyPayments, monthsBetween, readiness, withCategoryAction } from '../src/screens/bills/bills';
 
 const today = '2026-12-20';
 
@@ -47,12 +47,57 @@ test('ready, short and saved share a category’s balance soonest first', () => 
     { id: 'car', next_date: '2027-03-03', amount: 144000, category: 'car', outgoing: true },
     { id: 'none', next_date: '2026-12-24', amount: 1199, category: null, outgoing: true },
   ];
-  const r = readiness(bills, { util: 15000, rent: 185000, car: 108000 }, today);
+  // Nothing new is budgeted after December here, so January and March hold what December left.
+  const balances = { util: 15000, rent: 185000, car: 108000 };
+  const r = readiness(bills, { '2026-12': balances, '2027-01': balances, '2027-03': balances }, today);
   expect(r.get('power')).toEqual({ kind: 'ready' });
   expect(r.get('water')).toEqual({ kind: 'short', amount: 3000 });
   expect(r.get('rent')).toEqual({ kind: 'ready' });
   expect(r.get('car')).toEqual({ kind: 'saved', amount: 108000 });
   expect(r.has('none')).toBe(false);
+});
+
+test('a bill due next month counts that month’s money, not this month’s', () => {
+  // Dec 29: December has nothing left in the mortgages, January has them budgeted.
+  const bills = [
+    { id: 'loancare', next_date: '2027-01-01', amount: 368290, category: 'emmitsburg', outgoing: true },
+    { id: 'third-federal', next_date: '2027-01-01', amount: 20928, category: 'emmitsburg', outgoing: true },
+    { id: 'bok', next_date: '2027-01-02', amount: 281071, category: 'south', outgoing: true },
+  ];
+  const balances = { '2026-12': { emmitsburg: 0, south: 0 }, '2027-01': { emmitsburg: 341977, south: 281071 } };
+  const m = billMoney(bills, balances, '2026-12-29');
+  expect(m.get('bok')).toEqual({ ready: { kind: 'ready' }, have: 281071 });
+  // Both Emmitsburg bills share January's 3,419.77, soonest first (same day: in the order given).
+  expect(m.get('loancare')).toEqual({ ready: { kind: 'short', amount: 368290 - 341977 }, have: 341977 });
+  expect(m.get('third-federal')).toEqual({ ready: { kind: 'short', amount: 20928 }, have: 0 });
+});
+
+test('money an earlier unpaid bill takes isn’t counted again in a later month', () => {
+  const bills = [
+    { id: 'dec', next_date: '2026-12-30', amount: 10000, category: 'util', outgoing: true },
+    { id: 'jan', next_date: '2027-01-15', amount: 10000, category: 'util', outgoing: true },
+  ];
+  // December has 100 left for its bill; it carries into January, which budgets 60 more.
+  const balances = { '2026-12': { util: 10000 }, '2027-01': { util: 16000 } };
+  const envelope = billMoney(bills, balances, today);
+  expect(envelope.get('dec')?.ready).toEqual({ kind: 'ready' });
+  expect(envelope.get('jan')?.ready).toEqual({ kind: 'short', amount: 4000 });
+  // In a tracking budget nothing carries, so each month's balance stands alone.
+  const tracking = billMoney(bills, { '2026-12': { util: 10000 }, '2027-01': { util: 10000 } }, today, { carries: false });
+  expect(tracking.get('jan')?.ready).toEqual({ kind: 'ready' });
+});
+
+test('which month pays a bill: its own, this month for a late one, the budget’s last month past it', () => {
+  expect(billMonth('2027-01-01', '2026-12-29')).toBe('2027-01');
+  expect(billMonth('2026-12-02', '2026-12-29')).toBe('2026-12');
+  expect(billMonth('2026-11-28', '2026-12-29')).toBe('2026-12');
+  expect(billMonth('2028-03-01', '2026-12-29', '2027-12')).toBe('2027-12');
+  expect(billMonths([{ next_date: '2027-01-01' }, { next_date: '2027-01-02' }, { next_date: '2026-12-01' }], '2026-12-29')).toEqual(['2026-12', '2027-01']);
+});
+
+test('a bill is left unknown until its month’s balance is there', () => {
+  const bills = [{ id: 'jan', next_date: '2027-01-01', amount: 5000, category: 'util', outgoing: true }];
+  expect(billMoney(bills, { '2026-12': { util: 9000 } }, '2026-12-29').has('jan')).toBe(false);
 });
 
 test('a late bill’s likely payments: same payee first, then a close amount', () => {

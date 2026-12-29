@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router';
 import * as monthUtils from '@actual-app/core/shared/months';
 
 import { useLocale } from '@actual-app/web/src/hooks/useLocale';
+import { useLocalPref } from '@actual-app/web/src/hooks/useLocalPref';
 
 import { AskButton } from '../../assistant/AskSheet';
 import { Empty, Header, IconButton, ListRow, Loading, Money, Screen, Section, cx } from '../../ui/kit';
@@ -110,6 +111,7 @@ export function BillsScreen() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { bills, isLoading } = useBills();
+  const [, setBudgetMonth] = useLocalPref('budget.startMonth');
   const [lateId, setLateId] = useState<string | null>(null);
   const [showEnded, setShowEnded] = useState(false);
   const today = monthUtils.currentDay();
@@ -136,6 +138,11 @@ export function BillsScreen() {
   }, [bills, today]);
 
   const titles: Record<GroupKey, string> = { late: t('Late'), week: t('This week'), next: t('Next week'), later: t('Later') };
+  // Fix opens the budget on the month whose money pays the short bill.
+  const fix = (b: Bill) => {
+    setBudgetMonth(b.month);
+    navigate('/budget');
+  };
   const open = (b: Bill) => (b.group === 'late' && b.status !== 'paid' ? setLateId(b.id) : navigate(`/bills/${b.id}`));
 
   const header = (
@@ -186,7 +193,7 @@ export function BillsScreen() {
               <span className="s-hint s-spacer">
                 {t('{{category}} is short for {{name}} by', { category: soon.short.categoryName ?? '', name: soon.short.name })} <Money value={short} tone="flare" />
               </span>
-              <button type="button" className="s-link" onClick={() => navigate('/budget')} data-testid="bills-fix">
+              <button type="button" className="s-link" onClick={() => fix(soon.short!)} data-testid="bills-fix">
                 {t('Fix')}
               </button>
             </div>
