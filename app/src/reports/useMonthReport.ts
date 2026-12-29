@@ -6,15 +6,20 @@ import { useEffect, useMemo, useState } from 'react';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 
+import { useAccounts } from '@actual-app/web/src/hooks/useAccounts';
+import { usePayees } from '@actual-app/web/src/hooks/usePayees';
 import { useQuery } from '@actual-app/web/src/hooks/useQuery';
+import { useSchedules } from '@actual-app/web/src/hooks/useSchedules';
 import { useSpreadsheet } from '@actual-app/web/src/hooks/useSpreadsheet';
 import { envelopeBudget, trackingBudget } from '@actual-app/web/src/spreadsheet/bindings';
 
+import { allBillsQuery } from '../screens/bills/useBills';
 import type { BudgetType } from '../screens/budget/useBudgetMenus';
 
 import { autoDiscretionary, billCategories, countsIn, firstMonth, usualMonths, usualSpend } from './monthReport';
-import type { PlanNumbers, ReportTx } from './monthReport';
+import type { PlanNumbers, ReportTx, Upcoming } from './monthReport';
 import { resolveDiscretionary, useDiscretionaryPicks } from './reportKinds';
+import { upcomingInMonth } from './upcomingBills';
 
 /** Budget transactions from twelve months before `month` to its end, transfers between budget accounts left out. */
 export function useReportTransactions(month: string) {
@@ -101,4 +106,31 @@ export function useDiscretionary(
   }, [ready, month, txs, incomeIds, expenseIds, numbers]);
   const discretionary = useMemo(() => resolveDiscretionary(expenseIds, picks, auto), [expenseIds, picks, auto]);
   return ready ? { numbers, discretionary, setPick } : null;
+}
+
+/**
+ * Bills still to come in `month`, for the expected part of Money in and out.
+ * Like the report, it leaves out bills on off-budget accounts and transfers
+ * between budget accounts. Null while bills load.
+ */
+export function useUpcomingBills(month: string): Upcoming | null {
+  const query = useMemo(() => allBillsQuery(), []);
+  const { schedules, statuses, isLoading } = useSchedules({ query });
+  const { data: accounts = [] } = useAccounts();
+  const { data: payees = [] } = usePayees();
+  return useMemo(() => {
+    if (isLoading) return null;
+    const onBudget = new Set(accounts.filter(a => !a.offbudget && !a.closed).map(a => a.id));
+    const known = new Set(accounts.map(a => a.id));
+    const transferTo = new Map(payees.filter(p => p.transfer_acct).map(p => [p.id, p.transfer_acct as string]));
+    const counted = schedules.filter(s => {
+      if (s._account && (!known.has(s._account) || !onBudget.has(s._account))) return false;
+      const to = s._payee ? transferTo.get(s._payee) : undefined;
+      return !(to && onBudget.has(to));
+    });
+    return upcomingInMonth(
+      counted.map(s => ({ completed: s.completed, next_date: s.next_date, _conditions: s._conditions, _amount: s._amount, status: statuses.get(s.id) })),
+      month,
+    );
+  }, [isLoading, schedules, statuses, accounts, payees, month]);
 }

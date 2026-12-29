@@ -12,7 +12,9 @@ import {
   keptReport,
   monthSums,
   planRows,
+  projectMonth,
   topPayees,
+  usualIncome,
   usualMonths,
 } from '../src/reports/monthReport';
 import { formatPicks, parsePicks, resolveDiscretionary } from '../src/reports/reportKinds';
@@ -230,4 +232,23 @@ test('things paid once or twice a month are held against a usual whole month', (
   });
   // Bills can be left out altogether while the month runs.
   expect(changes(more, INCOME, '2026-12', usual, 10, 3, new Set(['mortgage'])).some(c => c.category === 'mortgage')).toBe(false);
+});
+
+test('a usual month’s income is the middle of the last six finished months', () => {
+  const pay = (m: string, amount: number) => tx(`${m}-28`, 'salary', amount);
+  const txs = [pay('2026-06', 400000), pay('2026-07', 500000), pay('2026-08', 500000), pay('2026-09', 900000), pay('2026-10', 500000), pay('2026-11', 480000)];
+  const usual = usualMonths('2026-12', '2026-06');
+  expect(usualIncome(txs, INCOME, usual)).toBe(500000);
+  expect(usualIncome(txs, INCOME, ['2026-11'])).toBeNull();
+  expect(usualIncome(txs, INCOME, ['2026-11', '2026-10'])).toBe(490000);
+});
+
+test('expected income comes from bills first, a usual month second', () => {
+  const bills = { incomeBills: true, income: 320000, spending: 40000 };
+  expect(projectMonth(100000, bills, 500000)).toEqual({ income: 320000, spending: 40000, incomeFrom: 'bills' });
+  // No income bills: a usual month less what has come in, never below zero.
+  const none = { incomeBills: false, income: 0, spending: 40000 };
+  expect(projectMonth(100000, none, 500000)).toEqual({ income: 400000, spending: 40000, incomeFrom: 'usual' });
+  expect(projectMonth(520000, none, 500000)).toEqual({ income: 0, spending: 40000, incomeFrom: 'usual' });
+  expect(projectMonth(100000, none, null)).toEqual({ income: 0, spending: 40000, incomeFrom: null });
 });

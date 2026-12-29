@@ -1030,3 +1030,10 @@ label.s-listrow, label.s-btn { position: relative; cursor: pointer; }
 .s-source-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .s-source-title { color: var(--text); font-weight: 600; }
 .s-source-sub { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+/* Money still expected this month: a lighter, striped part of the bar after what's in. */
+.s-inout-track { display: flex; }
+.s-inout-track i { flex: none; }
+.s-inout-track i:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.s-inout-track i.s-inout-expected { border-radius: 0; background: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px); opacity: 0.45; }
+.s-inout-amounts { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.s-inout-row .s-inout-expected-text, .s-inout-row .s-inout-expected-text .s-money { font-size: 11px; color: var(--text-2); min-width: 0; }

@@ -30,10 +30,12 @@ import {
   firstMonth,
   keptReport,
   planSummary,
+  projectMonth,
+  usualIncome,
   usualMonths,
 } from '../../reports/monthReport';
-import type { Change, PlanNumbers, PlanRow, ReportTx } from '../../reports/monthReport';
-import { useDiscretionary, useReportTransactions } from '../../reports/useMonthReport';
+import type { Change, PlanNumbers, PlanRow, Projection, ReportTx } from '../../reports/monthReport';
+import { useDiscretionary, useReportTransactions, useUpcomingBills } from '../../reports/useMonthReport';
 import { Header, IconButton, Label, ListRow, Loading, Money, Screen, Section } from '../../ui/kit';
 import { useSyncNow } from '../../ui/useSyncNow';
 import type { BudgetType } from '../budget/useBudgetMenus';
@@ -158,7 +160,11 @@ function MonthCardsReady({
   const skip = useMemo(() => new Set(info.expenseIds.filter(id => !plan?.discretionary.has(id))), [plan, info.expenseIds]);
   return (
     <>
-      <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
+      {cutoff != null ? (
+        <LiveKeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
+      ) : (
+        <KeptCard txs={txs} incomeIds={info.incomeIds} month={month} usual={usual} cutoff={cutoff} />
+      )}
       {plan ? (
         <PlanCard month={month} numbers={plan.numbers} discretionary={plan.discretionary} cutoff={cutoff} days={days} names={info.names} expenseIds={info.expenseIds} />
       ) : (
@@ -186,13 +192,56 @@ function Card({ title, right, children, testId }: { title: string; right?: React
 
 const pct = (r: number) => `${Math.round(r * 100)}%`;
 
-function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly ReportTx[]; incomeIds: ReadonlySet<string>; month: string; usual: string[]; cutoff: number | null }) {
+/** Money in and out for the month in progress, with what's still expected from bills and a usual month's income. */
+function LiveKeptCard(props: { txs: readonly ReportTx[]; incomeIds: ReadonlySet<string>; month: string; usual: string[]; cutoff: number }) {
+  const upcoming = useUpcomingBills(props.month);
+  const { txs, incomeIds, month, usual } = props;
+  const projection = useMemo(() => {
+    if (!upcoming) return null;
+    return projectMonth(keptReport(txs, incomeIds, month, usual).income, upcoming, usualIncome(txs, incomeIds, usual));
+  }, [upcoming, txs, incomeIds, month, usual]);
+  return <KeptCard {...props} projection={projection} />;
+}
+
+function KeptCard({
+  txs,
+  incomeIds,
+  month,
+  usual,
+  cutoff,
+  projection,
+}: {
+  txs: readonly ReportTx[];
+  incomeIds: ReadonlySet<string>;
+  month: string;
+  usual: string[];
+  cutoff: number | null;
+  projection?: Projection | null;
+}) {
   const { t } = useTranslation();
   const k = keptReport(txs, incomeIds, month, usual);
   const live = cutoff != null;
-  const total = Math.max(k.income, k.spending, 1);
+  const expIn = (live && projection?.income) || 0;
+  const expOut = (live && projection?.spending) || 0;
+  const expecting = expIn > 0 || expOut > 0;
+  const total = Math.max(k.income + expIn, Math.max(0, k.spending) + expOut, 1);
   let headline: ReactNode;
-  if (k.income === 0 && k.spending === 0) {
+  if (expecting) {
+    // With money still to come in or go out, the headline is where the month ends up.
+    const endIn = k.income + expIn;
+    const endKept = endIn - k.spending - expOut;
+    headline =
+      endKept >= 0 ? (
+        <>
+          {t("You're on track to keep")} <Money value={endKept} tone="volt" testId="report-kept" />
+          {endIn > 0 && ` ${t('this month, {{pct}} of what comes in', { pct: pct(endKept / endIn) })}`}
+        </>
+      ) : (
+        <>
+          {t("You're on track to spend")} <Money value={-endKept} tone="flare" testId="report-kept" /> {t('more than comes in this month')}
+        </>
+      );
+  } else if (k.income === 0 && k.spending === 0) {
     headline = live ? t('Nothing has come in or gone out yet') : t('Nothing came in or went out');
   } else if (k.kept >= 0) {
     headline = (
@@ -214,27 +263,88 @@ function KeptCard({ txs, incomeIds, month, usual, cutoff }: { txs: readonly Repo
       : usual.length === 0
         ? t('A usual month shows up here once you have a few months of history.')
         : null;
+  const expectedFrom =
+    expIn > 0 && expOut > 0
+      ? projection?.incomeFrom === 'usual'
+        ? t('Expected income is a usual month’s, and expected spending is bills not paid yet.')
+        : t('Expected income and spending are bills not paid yet.')
+      : expIn > 0
+        ? projection?.incomeFrom === 'usual'
+          ? t('Expected income is what a usual month brings in.')
+          : t('Expected income is from your bills.')
+        : t('Expected spending is bills not paid yet.');
   return (
     <Card title={t('Money in and out')} testId="report-kept-card">
       <p className="s-report-headline">{headline}</p>
       <div className="s-inout">
-        <div className="s-inout-row">
-          <span>{t('In')}</span>
-          <div className="s-inout-track">
-            <i style={{ width: `${(k.income / total) * 100}%`, background: 'var(--volt)' }} />
-          </div>
-          <Money value={k.income} testId="report-in" />
-        </div>
-        <div className="s-inout-row">
-          <span>{t('Out')}</span>
-          <div className="s-inout-track">
-            <i style={{ width: `${(Math.max(0, k.spending) / total) * 100}%`, background: 'var(--wire)' }} />
-          </div>
-          <Money value={k.spending} testId="report-out" />
-        </div>
+        <InOutRow
+          label={t('In')}
+          value={k.income}
+          expected={expIn}
+          total={total}
+          color="var(--volt)"
+          testId="report-in"
+        />
+        <InOutRow
+          label={t('Out')}
+          value={k.spending}
+          expected={expOut}
+          total={total}
+          color="var(--wire)"
+          testId="report-out"
+        />
       </div>
+      {expecting && (
+        <p className="s-report-sub" data-testid="report-so-far">
+          {k.kept >= 0 ? (
+            <>
+              {t("So far you've kept")} <Money value={k.kept} />.
+            </>
+          ) : (
+            <>
+              {t("So far you've spent")} <Money value={-k.kept} /> {t('more than came in.')}
+            </>
+          )}{' '}
+          {expectedFrom}
+        </p>
+      )}
       {usualLine && <p className="s-report-sub">{usualLine}</p>}
     </Card>
+  );
+}
+
+function InOutRow({
+  label,
+  value,
+  expected,
+  total,
+  color,
+  testId,
+}: {
+  label: string;
+  value: number;
+  expected: number;
+  total: number;
+  color: string;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="s-inout-row">
+      <span>{label}</span>
+      <div className="s-inout-track">
+        <i style={{ width: `${(Math.max(0, value) / total) * 100}%`, background: color }} />
+        {expected > 0 && <i className="s-inout-expected" style={{ width: `${(expected / total) * 100}%`, color }} data-testid={`${testId}-expected-bar`} />}
+      </div>
+      <span className="s-inout-amounts">
+        <Money value={value} testId={testId} />
+        {expected > 0 && (
+          <span className="s-inout-expected-text" data-testid={`${testId}-expected`}>
+            + <Money value={expected} /> {t('expected')}
+          </span>
+        )}
+      </span>
+    </div>
   );
 }
 

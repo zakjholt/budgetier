@@ -351,3 +351,49 @@ export function topPayees(txs: readonly ReportTx[], category: string, month: str
 export function countIn(txs: readonly ReportTx[], category: string, month: string) {
   return txs.filter(tx => (tx.category ?? UNCATEGORIZED) === category && monthOf(tx.date) === month).length;
 }
+
+/** Bills (Actual schedules) still to come this month: money expected in and out, positive cents. */
+export type Upcoming = {
+  /** There's at least one bill that pays money in, so expected income comes from bills. */
+  incomeBills: boolean;
+  income: number;
+  spending: number;
+};
+
+/** How many finished months a usual income is worked out from, newest first. */
+export const INCOME_MONTHS = 6;
+
+/**
+ * A usual month's income: the middle of the last few finished months, or
+ * null with fewer than two of them. The middle, not the average, so one
+ * month with a bonus or a missed paycheck doesn't move it.
+ */
+export function usualIncome(txs: readonly ReportTx[], incomeIds: ReadonlySet<string>, usual: readonly string[]): number | null {
+  const months = usual.slice(0, INCOME_MONTHS);
+  if (months.length < 2) return null;
+  const sums = months.map(m => monthSums(txs, incomeIds, m).income).sort((a, b) => a - b);
+  const mid = Math.floor(sums.length / 2);
+  return sums.length % 2 ? sums[mid] : Math.round((sums[mid - 1] + sums[mid]) / 2);
+}
+
+export type Projection = {
+  /** Income still expected this month, on top of what's in. */
+  income: number;
+  /** Spending still expected this month (bills not paid yet), on top of what's gone out. */
+  spending: number;
+  /** Where the expected income comes from: income bills, a usual month, or nowhere. */
+  incomeFrom: 'bills' | 'usual' | null;
+};
+
+/**
+ * What's still expected in a month in progress. Income comes from bills that
+ * pay money in when there are any, otherwise from what a usual month brings
+ * in less what has come in so far. Spending is the bills not paid yet. Once
+ * a paycheck arrives its bill is paid (or the month's income reaches a usual
+ * month's), so the expected part goes away.
+ */
+export function projectMonth(incomeSoFar: number, upcoming: Upcoming, usual: number | null): Projection {
+  if (upcoming.incomeBills) return { income: upcoming.income, spending: upcoming.spending, incomeFrom: 'bills' };
+  if (usual != null) return { income: Math.max(0, usual - incomeSoFar), spending: upcoming.spending, incomeFrom: 'usual' };
+  return { income: 0, spending: upcoming.spending, incomeFrom: null };
+}
